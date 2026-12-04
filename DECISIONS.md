@@ -11,7 +11,8 @@
 | D007 | PROPOSED | 最小单 Agent 闭环先行；多 Agent 按证据引入 | 避免未经验证的复杂度和重复输出 |
 | D008 | CONFIRMED | Google Antigravity 为 Agent 主力研发执行平台 | 2026-12-04 用户明确；平台与具体底层模型区分，不预设模型选型 |
 | D009 | CONFIRMED | Agent 最终同时建立在 PROJECT Ω 新 AI 架构与 Ω-H 新算力硬件上 | 2026-12-04 用户明确；双上游能力与目标硬件联调必须有证据；不将通用硬件或模拟器视为最终平台 |
-| D010 | CONFIRMED | Gemini 独立审核，GPT 仅同步进度和 GitHub | 用户明确；所有拟执行提示词先交 Gemini 审核，Antigravity 主执行，GPT 不负责技术审核或提示词优化；技术状态须有 Gemini 审核证据 |
+| D010 | SUPERSEDED | Gemini 独立审核，GPT 仅同步进度和 GitHub | 已由 D011 取代：撤销 GPT 仅同步限制，保留 Gemini 提示词核实；保留历史决策记录 |
+| D011 | CONFIRMED | 恢复 GPT 研发管理与独立审核；所有正式研发提示词继续由 Gemini 核实 | 用户撤销前轮限制但明确保留 Gemini 核实；Antigravity 主执行、Ω 与 Ω-H 双基础不变。提示词核实通过后才可下发；成果验收由 GPT 负责 |
 
 ## ADR 模板
 ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED）；背景与约束；候选及证据；决策和影响；验收标准；关联 commit；批准人。
