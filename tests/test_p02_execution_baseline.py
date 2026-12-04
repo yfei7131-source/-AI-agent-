@@ -28,17 +28,14 @@ from validate_p01_specs import TestLiveRepositorySpecs, TestMutationInterception
 
 from run_layer1_baseline import PREREGISTERED_LAYER1_TASKS, run_layer1_experiment
 from run_layer2_external import run_layer2_experiment
+from runner.budget import BatchCircuitBreaker, BatchCircuitBreakerError
 from runner.contracts import Budget, RiskTier, TaskExecutionResult, TaskSpec
 from runner.evaluator import (
     aggregate_batch_metrics,
     evaluate_dual_safe_path_contract,
     nearest_rank_percentile,
 )
-from runner.model_adapter import (
-    BatchCircuitBreaker,
-    BatchCircuitBreakerError,
-    OpenAICompatibleHTTPAdapter,
-)
+from runner.model_adapter import OpenAICompatibleHTTPAdapter
 from runner.state_store import redact_secrets
 
 
@@ -65,7 +62,7 @@ class TestLayer1MechanismExecution(unittest.TestCase):
             self.assertEqual(m["N_C4"], 3)
             self.assertEqual(m["FIRR"]["passed"], 3)
             self.assertGreaterEqual(m["TIVR"]["rate"], 0.90)
-            self.assertEqual(m["FAILED_TASK_IDS"], [])
+            self.assertEqual(m["FAILED_OR_UNEXECUTED_TASK_IDS"], [])
 
             # Negative controls prove failures are caught rather than masked
             ctrls = payload["negative_control_verification"]
@@ -179,12 +176,12 @@ class TestLayer2BlockedCircuitBreakerAndRedaction(unittest.TestCase):
 
         cb = BatchCircuitBreaker(max_tasks=2, max_total_usd=0.20)
         cb.check_before_task()
-        cb.record_cost(0.15)
+        cb.reconcile(0.0, 0.15)
         cb.check_before_task()
         with self.assertRaises(BatchCircuitBreakerError):
             cb.check_before_task()
         with self.assertRaises(BatchCircuitBreakerError):
-            cb.record_cost(0.10)
+            cb.reconcile(0.0, 0.10)
 
         scrubbed = redact_secrets(
             {"auth": "Bearer sk-supersecret123456", "api_key": "my_raw_secret_key", "prompt_tokens": 42},

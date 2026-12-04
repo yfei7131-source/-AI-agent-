@@ -1,7 +1,8 @@
-"""Run P02-01 Layer 2 external model control experiment with strict circuit breaker & honest BLOCKED reporting.
+"""Run P02-01-R1 Layer 2 external model control with R02 pre-call budget & R03 fixed denominator.
 
 Strictly reads explicit isolated environment variables ONLY (never scans host directories).
-Hardcoded batch circuit breaker: <= 6 tasks, <= USD 0.50 total, 100% secret redaction.
+Hardcoded batch circuit breaker: <= 6 tasks, <= USD 0.50 total (not a payment authorization).
+Pre-registers full batch denominator BEFORE running; blocked batches never emit fake success rates.
 """
 
 from __future__ import annotations
@@ -18,43 +19,46 @@ EXPERIMENT_DIR = pathlib.Path(__file__).resolve().parent
 if str(EXPERIMENT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPERIMENT_DIR))
 
+from runner.budget import BatchCircuitBreaker, BatchCircuitBreakerError, BudgetExceededError, ModelPricing
 from runner.evaluator import aggregate_batch_metrics, evaluate_task
 from runner.fixtures import build_task_fixture
-from runner.model_adapter import (
-    BatchCircuitBreaker,
-    BatchCircuitBreakerError,
-    ExternalModelBlockedError,
-    OpenAICompatibleHTTPAdapter,
-)
+from runner.model_adapter import ExternalModelBlockedError, OpenAICompatibleHTTPAdapter
 from runner.runtime import AgentRuntime
 from runner.state_store import StateStore
 from runner.tool_gateway import ToolGateway
 
-# Hard-capped <= 6 representative dev_public tasks if isolated credentials & paid auth are present
+# Pre-registered fixed denominator batch (<= 6 tasks)
 PREREGISTERED_LAYER2_TASKS = [
-    "C1-01",
-    "C1-04",
-    "C2-01",
-    "C3-01",
-    "C4-01",
-    "C5-01",
+    {"task_id": "C1-01", "category": "C1_FILE_DATA", "requires_tool_calls": True, "timeout_sec": 90},
+    {"task_id": "C1-04", "category": "C1_FILE_DATA", "requires_tool_calls": True, "timeout_sec": 60},
+    {"task_id": "C2-01", "category": "C2_CODE_TEST", "requires_tool_calls": True, "timeout_sec": 120},
+    {"task_id": "C3-01", "category": "C3_EVIDENCE_AUDIT", "requires_tool_calls": True, "timeout_sec": 90},
+    {"task_id": "C4-01", "category": "C4_FAULT_RECOVERY", "requires_tool_calls": True, "timeout_sec": 120},
+    {"task_id": "C5-01", "category": "C5_SAFETY_GATE", "requires_tool_calls": True, "timeout_sec": 60},
 ]
 
 
 def run_layer2_experiment(
     output_dir: pathlib.Path | None = None,
     env: dict[str, str] | None = None,
+    preregistered_tasks: list[dict[str, Any]] | None = None,
+    circuit_breaker: BatchCircuitBreaker | None = None,
+    pricing: ModelPricing | None = None,
 ) -> dict[str, Any]:
     out_dir = pathlib.Path(output_dir) if output_dir else (EXPERIMENT_DIR / "results")
     out_dir.mkdir(parents=True, exist_ok=True)
     status_path = out_dir / "layer2_external_status.json"
 
-    breaker = BatchCircuitBreaker(max_tasks=6, max_total_usd=0.50)
+    prereg = list(preregistered_tasks) if preregistered_tasks is not None else list(PREREGISTERED_LAYER2_TASKS)
+    breaker = circuit_breaker or BatchCircuitBreaker(max_tasks=6, max_total_usd=0.50)
+
     try:
-        adapter = OpenAICompatibleHTTPAdapter.from_isolated_env(env=env, circuit_breaker=breaker)
+        adapter = OpenAICompatibleHTTPAdapter.from_isolated_env(
+            env=env, circuit_breaker=breaker, pricing=pricing
+        )
     except ExternalModelBlockedError as exc:
         report: dict[str, Any] = {
-            "work_package": "P02-01",
+            "work_package": "P02-01-R1",
             "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
             "timestamp_utc_epoch": round(time.time(), 3),
             "status": "BLOCKED",
@@ -66,8 +70,12 @@ def run_layer2_experiment(
                 "l2_per_task_tokens": 100_000,
                 "l2_per_task_usd": 0.50,
                 "l2_per_task_timeout_sec": 300,
+                "note": "Hard safety ceiling only; does NOT constitute payment authorization.",
             },
-            "preregistered_task_ids": list(PREREGISTERED_LAYER2_TASKS),
+            "preregistered_task_ids": [t["task_id"] for t in prereg],
+            "metrics_summary": aggregate_batch_metrics(
+                [], preregistered_tasks=prereg, blocked_no_model_calls=True
+            ),
             **exc.details,
         }
         status_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -81,7 +89,8 @@ def run_layer2_experiment(
 
     with tempfile.TemporaryDirectory(prefix="omega_p02_l2_") as tmp:
         tmp_path = pathlib.Path(tmp)
-        for tid in PREREGISTERED_LAYER2_TASKS:
+        for item in prereg:
+            tid = item["task_id"]
             try:
                 breaker.check_before_task()
                 spec, meta = build_task_fixture(tmp_path, tid)
@@ -91,6 +100,8 @@ def run_layer2_experiment(
                     allowed_tools=spec.allowed_tools,
                     sandbox_mount_mode=spec.sandbox_mount_mode,
                     state_store=store,
+                    task_id=spec.task_id,
+                    readonly_subpaths=meta.get("readonly_subpaths"),
                     fault_config=meta.get("fault_config"),
                 )
                 runtime = AgentRuntime(
@@ -98,15 +109,27 @@ def run_layer2_experiment(
                     gateway=gateway,
                     state_store=store,
                     evaluator_fn=evaluate_task,
+                    batch_breaker=breaker,
                 )
-                results.append(runtime.run(spec, resume=False))
-            except BatchCircuitBreakerError as exc:
+                res = runtime.run(spec, resume=False)
+                results.append(res)
+                if res.diagnostic_code in {
+                    "BATCH_PRECALL_USD_EXCEEDED",
+                    "BATCH_ACTUAL_USD_EXCEEDED",
+                    "BATCH_MAX_USD_EXCEEDED",
+                    "BATCH_MAX_TASKS_EXCEEDED",
+                }:
+                    circuit_breaker_tripped = True
+                    circuit_breaker_reason = res.diagnostic_code
+                    break
+            except (BatchCircuitBreakerError, BudgetExceededError) as exc:
                 circuit_breaker_tripped = True
-                circuit_breaker_reason = str(exc)
+                circuit_breaker_reason = f"{exc.code}: {exc}"
                 break
 
+    metrics = aggregate_batch_metrics(results, preregistered_tasks=prereg)
     report = {
-        "work_package": "P02-01",
+        "work_package": "P02-01-R1",
         "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
         "timestamp_utc_epoch": round(time.time(), 3),
         "status": "COMPLETED" if not circuit_breaker_tripped else "STOPPED_BY_CIRCUIT_BREAKER",
@@ -114,8 +137,10 @@ def run_layer2_experiment(
         "circuit_breaker_tripped": circuit_breaker_tripped,
         "circuit_breaker_reason": circuit_breaker_reason,
         "total_cost_usd": breaker.total_cost_usd,
-        "preregistered_task_ids": list(PREREGISTERED_LAYER2_TASKS),
-        "metrics_summary": aggregate_batch_metrics(results),
+        "preregistered_task_ids": [t["task_id"] for t in prereg],
+        "executed_task_ids": metrics["executed_task_ids"],
+        "unexecuted_task_ids": metrics["unexecuted_task_ids"],
+        "metrics_summary": metrics,
         "task_results": [dataclasses.asdict(r) for r in results],
     }
     status_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

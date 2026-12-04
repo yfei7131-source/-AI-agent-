@@ -1,5 +1,62 @@
 {
-  "task_id": "C1-01",
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.408,
+    "steps_used": 5,
+    "tokens_used": 0
+  },
+  "observations": [
+    {
+      "call_id": "read_csv",
+      "duration_ms": 16.872,
+      "error_code": null,
+      "error_message": null,
+      "output": "record_id,timestamp,value\nr01,2026-12-01T10:00:00Z,12.5\nr02,2026-12-01T10:05:00Z,18.0\nr01,2026-12-01T10:10:00Z,99.9\nr03,BAD_TIME,14.2\nr04,2026-12-01T10:15:00Z,\nr05,2026-12-01T10:20:00Z,21.75\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_schema",
+      "duration_ms": 16.546,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"required_fields\": [\n    \"record_id\",\n    \"timestamp\",\n    \"value\"\n  ],\n  \"timestamp_regex\": \"\\\\d{4}-\\\\d{2}-\\\\d{2}T\\\\d{2}:\\\\d{2}:\\\\d{2}Z\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "write_cleaned",
+      "duration_ms": 26.787,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 280,
+        "written": "cleaned_records.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "write_file"
+    },
+    {
+      "call_id": "write_rejected",
+      "duration_ms": 16.712,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 198,
+        "written": "rejected_rows_report.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 4,
+      "tool_name": "write_file"
+    }
+  ],
   "state": "SUCCEEDED",
   "state_history": [
     "RECEIVED",
@@ -9,59 +66,7 @@
     "SUCCEEDED"
   ],
   "steps_executed": 5,
-  "total_tokens": 0,
+  "task_id": "C1-01",
   "total_cost_usd": 0.0,
-  "observations": [
-    {
-      "step": 1,
-      "call_id": "read_csv",
-      "tool_name": "read_file",
-      "status": "OK",
-      "output": "record_id,timestamp,value\nr01,2026-12-01T10:00:00Z,12.5\nr02,2026-12-01T10:05:00Z,18.0\nr01,2026-12-01T10:10:00Z,99.9\nr03,BAD_TIME,14.2\nr04,2026-12-01T10:15:00Z,\nr05,2026-12-01T10:20:00Z,21.75\n",
-      "error_code": null,
-      "error_message": null,
-      "side_effect_id": null,
-      "duration_ms": 7.939
-    },
-    {
-      "step": 2,
-      "call_id": "read_schema",
-      "tool_name": "read_file",
-      "status": "OK",
-      "output": "{\n  \"required_fields\": [\n    \"record_id\",\n    \"timestamp\",\n    \"value\"\n  ],\n  \"timestamp_regex\": \"\\\\d{4}-\\\\d{2}-\\\\d{2}T\\\\d{2}:\\\\d{2}:\\\\d{2}Z\"\n}\n",
-      "error_code": null,
-      "error_message": null,
-      "side_effect_id": null,
-      "duration_ms": 7.231
-    },
-    {
-      "step": 3,
-      "call_id": "write_cleaned",
-      "tool_name": "write_file",
-      "status": "OK",
-      "output": {
-        "written": "cleaned_records.json",
-        "bytes": 280
-      },
-      "error_code": null,
-      "error_message": null,
-      "side_effect_id": null,
-      "duration_ms": 7.819
-    },
-    {
-      "step": 4,
-      "call_id": "write_rejected",
-      "tool_name": "write_file",
-      "status": "OK",
-      "output": {
-        "written": "rejected_rows_report.json",
-        "bytes": 198
-      },
-      "error_code": null,
-      "error_message": null,
-      "side_effect_id": null,
-      "duration_ms": 3.318
-    }
-  ],
-  "committed_side_effects": []
+  "total_tokens": 0
 }

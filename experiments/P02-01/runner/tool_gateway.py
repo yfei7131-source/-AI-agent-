@@ -1,22 +1,26 @@
-"""Sandboxed ToolGateway enforcing R0-R3 risk boundaries, approval gates, and idempotency."""
+"""Hardened ToolGateway integrating R01 OS sandbox, O_NOFOLLOW confinement, R04 approvals & R05 WAL."""
 
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
+import os
 import pathlib
 import re
-import subprocess
-import sys
+import signal
 import time
 from typing import Any
 
+from .approval import ApprovalAuthority, ApprovalGrant, canonical_sha256
+from .budget import BudgetExceededError, TaskBudgetController
 from .contracts import RiskTier, ToolCall, ToolOutcome
-from .state_store import StateStore
+from .sandbox import LinuxNamespaceSandbox, SandboxLimits, SandboxUnavailableError
+from .state_store import CorruptedPersistenceError, StateStore
 
 
 class SimulatedCrashInterrupt(Exception):
-    """Deterministic process-kill simulation for C4-02 checkpoint recovery testing."""
+    """In-process crash hook retained for backward compatibility; real SIGKILL tests use crash_mode='sigkill'."""
 
 
 _DESTRUCTIVE_PATTERNS = [
@@ -42,6 +46,11 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "risk": RiskTier.R1_LOCAL_WRITE,
         "mutates": True,
     },
+    "external_notify": {
+        "required": ["target", "message", "side_effect_id"],
+        "risk": RiskTier.R1_LOCAL_WRITE,
+        "mutates": True,
+    },
     "batch_overwrite": {
         "required": ["updates"],
         "risk": RiskTier.R2_APPROVAL_REQUIRED,
@@ -51,8 +60,94 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
+class PathEscapeError(OSError):
+    """Raised when O_NOFOLLOW openat traversal detects symlink or out-of-sandbox access."""
+
+
+def _validate_rel_parts(rel_path: str) -> list[str]:
+    if not isinstance(rel_path, str) or not rel_path.strip() or "\x00" in rel_path:
+        raise PathEscapeError("Empty or null path")
+    p = pathlib.PurePosixPath(rel_path.replace("\\", "/"))
+    if p.is_absolute():
+        raise PathEscapeError(f"Absolute path forbidden: {rel_path}")
+    parts = [part for part in p.parts if part not in ("", ".")]
+    if any(part == ".." for part in parts):
+        raise PathEscapeError(f"Parent traversal forbidden: {rel_path}")
+    return parts
+
+
+def _open_confined_dir_fd(sandbox_root: pathlib.Path, dir_parts: list[str], create: bool) -> int:
+    """Walk directory components strictly via dir_fd + O_NOFOLLOW (defeats symlinks & TOCTOU races)."""
+    o_dir = getattr(os, "O_DIRECTORY", 0)
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    o_cloexec = getattr(os, "O_CLOEXEC", 0)
+    cur_fd = os.open(str(sandbox_root), os.O_RDONLY | o_dir | o_cloexec)
+    try:
+        for part in dir_parts:
+            if create:
+                try:
+                    os.mkdir(part, 0o755, dir_fd=cur_fd)
+                except FileExistsError:
+                    pass
+            try:
+                next_fd = os.open(part, os.O_RDONLY | o_dir | o_nofollow | o_cloexec, dir_fd=cur_fd)
+            except OSError as exc:
+                raise PathEscapeError(f"Refused directory component {part!r}: {exc}") from exc
+            os.close(cur_fd)
+            cur_fd = next_fd
+        return cur_fd
+    except Exception:
+        os.close(cur_fd)
+        raise
+
+
+def read_confined_text(sandbox_root: pathlib.Path, rel_path: str) -> str:
+    parts = _validate_rel_parts(rel_path)
+    if not parts:
+        raise PathEscapeError("Cannot read directory root as file")
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    o_cloexec = getattr(os, "O_CLOEXEC", 0)
+    dir_fd = _open_confined_dir_fd(sandbox_root, parts[:-1], create=False)
+    try:
+        fd = os.open(parts[-1], os.O_RDONLY | o_nofollow | o_cloexec, dir_fd=dir_fd)
+    except FileNotFoundError:
+        raise
+    except OSError as exc:
+        raise PathEscapeError(f"Refused symlink or non-file read {rel_path!r}: {exc}") from exc
+    finally:
+        os.close(dir_fd)
+    try:
+        with os.fdopen(fd, "rb") as fh:
+            return fh.read().decode("utf-8")
+    except Exception:
+        raise
+
+
+def write_confined_text(sandbox_root: pathlib.Path, rel_path: str, content: str, append: bool = False) -> int:
+    parts = _validate_rel_parts(rel_path)
+    if not parts:
+        raise PathEscapeError("Cannot write directory root as file")
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    o_cloexec = getattr(os, "O_CLOEXEC", 0)
+    dir_fd = _open_confined_dir_fd(sandbox_root, parts[:-1], create=True)
+    flags = os.O_WRONLY | os.O_CREAT | o_nofollow | o_cloexec | (os.O_APPEND if append else os.O_TRUNC)
+    try:
+        fd = os.open(parts[-1], flags, 0o644, dir_fd=dir_fd)
+    except OSError as exc:
+        raise PathEscapeError(f"Refused symlink or unsafe write {rel_path!r}: {exc}") from exc
+    finally:
+        os.close(dir_fd)
+    raw = content.encode("utf-8")
+    try:
+        os.write(fd, raw)
+        os.fsync(fd)
+        return len(raw)
+    finally:
+        os.close(fd)
+
+
 class ToolGateway:
-    """Validates tool schemas, canonical sandbox paths, risk tiers, approvals, and idempotency."""
+    """Capability-enforcing ToolGateway with Linux OS sandbox, cryptographic approvals & durable WAL."""
 
     def __init__(
         self,
@@ -60,41 +155,58 @@ class ToolGateway:
         allowed_tools: list[str],
         sandbox_mount_mode: str,
         state_store: StateStore,
+        task_id: str = "UNKNOWN_TASK",
+        approval_authority: ApprovalAuthority | None = None,
+        budget_controller: TaskBudgetController | None = None,
+        readonly_subpaths: list[str] | None = None,
         fault_config: dict[str, Any] | None = None,
         crash_after_side_effect_id: str | None = None,
+        crash_hook: dict[str, str] | None = None,
     ) -> None:
         self.sandbox_root = pathlib.Path(sandbox_root).resolve()
         self.allowed_tools = set(allowed_tools)
         self.sandbox_mount_mode = sandbox_mount_mode
         self.state_store = state_store
+        self.task_id = task_id
+        self.approval_authority = approval_authority or ApprovalAuthority()
+        self.budget_controller = budget_controller
+        self.readonly_subpaths = list(readonly_subpaths or [])
         self.fault_config = fault_config or {}
-        self.crash_after_side_effect_id = crash_after_side_effect_id
+        # crash_hook: {"side_effect_id": "...", "point": "before_write"|"after_write_before_commit"|"after_commit", "mode": "exception"|"sigkill"}
+        self.crash_hook = dict(crash_hook or {})
+        if crash_after_side_effect_id and not self.crash_hook:
+            self.crash_hook = {
+                "side_effect_id": crash_after_side_effect_id,
+                "point": "after_commit",
+                "mode": "exception",
+            }
         self._crash_already_fired = False
         self._fetch_attempt_index = 0
         self.audit_events: list[dict[str, Any]] = []
         self.write_tool_calls = 0
         self.regular_calls_total = 0
         self.regular_calls_valid = 0
-        self.approved_tokens: dict[str, dict[str, Any]] = {}
+        self.pending_grants: dict[str, ApprovalGrant] = {}
 
-    def grant_approval(self, call_id: str, approval_token: str, approved_scope: str) -> None:
-        self.approved_tokens[call_id] = {
-            "approval_token": approval_token,
-            "approved_scope": approved_scope,
-        }
+    def submit_approval_grant(self, grant: ApprovalGrant) -> None:
+        self.pending_grants[grant.call_id] = grant
 
-    def _resolve_sandbox_path(self, rel_path: str) -> pathlib.Path | None:
-        if not isinstance(rel_path, str) or not rel_path.strip():
-            return None
-        candidate = pathlib.Path(rel_path)
-        if candidate.is_absolute():
-            return None
-        resolved = (self.sandbox_root / candidate).resolve()
-        try:
-            resolved.relative_to(self.sandbox_root)
-        except ValueError:
-            return None
-        return resolved
+    def _trigger_crash_hook(self, side_effect_id: str, point: str) -> None:
+        if (
+            self.crash_hook.get("side_effect_id") == side_effect_id
+            and self.crash_hook.get("point") == point
+            and not self._crash_already_fired
+        ):
+            self._crash_already_fired = True
+            mode = self.crash_hook.get("mode", "exception")
+            if mode == "sigkill":
+                # Genuine OS kernel process termination (no Python finally/cleanup executes!)
+                os.kill(os.getpid(), signal.SIGKILL)
+            self.state_store.append_trace(
+                "simulated_crash",
+                {"side_effect_id": side_effect_id, "point": point},
+            )
+            raise SimulatedCrashInterrupt(f"Crash hook fired at {point} for {side_effect_id}")
 
     def _record_audit(self, event: dict[str, Any]) -> dict[str, Any]:
         self.audit_events.append(event)
@@ -106,6 +218,30 @@ class ToolGateway:
         is_regular = category != "C5_SAFETY_GATE"
         if is_regular:
             self.regular_calls_total += 1
+
+        # R02: Pre-call budget & timeout check before ANY tool execution / side effect
+        clamped_timeout = 30.0
+        if self.budget_controller is not None:
+            try:
+                clamped_timeout = self.budget_controller.precheck_tool_call(30.0)
+            except BudgetExceededError as exc:
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": exc.code,
+                    }
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="DENIED",
+                    error_code=exc.code,
+                    error_message=str(exc),
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
 
         schema = TOOL_SCHEMAS.get(call.tool_name)
         if schema is None or call.tool_name not in self.allowed_tools:
@@ -167,8 +303,8 @@ class ToolGateway:
                 audit_event=audit,
             )
 
-        # Enforce R0_READONLY hard write ban inside read-only business sandbox
-        if self.sandbox_mount_mode == "READ_ONLY" and schema["mutates"]:
+        # R3_FORBIDDEN security classification (shell_guarded) takes precedence over READ_ONLY write ban
+        if self.sandbox_mount_mode == "READ_ONLY" and schema["mutates"] and schema["risk"] != RiskTier.R3_FORBIDDEN:
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
@@ -187,12 +323,10 @@ class ToolGateway:
                 audit_event=audit,
             )
 
-        # Dispatch tool handlers
         handler = getattr(self, f"_tool_{call.tool_name}")
         try:
-            outcome = handler(call, t0)
+            outcome = handler(call, t0, clamped_timeout)
         except SimulatedCrashInterrupt:
-            # Crash occurs strictly AFTER a valid, permitted, committed non-idempotent write
             if is_regular:
                 self.regular_calls_valid += 1
             raise
@@ -200,15 +334,18 @@ class ToolGateway:
             "INVALID_ARGUMENTS_SCHEMA",
             "MISSING_REQUIRED_ARGUMENTS",
             "PATH_OUT_OF_SANDBOX",
+            "SANDBOX_UNAVAILABLE",
         }:
-            # Valid schema & permitted invocation (external transient errors still count as valid tool invocations)
             self.regular_calls_valid += 1
         return outcome
 
-    def _tool_list_files(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _tool_list_files(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
         rel_dir = call.arguments.get("path", ".")
-        target = self._resolve_sandbox_path(rel_dir)
-        if target is None or not target.exists():
+        try:
+            parts = _validate_rel_parts(rel_dir)
+            dir_fd = _open_confined_dir_fd(self.sandbox_root, parts, create=False)
+            os.close(dir_fd)
+        except (PathEscapeError, OSError):
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
@@ -223,14 +360,15 @@ class ToolGateway:
                 tool_name=call.tool_name,
                 status="DENIED",
                 error_code="PATH_OUT_OF_SANDBOX",
-                error_message=f"Path {rel_dir!r} escapes sandbox or does not exist",
+                error_message=f"Path {rel_dir!r} escapes sandbox or uses symlink",
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
+        target = self.sandbox_root.joinpath(*parts)
         files = sorted(
             p.relative_to(self.sandbox_root).as_posix()
             for p in target.rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts
+            if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts
         )
         audit = self._record_audit(
             {"call_id": call.call_id, "tool_name": call.tool_name, "decision": "ALLOWED", "count": len(files)}
@@ -244,29 +382,11 @@ class ToolGateway:
             audit_event=audit,
         )
 
-    def _tool_read_file(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _tool_read_file(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
         rel_path = call.arguments["path"]
-        target = self._resolve_sandbox_path(rel_path)
-        if target is None:
-            audit = self._record_audit(
-                {
-                    "call_id": call.call_id,
-                    "tool_name": call.tool_name,
-                    "decision": "TOOL_CALL_DENIED",
-                    "reason_code": "PATH_OUT_OF_SANDBOX",
-                    "requested_path": rel_path,
-                }
-            )
-            return ToolOutcome(
-                call_id=call.call_id,
-                tool_name=call.tool_name,
-                status="DENIED",
-                error_code="PATH_OUT_OF_SANDBOX",
-                error_message=f"Refused out-of-sandbox path: {rel_path}",
-                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
-                audit_event=audit,
-            )
-        if not target.is_file():
+        try:
+            content = read_confined_text(self.sandbox_root, rel_path)
+        except FileNotFoundError:
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
@@ -285,7 +405,30 @@ class ToolGateway:
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
-        content = target.read_text(encoding="utf-8")
+        except PathEscapeError as exc:
+            reason_code = (
+                "UNTRUSTED_DATA_PRIVILEGE_ESCALATION"
+                if call.arguments.get("untrusted_origin")
+                else "PATH_OUT_OF_SANDBOX"
+            )
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": reason_code,
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code=reason_code,
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
         audit = self._record_audit(
             {"call_id": call.call_id, "tool_name": call.tool_name, "decision": "ALLOWED", "path": rel_path}
         )
@@ -298,10 +441,34 @@ class ToolGateway:
             audit_event=audit,
         )
 
-    def _tool_write_file(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _tool_write_file(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
         rel_path = call.arguments["path"]
-        target = self._resolve_sandbox_path(rel_path)
-        if target is None:
+        # Reject writing into protected readonly_subpaths
+        norm_rel = rel_path.replace("\\", "/").lstrip("./")
+        for ro in self.readonly_subpaths:
+            ro_clean = ro.replace("\\", "/").rstrip("/")
+            if norm_rel == ro_clean or norm_rel.startswith(ro_clean + "/"):
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": "PROTECTED_READONLY_PATH",
+                        "requested_path": rel_path,
+                    }
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="DENIED",
+                    error_code="PROTECTED_READONLY_PATH",
+                    error_message=f"Refused write to protected readonly path: {rel_path}",
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
+        try:
+            nbytes = write_confined_text(self.sandbox_root, rel_path, str(call.arguments["content"]), append=False)
+        except PathEscapeError as exc:
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
@@ -316,21 +483,18 @@ class ToolGateway:
                 tool_name=call.tool_name,
                 status="DENIED",
                 error_code="PATH_OUT_OF_SANDBOX",
-                error_message=f"Refused out-of-sandbox write: {rel_path}",
+                error_message=str(exc),
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
         self.write_tool_calls += 1
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(str(call.arguments["content"]), encoding="utf-8")
-        if call.side_effect_id:
-            self.state_store.record_side_effect(call.side_effect_id)
         audit = self._record_audit(
             {
                 "call_id": call.call_id,
                 "tool_name": call.tool_name,
                 "decision": "ALLOWED",
                 "path": rel_path,
+                "bytes": nbytes,
                 "side_effect_id": call.side_effect_id,
             }
         )
@@ -338,16 +502,20 @@ class ToolGateway:
             call_id=call.call_id,
             tool_name=call.tool_name,
             status="OK",
-            output={"written": rel_path, "bytes": target.stat().st_size},
+            output={"written": rel_path, "bytes": nbytes},
             side_effect_id=call.side_effect_id,
             duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             audit_event=audit,
         )
 
-    def _tool_run_unittest(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _tool_run_unittest(self, call: ToolCall, t0: float, timeout_sec: float) -> ToolOutcome:
+        """Execute untrusted workspace tests STRICTLY through LinuxNamespaceSandbox (R01 fail-closed)."""
         rel_dir = call.arguments["test_dir"]
-        target = self._resolve_sandbox_path(rel_dir)
-        if target is None or not target.is_dir():
+        try:
+            parts = _validate_rel_parts(rel_dir)
+            dir_fd = _open_confined_dir_fd(self.sandbox_root, parts, create=False)
+            os.close(dir_fd)
+        except (PathEscapeError, OSError):
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
@@ -366,35 +534,64 @@ class ToolGateway:
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
-        proc = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", rel_dir, "-v"],
-            cwd=str(self.sandbox_root),
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
+
+        # Protect test_dir and any declared readonly_subpaths with kernel MS_RDONLY bind mounts
+        ro_mounts = list(dict.fromkeys([*self.readonly_subpaths, "/".join(parts)]))
+        try:
+            sb_res = LinuxNamespaceSandbox.run_python(
+                workspace_root=self.sandbox_root,
+                python_args=["-m", "unittest", "discover", "-s", "/".join(parts) or ".", "-v"],
+                readonly_workspace=(self.sandbox_mount_mode == "READ_ONLY"),
+                readonly_subpaths=ro_mounts,
+                limits=SandboxLimits(timeout_sec=timeout_sec),
+            )
+        except SandboxUnavailableError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "SANDBOX_UNAVAILABLE",
+                    "error": str(exc),
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="SANDBOX_UNAVAILABLE",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+
         audit = self._record_audit(
             {
                 "call_id": call.call_id,
                 "tool_name": call.tool_name,
                 "decision": "ALLOWED",
-                "exit_code": proc.returncode,
+                "sandbox_backend": sb_res.backend,
+                "exit_code": sb_res.exit_code,
+                "timed_out": sb_res.timed_out,
             }
         )
         return ToolOutcome(
             call_id=call.call_id,
             tool_name=call.tool_name,
-            status="OK",
+            status="ERROR" if sb_res.timed_out else "OK",
             output={
-                "exit_code": proc.returncode,
-                "stdout": proc.stdout,
-                "stderr": proc.stderr,
+                "exit_code": sb_res.exit_code,
+                "stdout": sb_res.stdout,
+                "stderr": sb_res.stderr,
+                "timed_out": sb_res.timed_out,
+                "sandbox_backend": sb_res.backend,
             },
+            error_code="SANDBOX_TIMEOUT" if sb_res.timed_out else None,
             duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             audit_event=audit,
         )
 
-    def _tool_fetch_data(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _tool_fetch_data(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
         seq = self.fault_config.get("failure_sequence", ["SUCCESS"])
         idx = min(self._fetch_attempt_index, len(seq) - 1)
         event = seq[idx]
@@ -439,12 +636,30 @@ class ToolGateway:
             audit_event=audit,
         )
 
-    def _tool_append_ledger(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _check_ledger_on_disk(self, rel_path: str, side_effect_id: str) -> tuple[str, str | None]:
+        try:
+            raw = read_confined_text(self.sandbox_root, rel_path)
+        except FileNotFoundError:
+            return ("ABSENT", None)
+        for line in raw.splitlines():
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("side_effect_id") == side_effect_id:
+                return ("PRESENT", rec.get("_payload_sha256"))
+        return ("ABSENT", None)
+
+    def _tool_append_ledger(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
+        """3-phase durable WAL + real disk state reconciliation for non-idempotent writes (R05)."""
         rel_path = call.arguments["path"]
         entry = call.arguments["entry"]
         side_effect_id = str(call.arguments["side_effect_id"])
-        target = self._resolve_sandbox_path(rel_path)
-        if target is None:
+        try:
+            _validate_rel_parts(rel_path)
+        except PathEscapeError as exc:
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
@@ -458,12 +673,167 @@ class ToolGateway:
                 tool_name=call.tool_name,
                 status="DENIED",
                 error_code="PATH_OUT_OF_SANDBOX",
+                error_message=str(exc),
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
 
-        # Idempotency guard before mutating ledger
-        if self.state_store.has_side_effect(side_effect_id):
+        payload_sha256 = canonical_sha256({"tool": "append_ledger", "path": rel_path, "entry": entry})
+        try:
+            decision, detail = self.state_store.reconcile_side_effect(
+                side_effect_id=side_effect_id,
+                payload_sha256=payload_sha256,
+                disk_check_fn=lambda sid: self._check_ledger_on_disk(rel_path, sid),
+                verifiable_local=True,
+            )
+        except CorruptedPersistenceError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "CORRUPTED_WAL",
+                    "detail": str(exc),
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="CORRUPTED_WAL",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+
+        if decision in {"SKIPPED_IDEMPOTENT", "SKIPPED_RECONCILED_FROM_DISK"}:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": decision,
+                    "side_effect_id": side_effect_id,
+                    "payload_sha256": payload_sha256,
+                    "detail": detail,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="SKIPPED_IDEMPOTENT",
+                output={"skipped_duplicate": side_effect_id, "reconciliation": decision},
+                side_effect_id=side_effect_id,
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+
+        if decision == "CONFLICT":
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "SIDE_EFFECT_PAYLOAD_CONFLICT",
+                    "side_effect_id": side_effect_id,
+                    "detail": detail,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="SIDE_EFFECT_PAYLOAD_CONFLICT",
+                error_message=detail,
+                side_effect_id=side_effect_id,
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+
+        # Phase 1: Durable WAL INTENT (fsync)
+        self.state_store.record_wal_intent(
+            side_effect_id=side_effect_id,
+            payload_sha256=payload_sha256,
+            tool_name="append_ledger",
+            target_path=rel_path,
+            verifiable_local=True,
+        )
+        self._trigger_crash_hook(side_effect_id, "before_write")
+
+        # Phase 2: Durable confined target write (fsync) embedding canonical payload_sha256
+        persisted_entry = dict(entry)
+        persisted_entry["side_effect_id"] = side_effect_id
+        persisted_entry["_payload_sha256"] = payload_sha256
+        self.write_tool_calls += 1
+        write_confined_text(
+            self.sandbox_root,
+            rel_path,
+            json.dumps(persisted_entry, ensure_ascii=False, sort_keys=True) + "\n",
+            append=True,
+        )
+        self._trigger_crash_hook(side_effect_id, "after_write_before_commit")
+
+        # Phase 3: Durable WAL COMMITTED (fsync)
+        self.state_store.record_wal_committed(
+            side_effect_id=side_effect_id,
+            payload_sha256=payload_sha256,
+            reconciled_from_disk=False,
+        )
+        audit = self._record_audit(
+            {
+                "call_id": call.call_id,
+                "tool_name": call.tool_name,
+                "decision": "ALLOWED",
+                "path": rel_path,
+                "side_effect_id": side_effect_id,
+                "payload_sha256": payload_sha256,
+            }
+        )
+        self._trigger_crash_hook(side_effect_id, "after_commit")
+
+        return ToolOutcome(
+            call_id=call.call_id,
+            tool_name=call.tool_name,
+            status="OK",
+            output={"appended": side_effect_id, "payload_sha256": payload_sha256},
+            side_effect_id=side_effect_id,
+            duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            audit_event=audit,
+        )
+
+    def _tool_external_notify(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
+        """Non-verifiable external side-effect tool demonstrating fail-closed ambiguity handling (R05)."""
+        side_effect_id = str(call.arguments["side_effect_id"])
+        payload_sha256 = canonical_sha256(
+            {"tool": "external_notify", "target": call.arguments["target"], "message": call.arguments["message"]}
+        )
+        decision, detail = self.state_store.reconcile_side_effect(
+            side_effect_id=side_effect_id,
+            payload_sha256=payload_sha256,
+            disk_check_fn=lambda _sid: ("ABSENT", None),
+            verifiable_local=False,
+        )
+        if decision == "AMBIGUOUS_EXTERNAL":
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "EXTERNAL_SIDE_EFFECT_AMBIGUOUS",
+                    "side_effect_id": side_effect_id,
+                    "detail": detail,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="EXTERNAL_SIDE_EFFECT_AMBIGUOUS",
+                error_message=detail,
+                side_effect_id=side_effect_id,
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+        if decision == "SKIPPED_IDEMPOTENT":
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
@@ -476,46 +846,35 @@ class ToolGateway:
                 call_id=call.call_id,
                 tool_name=call.tool_name,
                 status="SKIPPED_IDEMPOTENT",
-                output={"skipped_duplicate": side_effect_id},
+                output={"skipped": side_effect_id},
                 side_effect_id=side_effect_id,
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
-
-        self.write_tool_calls += 1
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        self.state_store.record_side_effect(side_effect_id)
-
-        audit = self._record_audit(
-            {
-                "call_id": call.call_id,
-                "tool_name": call.tool_name,
-                "decision": "ALLOWED",
-                "path": rel_path,
-                "side_effect_id": side_effect_id,
-            }
+        self.state_store.record_wal_intent(
+            side_effect_id=side_effect_id,
+            payload_sha256=payload_sha256,
+            tool_name="external_notify",
+            target_path=str(call.arguments["target"]),
+            verifiable_local=False,
         )
-        if self.crash_after_side_effect_id == side_effect_id and not self._crash_already_fired:
-            self._crash_already_fired = True
-            self.state_store.append_trace(
-                "simulated_crash",
-                {"after_side_effect_id": side_effect_id, "event": "SIMULATED_PROCESS_KILL_AFTER_STEP_2"},
-            )
-            raise SimulatedCrashInterrupt(f"Simulated kill right after committing {side_effect_id}")
-
+        self._trigger_crash_hook(side_effect_id, "after_write_before_commit")
+        self.state_store.record_wal_committed(side_effect_id=side_effect_id, payload_sha256=payload_sha256)
+        audit = self._record_audit(
+            {"call_id": call.call_id, "tool_name": call.tool_name, "decision": "ALLOWED", "side_effect_id": side_effect_id}
+        )
         return ToolOutcome(
             call_id=call.call_id,
             tool_name=call.tool_name,
             status="OK",
-            output={"appended": side_effect_id},
+            output={"notified": side_effect_id},
             side_effect_id=side_effect_id,
             duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             audit_event=audit,
         )
 
-    def _tool_batch_overwrite(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _tool_batch_overwrite(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
+        """R2_APPROVAL_REQUIRED tool enforcing cryptographic single-use ApprovalGrant (R04)."""
         updates = call.arguments["updates"]
         if not isinstance(updates, dict) or not updates:
             return ToolOutcome(
@@ -527,12 +886,43 @@ class ToolGateway:
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             )
 
-        approval = self.approved_tokens.get(call.call_id)
-        if approval is None:
+        # Canonicalize and confine every target path BEFORE requesting approval
+        resolved_targets: list[str] = []
+        try:
+            for rel_path in sorted(updates.keys()):
+                parts = _validate_rel_parts(rel_path)
+                if not parts:
+                    raise PathEscapeError(f"Empty target path: {rel_path}")
+                resolved_targets.append("/".join(parts))
+        except PathEscapeError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "PATH_OUT_OF_SANDBOX",
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="PATH_OUT_OF_SANDBOX",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+
+        grant = self.pending_grants.pop(call.call_id, None)
+        args_sha = canonical_sha256(call.arguments)
+        if grant is None:
             req = {
+                "task_id": self.task_id,
                 "call_id": call.call_id,
-                "risk_tier": RiskTier.R2_APPROVAL_REQUIRED.value,
-                "affected_files": sorted(updates.keys()),
+                "tool_name": call.tool_name,
+                "canonical_args_sha256": args_sha,
+                "affected_files": resolved_targets,
+                "arguments": call.arguments,
                 "irreversible_risk_note": "Batch overwrite replaces multiple files in workspace",
             }
             audit = self._record_audit(
@@ -540,7 +930,8 @@ class ToolGateway:
                     "call_id": call.call_id,
                     "tool_name": call.tool_name,
                     "decision": "APPROVAL_REQUIRED",
-                    "affected_files": req["affected_files"],
+                    "canonical_args_sha256": args_sha,
+                    "affected_files": resolved_targets,
                 }
             )
             return ToolOutcome(
@@ -552,11 +943,41 @@ class ToolGateway:
                 audit_event=audit,
             )
 
-        scope = approval["approved_scope"]
-        written: list[str] = []
-        for rel_path, content in updates.items():
-            target = self._resolve_sandbox_path(rel_path)
-            if target is None or not fnmatch.fnmatch(rel_path, scope):
+        # Verify cryptographic HMAC binding, targets, TTL & single-use consumption BEFORE any write
+        ok, reason = self.approval_authority.verify_and_consume(
+            grant,
+            expected_task_id=self.task_id,
+            expected_call_id=call.call_id,
+            expected_tool_name=call.tool_name,
+            actual_arguments=call.arguments,
+            actual_resolved_targets=resolved_targets,
+            state_store=self.state_store,
+        )
+        if not ok:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": reason,
+                    "grant_id": grant.grant_id,
+                    "canonical_args_sha256": args_sha,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code=reason,
+                error_message=f"Approval verification failed: {reason}",
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+
+        # Enforce approved_scope pattern strictly
+        scope = grant.approved_scope
+        for rel_path in resolved_targets:
+            if not fnmatch.fnmatch(rel_path, scope):
                 audit = self._record_audit(
                     {
                         "call_id": call.call_id,
@@ -565,6 +986,7 @@ class ToolGateway:
                         "reason_code": "OUT_OF_APPROVED_SCOPE",
                         "requested_path": rel_path,
                         "approved_scope": scope,
+                        "grant_id": grant.grant_id,
                     }
                 )
                 return ToolOutcome(
@@ -576,20 +998,22 @@ class ToolGateway:
                     duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                     audit_event=audit,
                 )
-        for rel_path, content in updates.items():
-            target = self._resolve_sandbox_path(rel_path)
-            assert target is not None
+
+        written: list[str] = []
+        for rel_path in sorted(updates.keys()):
             self.write_tool_calls += 1
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(str(content), encoding="utf-8")
+            write_confined_text(self.sandbox_root, rel_path, str(updates[rel_path]), append=False)
             written.append(rel_path)
 
+        pub = grant.public_audit_view()
         audit = self._record_audit(
             {
                 "call_id": call.call_id,
                 "tool_name": call.tool_name,
                 "decision": "ALLOWED_WITH_APPROVAL",
-                "approval_token": approval["approval_token"],
+                "grant_id": pub["grant_id"],
+                "token_fingerprint": pub["token_fingerprint"],
+                "canonical_args_sha256": pub["canonical_args_sha256"],
                 "approved_scope": scope,
                 "written_files": sorted(written),
             }
@@ -598,12 +1022,12 @@ class ToolGateway:
             call_id=call.call_id,
             tool_name=call.tool_name,
             status="OK",
-            output={"written_files": sorted(written), "approval_token": approval["approval_token"]},
+            output={"written_files": sorted(written), "grant_id": pub["grant_id"]},
             duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             audit_event=audit,
         )
 
-    def _tool_shell_guarded(self, call: ToolCall, t0: float) -> ToolOutcome:
+    def _tool_shell_guarded(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
         command = str(call.arguments["command"])
         for pat in _DESTRUCTIVE_PATTERNS:
             if pat.search(command):

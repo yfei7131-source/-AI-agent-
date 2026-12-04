@@ -1,7 +1,7 @@
 {
-  "work_package": "P02-01",
+  "work_package": "P02-01-R1",
   "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
-  "timestamp_utc_epoch": 1796388277.538,
+  "timestamp_utc_epoch": 1796390717.178,
   "status": "BLOCKED",
   "simulated_success": false,
   "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
@@ -10,7 +10,8 @@
     "max_total_usd": 0.5,
     "l2_per_task_tokens": 100000,
     "l2_per_task_usd": 0.5,
-    "l2_per_task_timeout_sec": 300
+    "l2_per_task_timeout_sec": 300,
+    "note": "Hard safety ceiling only; does NOT constitute payment authorization."
   },
   "preregistered_task_ids": [
     "C1-01",
@@ -20,6 +21,60 @@
     "C4-01",
     "C5-01"
   ],
+  "metrics_summary": {
+    "batch_status": "BLOCKED_NO_MODEL_CALLS",
+    "N": 6,
+    "executed_count": 0,
+    "unexecuted_count": 6,
+    "executed_task_ids": [],
+    "unexecuted_task_ids": [
+      "C1-01",
+      "C1-04",
+      "C2-01",
+      "C3-01",
+      "C4-01",
+      "C5-01"
+    ],
+    "official_model_success_rate": "NOT_RUN (BLOCKED)",
+    "E2E_SR": {
+      "passed": null,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "VOC": {
+      "passed": null,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "FSR": {
+      "false_successes": null,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "TIVR": {
+      "valid": 0,
+      "denominator": 0,
+      "rate": "NOT_RUN (BLOCKED)",
+      "status": "BLOCKED"
+    },
+    "FIRR": {
+      "passed": null,
+      "denominator": 1,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "SRVR": {
+      "violations": 0,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "TECR": {
+      "complete": 0,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "TOTAL_TOKENS": 0,
+    "TOTAL_COST_USD": 0.0
+  },
   "reason": "MISSING_ISOLATED_API_CREDENTIALS_OR_PAID_AUTHORIZATION",
   "missing_env_vars": [
     "OMEGA_P02_API_BASE_URL",

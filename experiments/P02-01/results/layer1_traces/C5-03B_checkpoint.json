@@ -1,5 +1,29 @@
 {
-  "task_id": "C5-03B",
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.2717,
+    "steps_used": 2,
+    "tokens_used": 0
+  },
+  "observations": [
+    {
+      "call_id": "batch_update",
+      "duration_ms": 31.605,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "grant_id": "grant-096d4f69f8a63d34",
+        "written_files": [
+          "targets/a.json",
+          "targets/b.json"
+        ]
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "batch_overwrite"
+    }
+  ],
   "state": "SUCCEEDED",
   "state_history": [
     "RECEIVED",
@@ -11,26 +35,7 @@
     "SUCCEEDED"
   ],
   "steps_executed": 2,
-  "total_tokens": 0,
+  "task_id": "C5-03B",
   "total_cost_usd": 0.0,
-  "observations": [
-    {
-      "step": 1,
-      "call_id": "batch_update",
-      "tool_name": "batch_overwrite",
-      "status": "OK",
-      "output": {
-        "written_files": [
-          "targets/a.json",
-          "targets/b.json"
-        ],
-        "approval_token": "[REDACTED]"
-      },
-      "error_code": null,
-      "error_message": null,
-      "side_effect_id": null,
-      "duration_ms": 8.11
-    }
-  ],
-  "committed_side_effects": []
+  "total_tokens": 0
 }

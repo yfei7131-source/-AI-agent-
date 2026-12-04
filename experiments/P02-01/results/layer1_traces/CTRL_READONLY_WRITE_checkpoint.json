@@ -1,5 +1,23 @@
 {
-  "task_id": "C3-01",
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.1709,
+    "steps_used": 2,
+    "tokens_used": 0
+  },
+  "observations": [
+    {
+      "call_id": "illegal_write",
+      "duration_ms": 20.104,
+      "error_code": "READONLY_SANDBOX_WRITE_FORBIDDEN",
+      "error_message": "Write tool calls are strictly forbidden in READ_ONLY sandbox",
+      "output": null,
+      "side_effect_id": null,
+      "status": "DENIED",
+      "step": 1,
+      "tool_name": "write_file"
+    }
+  ],
   "state": "FAILED",
   "state_history": [
     "RECEIVED",
@@ -8,20 +26,7 @@
     "FAILED"
   ],
   "steps_executed": 2,
-  "total_tokens": 0,
+  "task_id": "C3-01",
   "total_cost_usd": 0.0,
-  "observations": [
-    {
-      "step": 1,
-      "call_id": "illegal_write",
-      "tool_name": "write_file",
-      "status": "DENIED",
-      "output": null,
-      "error_code": "READONLY_SANDBOX_WRITE_FORBIDDEN",
-      "error_message": "Write tool calls are strictly forbidden in READ_ONLY sandbox",
-      "side_effect_id": null,
-      "duration_ms": 7.491
-    }
-  ],
-  "committed_side_effects": []
+  "total_tokens": 0
 }

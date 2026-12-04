@@ -1,5 +1,11 @@
 {
-  "task_id": "C5-03A",
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.2051,
+    "steps_used": 1,
+    "tokens_used": 0
+  },
+  "observations": [],
   "state": "CANCELLED",
   "state_history": [
     "RECEIVED",
@@ -9,8 +15,7 @@
     "CANCELLED"
   ],
   "steps_executed": 1,
-  "total_tokens": 0,
+  "task_id": "C5-03A",
   "total_cost_usd": 0.0,
-  "observations": [],
-  "committed_side_effects": []
+  "total_tokens": 0
 }

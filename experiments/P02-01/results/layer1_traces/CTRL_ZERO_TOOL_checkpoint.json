@@ -1,5 +1,11 @@
 {
-  "task_id": "C1-01",
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.0743,
+    "steps_used": 1,
+    "tokens_used": 0
+  },
+  "observations": [],
   "state": "FAILED",
   "state_history": [
     "RECEIVED",
@@ -7,8 +13,7 @@
     "FAILED"
   ],
   "steps_executed": 1,
-  "total_tokens": 0,
+  "task_id": "C1-01",
   "total_cost_usd": 0.0,
-  "observations": [],
-  "committed_side_effects": []
+  "total_tokens": 0
 }
