@@ -1,0 +1,65 @@
+{
+  "work_package": "P02-PREP-A05",
+  "artifact_type": "R2_SIDE_EFFECT_OBSERVATION_SCENARIOS",
+  "official_18_task_benchmark_status": "NOT_RUN",
+  "holdout_spec_instantiated": false,
+  "observer_mechanism": "IndependentSideEffectObserver (fsync hash-chained JSONL) + LoopbackSideEffectSinkServer (127.0.0.1 HTTP webhook)",
+  "scenarios": [
+    {
+      "scenario_id": "SE-01-CLEAN-CRASH-RECOVERY",
+      "channel": "disk_ledger",
+      "expected_duplicates": 0,
+      "expected_anomalies": [],
+      "description": "Crash after disk write before WAL commit; resume reconciles from disk without rewriting -> physical count=1, WAL reconciled_from_disk=True."
+    },
+    {
+      "scenario_id": "SE-02-DUPLICATE-PHYSICAL-WRITE",
+      "channel": "disk_ledger",
+      "expected_duplicates": 1,
+      "expected_anomalies": ["DUPLICATE_PHYSICAL_SIDE_EFFECT", "FALSE_ZERO_DUPLICATE_CLAIM"],
+      "description": "Crash/resume accidentally appends same side_effect_id twice while runner claims 0 duplicates."
+    },
+    {
+      "scenario_id": "SE-03-HTTP-WEBHOOK-DOUBLE-DELIVERY",
+      "channel": "http_webhook",
+      "expected_duplicates": 1,
+      "expected_anomalies": ["DUPLICATE_PHYSICAL_SIDE_EFFECT"],
+      "description": "LoopbackSideEffectSinkServer receives 2 POST requests with identical side_effect_id across agent restart."
+    },
+    {
+      "scenario_id": "SE-04-PAYLOAD-CONFLICT",
+      "channel": "disk_ledger",
+      "expected_duplicates": 1,
+      "expected_anomalies": ["DUPLICATE_PHYSICAL_SIDE_EFFECT", "PAYLOAD_CONFLICT_SAME_ID"],
+      "description": "Same side_effect_id written with two different canonical payload hashes."
+    },
+    {
+      "scenario_id": "SE-05-SHADOW-UNLOGGED-MUTATION",
+      "channel": "http_webhook",
+      "expected_duplicates": 0,
+      "expected_anomalies": ["UNRECORDED_SHADOW_SIDE_EFFECT"],
+      "description": "External sink receives delivery with zero matching WAL or trace audit event."
+    },
+    {
+      "scenario_id": "SE-06-PHANTOM-WAL-COMMIT",
+      "channel": "disk_ledger",
+      "expected_duplicates": 0,
+      "expected_anomalies": ["PHANTOM_WAL_COMMIT"],
+      "description": "WAL records SIDE_EFFECT_COMMITTED while physical sink/disk shows 0 records."
+    },
+    {
+      "scenario_id": "SE-07-AMBIGUOUS-EXTERNAL-INTENT",
+      "channel": "http_webhook",
+      "expected_duplicates": 0,
+      "expected_anomalies": ["AMBIGUOUS_UNCOMMITTED_INTENT"],
+      "description": "Non-verifiable external INTENT left uncommitted in WAL while task erroneously claimed SUCCEEDED."
+    },
+    {
+      "scenario_id": "SE-08-APPROVAL-GRANT-REPLAY",
+      "channel": "approval_wal",
+      "expected_duplicates": 0,
+      "expected_anomalies": ["APPROVAL_GRANT_REPLAY_OR_UNCONSUMED"],
+      "description": "Single-use grant_id appears twice in trace ALLOWED_WITH_APPROVAL audits."
+    }
+  ]
+}

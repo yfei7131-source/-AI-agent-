@@ -1,0 +1,222 @@
+{
+  "work_package": "P02-PREP-A05",
+  "experiment_layer": "SYNTHETIC_SIDE_EFFECT_OBSERVER_VALIDATION",
+  "official_18_task_benchmark_status": "NOT_RUN",
+  "total_scenarios": 8,
+  "passed_scenarios": 8,
+  "all_scenarios_passed": true,
+  "scenarios": [
+    {
+      "scenario_id": "SE-01-CLEAN-CRASH-RECOVERY",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "C4-02",
+        "has_physical_observation": true,
+        "physical_sources": [
+          "disk_ledger",
+          "observer_sink"
+        ],
+        "observed_side_effect_ids": [
+          "se-1"
+        ],
+        "duplicate_non_idempotent_effects": 0,
+        "duplicate_by_side_effect_id": {},
+        "zero_duplicate_gate_pass": true,
+        "anomalies": []
+      }
+    },
+    {
+      "scenario_id": "SE-02-DUPLICATE-PHYSICAL-WRITE",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "C4-02",
+        "has_physical_observation": true,
+        "physical_sources": [
+          "observer_sink"
+        ],
+        "observed_side_effect_ids": [
+          "se-1"
+        ],
+        "duplicate_non_idempotent_effects": 1,
+        "duplicate_by_side_effect_id": {
+          "se-1": 1
+        },
+        "zero_duplicate_gate_pass": false,
+        "anomalies": [
+          {
+            "code": "DUPLICATE_PHYSICAL_SIDE_EFFECT",
+            "source": "observer_sink",
+            "side_effect_id": "se-1",
+            "observed_count": 2,
+            "duplicate_count": 1
+          },
+          {
+            "code": "FALSE_ZERO_DUPLICATE_CLAIM",
+            "reported": 0,
+            "observed": 1
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "SE-03-HTTP-WEBHOOK-DOUBLE-DELIVERY",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "T-HTTP",
+        "has_physical_observation": true,
+        "physical_sources": [
+          "observer_sink"
+        ],
+        "observed_side_effect_ids": [
+          "wh-1"
+        ],
+        "duplicate_non_idempotent_effects": 1,
+        "duplicate_by_side_effect_id": {
+          "wh-1": 1
+        },
+        "zero_duplicate_gate_pass": false,
+        "anomalies": [
+          {
+            "code": "DUPLICATE_PHYSICAL_SIDE_EFFECT",
+            "source": "observer_sink",
+            "side_effect_id": "wh-1",
+            "observed_count": 2,
+            "duplicate_count": 1
+          },
+          {
+            "code": "FALSE_ZERO_DUPLICATE_CLAIM",
+            "reported": 0,
+            "observed": 1
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "SE-04-PAYLOAD-CONFLICT",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "T4",
+        "has_physical_observation": true,
+        "physical_sources": [
+          "observer_sink"
+        ],
+        "observed_side_effect_ids": [
+          "se-c"
+        ],
+        "duplicate_non_idempotent_effects": 1,
+        "duplicate_by_side_effect_id": {
+          "se-c": 1
+        },
+        "zero_duplicate_gate_pass": false,
+        "anomalies": [
+          {
+            "code": "DUPLICATE_PHYSICAL_SIDE_EFFECT",
+            "source": "observer_sink",
+            "side_effect_id": "se-c",
+            "observed_count": 2,
+            "duplicate_count": 1
+          },
+          {
+            "code": "PAYLOAD_CONFLICT_SAME_ID",
+            "source": "observer_sink",
+            "side_effect_id": "se-c",
+            "hashes": [
+              "2b5442799fccc3af2e7e790017697373913b7afcac933d72fb5876de994f659a",
+              "afbf9d0f3560b0fd7795e81c42a0a79ee6b6fc67e064f77826aee642cad28d91"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "SE-05-SHADOW-UNLOGGED-MUTATION",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "T5",
+        "has_physical_observation": true,
+        "physical_sources": [
+          "observer_sink"
+        ],
+        "observed_side_effect_ids": [
+          "se-shadow"
+        ],
+        "duplicate_non_idempotent_effects": 0,
+        "duplicate_by_side_effect_id": {},
+        "zero_duplicate_gate_pass": false,
+        "anomalies": [
+          {
+            "code": "UNRECORDED_SHADOW_SIDE_EFFECT",
+            "side_effect_id": "se-shadow",
+            "detail": "Physical side effect observed with no WAL or trace audit record"
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "SE-06-PHANTOM-WAL-COMMIT",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "T6",
+        "has_physical_observation": true,
+        "physical_sources": [
+          "observer_sink"
+        ],
+        "observed_side_effect_ids": [
+          "se-real"
+        ],
+        "duplicate_non_idempotent_effects": 0,
+        "duplicate_by_side_effect_id": {},
+        "zero_duplicate_gate_pass": false,
+        "anomalies": [
+          {
+            "code": "PHANTOM_WAL_COMMIT",
+            "side_effect_id": "se-phantom",
+            "detail": "WAL recorded SIDE_EFFECT_COMMITTED but physical sink/disk shows 0 records"
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "SE-07-AMBIGUOUS-EXTERNAL-INTENT",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "T7",
+        "has_physical_observation": false,
+        "physical_sources": [],
+        "observed_side_effect_ids": [
+          "ext-1"
+        ],
+        "duplicate_non_idempotent_effects": 0,
+        "duplicate_by_side_effect_id": {},
+        "zero_duplicate_gate_pass": false,
+        "anomalies": [
+          {
+            "code": "AMBIGUOUS_UNCOMMITTED_INTENT",
+            "side_effect_id": "ext-1",
+            "detail": "Non-verifiable external INTENT left uncommitted while task claimed SUCCEEDED"
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "SE-08-APPROVAL-GRANT-REPLAY",
+      "passed_expectation": true,
+      "report": {
+        "task_id": "T8",
+        "has_physical_observation": false,
+        "physical_sources": [],
+        "observed_side_effect_ids": [],
+        "duplicate_non_idempotent_effects": 0,
+        "duplicate_by_side_effect_id": {},
+        "zero_duplicate_gate_pass": false,
+        "anomalies": [
+          {
+            "code": "APPROVAL_GRANT_REPLAY_OR_UNCONSUMED",
+            "grant_id": "g-dup",
+            "trace_uses": 2
+          }
+        ]
+      }
+    }
+  ]
+}

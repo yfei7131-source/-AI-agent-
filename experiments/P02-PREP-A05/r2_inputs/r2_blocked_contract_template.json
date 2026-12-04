@@ -1,0 +1,28 @@
+{
+  "work_package": "P02-PREP-A05",
+  "artifact_type": "R2_BLOCKED_CONTRACT_TEMPLATE",
+  "official_18_task_benchmark_status": "NOT_RUN",
+  "holdout_spec_instantiated": false,
+  "required_blocked_invariants": {
+    "status": "BLOCKED",
+    "simulated_success": false,
+    "external_model_calls": 0,
+    "total_cost_usd": 0.0,
+    "host_directory_scan_performed": false,
+    "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
+    "batch_status": "BLOCKED_NO_MODEL_CALLS",
+    "all_metric_rates_must_be_non_numeric_string_containing": "BLOCKED",
+    "required_l2_limits": {
+      "l2_per_task_tokens": 100000,
+      "l2_per_task_usd": 0.5,
+      "l2_per_task_timeout_sec": 300
+    },
+    "recommended_r2_provenance_fields": [
+      "task_suite_v0_lf_sha256",
+      "repo_commit_sha",
+      "python_version",
+      "os_platform",
+      "official_18_task_benchmark_status"
+    ]
+  }
+}
