@@ -7,8 +7,10 @@
 | D003 | PROPOSED | 项目暂称 PROJECT Ω-Agent | 易于与 Ω/Ω-H 关联；名称待批准 |
 | D004 | PROPOSED | P00–P09 阶段制及候选权重 | 有证据的阶段门禁；具体权重可在 P00 审核调整 |
 | D005 | PROPOSED | 模型适配接口与现有模型对照 | 上游未成熟时避免阻塞独立任务；不代表适配完成 |
-| D006 | PROPOSED | GPT 管理与独立审核、Gemini 执行、用户批准 | 沿用现有协作习惯，具体权限以用户授权为准 |
+| D006 | SUPERSEDED | GPT 管理与独立审核、Gemini 执行、用户批准 | 原候选主执行安排被 D008 取代；GPT 审核与用户批准仍为建议安排 |
 | D007 | PROPOSED | 最小单 Agent 闭环先行；多 Agent 按证据引入 | 避免未经验证的复杂度和重复输出 |
+| D008 | CONFIRMED | Google Antigravity 为 Agent 主力研发执行平台 | 2026-12-04 用户明确；平台与具体底层模型区分，不预设模型选型 |
+| D009 | CONFIRMED | Agent 最终同时建立在 PROJECT Ω 新 AI 架构与 Ω-H 新算力硬件上 | 2026-12-04 用户明确；双上游能力与目标硬件联调必须有证据；不将通用硬件或模拟器视为最终平台 |
 
 ## ADR 模板
 ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED）；背景与约束；候选及证据；决策和影响；验收标准；关联 commit；批准人。
