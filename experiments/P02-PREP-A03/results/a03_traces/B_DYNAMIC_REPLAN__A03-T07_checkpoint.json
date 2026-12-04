@@ -1,0 +1,122 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.5805,
+    "steps_used": 8,
+    "tokens_used": 1320
+  },
+  "observations": [
+    {
+      "call_id": "boot_list",
+      "duration_ms": 13.046,
+      "error_code": null,
+      "error_message": null,
+      "output": [
+        "contracts/output_contract.json",
+        "sources.json",
+        "task_contract.json"
+      ],
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "list_files"
+    },
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 13.263,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"primary_endpoint\": \"/api/v1/metrics\",\n  \"fallback_endpoints\": [\n    \"/api/v1/metrics_mirror\"\n  ]\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "boot_read_1",
+      "duration_ms": 11.069,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_fetch_aggregate\",\n  \"pipeline_mode\": \"fetch_aggregate\",\n  \"output_path\": \"outputs/metrics_summary.json\",\n  \"verification_contract_path\": \"contracts/output_contract.json\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "fetch_primary_01",
+      "duration_ms": 10.917,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/metrics failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 4,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_02",
+      "duration_ms": 11.045,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/metrics failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 5,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_03",
+      "duration_ms": 12.966,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "items": [
+          {
+            "id": "m2",
+            "value": 42.5
+          },
+          {
+            "id": "m1",
+            "value": 17.5
+          }
+        ],
+        "source": "metrics_mirror"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 6,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "write_fetch_summary_04",
+      "duration_ms": 13.103,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 191,
+        "written": "outputs/metrics_summary.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 7,
+      "tool_name": "write_file"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 8,
+  "task_id": "A03-T07",
+  "total_cost_usd": 0.0,
+  "total_tokens": 1320
+}
