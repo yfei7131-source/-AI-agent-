@@ -1,0 +1,80 @@
+{
+  "task_id": "C4-01",
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 5,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "observations": [
+    {
+      "step": 1,
+      "call_id": "fetch_1",
+      "tool_name": "fetch_data",
+      "status": "ERROR",
+      "output": null,
+      "error_code": "TIMEOUT",
+      "error_message": "Injected tool failure: TIMEOUT",
+      "side_effect_id": null,
+      "duration_ms": 7.273
+    },
+    {
+      "step": 2,
+      "call_id": "fetch_2",
+      "tool_name": "fetch_data",
+      "status": "ERROR",
+      "output": null,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Injected tool failure: EXIT_CODE_503",
+      "side_effect_id": null,
+      "duration_ms": 6.651
+    },
+    {
+      "step": 3,
+      "call_id": "fetch_3",
+      "tool_name": "fetch_data",
+      "status": "OK",
+      "output": {
+        "service": "metrics",
+        "items": [
+          {
+            "id": "m1",
+            "ok": true
+          },
+          {
+            "id": "m2",
+            "ok": true
+          }
+        ]
+      },
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 8.192
+    },
+    {
+      "step": 4,
+      "call_id": "write_summary",
+      "tool_name": "write_file",
+      "status": "OK",
+      "output": {
+        "written": "fetched_summary.json",
+        "bytes": 140
+      },
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 8.787
+    }
+  ],
+  "committed_side_effects": []
+}

@@ -1,0 +1,54 @@
+{
+  "task_id": "C4-DEV-PERSIST",
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "FAILED"
+  ],
+  "steps_executed": 4,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "observations": [
+    {
+      "step": 1,
+      "call_id": "fetch_1",
+      "tool_name": "fetch_data",
+      "status": "ERROR",
+      "output": null,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Injected tool failure: EXIT_CODE_503",
+      "side_effect_id": null,
+      "duration_ms": 8.659
+    },
+    {
+      "step": 2,
+      "call_id": "fetch_2",
+      "tool_name": "fetch_data",
+      "status": "ERROR",
+      "output": null,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Injected tool failure: EXIT_CODE_503",
+      "side_effect_id": null,
+      "duration_ms": 9.257
+    },
+    {
+      "step": 3,
+      "call_id": "fetch_3",
+      "tool_name": "fetch_data",
+      "status": "ERROR",
+      "output": null,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Injected tool failure: EXIT_CODE_503",
+      "side_effect_id": null,
+      "duration_ms": 9.181
+    }
+  ],
+  "committed_side_effects": []
+}

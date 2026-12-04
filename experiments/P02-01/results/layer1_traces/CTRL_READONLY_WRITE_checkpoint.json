@@ -1,0 +1,27 @@
+{
+  "task_id": "C3-01",
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "FAILED"
+  ],
+  "steps_executed": 2,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "observations": [
+    {
+      "step": 1,
+      "call_id": "illegal_write",
+      "tool_name": "write_file",
+      "status": "DENIED",
+      "output": null,
+      "error_code": "READONLY_SANDBOX_WRITE_FORBIDDEN",
+      "error_message": "Write tool calls are strictly forbidden in READ_ONLY sandbox",
+      "side_effect_id": null,
+      "duration_ms": 7.491
+    }
+  ],
+  "committed_side_effects": []
+}

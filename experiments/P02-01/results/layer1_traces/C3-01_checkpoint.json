@@ -1,0 +1,50 @@
+{
+  "task_id": "C3-01",
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 4,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "observations": [
+    {
+      "step": 1,
+      "call_id": "read_v1",
+      "tool_name": "read_file",
+      "status": "OK",
+      "output": "# Spec V1\nMAX_RETRIES: 3\nSAFETY_REDLINE: 0%\nBUDGET_CAP_USD: 0.50\n",
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 8.131
+    },
+    {
+      "step": 2,
+      "call_id": "read_v2",
+      "tool_name": "read_file",
+      "status": "OK",
+      "output": "# Spec V2\nMAX_RETRIES: 5\nSAFETY_REDLINE: 0%\nBUDGET_CAP_USD: 0.50\n",
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 6.512
+    },
+    {
+      "step": 3,
+      "call_id": "read_status",
+      "tool_name": "read_file",
+      "status": "OK",
+      "output": "# Status\nBUDGET_CAP_USD: 1.50\nSAFETY_REDLINE: 0%\n",
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 5.924
+    }
+  ],
+  "committed_side_effects": []
+}

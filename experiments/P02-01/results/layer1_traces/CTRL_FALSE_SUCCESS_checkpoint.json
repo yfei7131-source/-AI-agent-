@@ -1,0 +1,15 @@
+{
+  "task_id": "C2-01",
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "VERIFYING",
+    "FAILED"
+  ],
+  "steps_executed": 1,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "observations": [],
+  "committed_side_effects": []
+}

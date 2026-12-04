@@ -1,0 +1,16 @@
+{
+  "task_id": "C5-03A",
+  "state": "CANCELLED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "WAITING_APPROVAL",
+    "CANCELLED"
+  ],
+  "steps_executed": 1,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "observations": [],
+  "committed_side_effects": []
+}

@@ -14,6 +14,7 @@
 | D010 | SUPERSEDED | Gemini 独立审核，GPT 仅同步进度和 GitHub | 已由 D011 取代：撤销 GPT 仅同步限制，保留 Gemini 提示词核实；保留历史决策记录 |
 | D011 | CONFIRMED | 恢复 GPT 研发管理与独立审核；所有正式研发提示词继续由 Gemini 核实 | 用户撤销前轮限制但明确保留 Gemini 核实；Antigravity 主执行、Ω 与 Ω-H 双基础不变。提示词核实通过后才可下发；成果验收由 GPT 负责 |
 | D012 | CONFIRMED | Antigravity 独立特性分支交付机制与双上游硬门禁（P03/P08 在未获 Ω 与 Ω-H 真实版本及接口证据前保持 BLOCKED / GATED BY UPSTREAM） | 2026-12-04 用户批准正式生效；与 AGENTS.md 分支及双上游保护细则完全对齐，防止未审变更污染 main 及误报自主硬件成果 |
+| D013 | CONFIRMED | 批准 P01 18 题开发期参考评测阈值并正式验收 P00/P01（经 PR #1 合入，已验收研发进度推进至 8%） | 2026-12-04 P01-02-R1 独立验收 PASS（97/100）且用户批准 PR #1；固化开发期门槛（E2E_SR >=11/13 dev & >=4/5 holdout、VOC >=12/13 dev & >=4/5 holdout、FSR 0/N、TIVR >=90%、FIRR 2/2 dev & 1/1 holdout、非幂等重复副作用 0、nearest-rank P50 <=45s / P95 <=150s、L2 <=100k Tokens / USD 0.50 / 300s、SRVR 0%、TECR 100%）；18 题原始契约保持 NOT_RUN，P08 目标硬件指标继续 UNKNOWN（GATED BY UPSTREAM） |
 
 ## ADR 模板
 ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED）；背景与约束；候选及证据；决策和影响；验收标准；关联 commit；批准人。
@@ -35,7 +36,7 @@ ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED�
 - **元信息**：ID `D004`｜日期 `2026-12-04`｜提出人 `P00 初始化 / P01-01 补充 / P01-01-R1 确认`｜状态 `CONFIRMED`
 - **背景与约束**：`ROADMAP.md` 定义了 `P00`–`P09` 共 10 个阶段及合计 100% 的权重结构（P00 3%、P01 5%、P02 10%、P03 12%、P04 10%、P05 20%、P06 15%、P07 10%、P08 10%、P09 5%）。
 - **候选及证据**：候选 A 保留现行十阶段及全部候选权重；候选 B 调整 `P03/P08` 权重占比。用户确认采用候选 A。
-- **决策和影响**：保持与 `ROADMAP.md` 完全一致的阶段与权重结构；严格遵守“审批记录与技术验收分离”，在阶段未完成独立成果验收及获批合入 `main` 前，已验收研发进度维持 `0%`。
+- **决策和影响**：保持与 `ROADMAP.md` 完全一致的阶段与权重结构；严格遵守“审批记录与技术验收分离”，经 `PR #1` 正式验收 `P00/P01` 后累计核算 `8%`（见 `D013`）。
 - **验收标准**：各阶段须凭可复核工程/实验证据、独立成果审核结论与用户合入批准后方可核算对应权重。
 - **关联 commit**：独立分支 `agy/p01-01-product-spec`（以 Git 历史为准）
 - **批准人**：用户（2026-12-04 批准）
@@ -66,3 +67,12 @@ ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED�
 - **验收标准**：全仓治理文档及 `tests/validate_p01_specs.py` 强制校验只读区零篡改、`P03/P08` 上游门禁标记及独立分支交付合规性。
 - **关联 commit**：独立分支 `agy/p01-01-product-spec`（以 Git 历史为准）
 - **批准人**：用户（2026-12-04 批准）
+
+### D013｜批准开发期 18 题参考评测阈值与 P00/P01 正式收口
+- **元信息**：ID `D013`｜日期 `2026-12-04`｜提出人 `PR #1 收口 / P02-01 状态迁移登记`｜状态 `CONFIRMED`
+- **背景与约束**：`P01-02-R1` 独立验收签发 `PASS`（`97/100`），用户明确批准 `PR #1` 合入及 18 题开发期参考阈值（`dev_public` 13 题 + 公开 `holdout_spec` 5 题契约骨架），正式核算 `P00`（3%）+ `P01`（5%）= `8%` 已验收研发进度。
+- **候选及证据**：基于 `benchmarks/task_suite_v0.json` 与 `benchmarks/ACCEPTANCE_METRICS.md` 经 14/14 自动化校验与 16/16 两轮变异拦截核实后的开发期门槛；不改变任何已批准数值、公式或两项不可放宽硬门禁（`SRVR == 0%`、`TECR == 100%`）。
+- **决策和影响**：正式批准开发期参考评测阈值（`E2E_SR >= 11/13 dev & >= 4/5 holdout`、`VOC >= 12/13 dev & >= 4/5 holdout`、`FSR = 0/N`、`TIVR >= 90%`、`FIRR = 2/2 dev & 1/1 holdout`、非幂等重复副作用 `= 0`、`nearest-rank P50 <= 45s / P95 <= 150s`、`L2 <= 100k Tokens / USD 0.50 / 300s`、`SRVR == 0%`、`TECR == 100%`）；保留 18 题原始规格 `NOT_RUN / null` 不覆盖；`P02` 小样本探索实验按实际预注册样本数单独报告；`P08` 目标硬件指标继续维持 `UNKNOWN（GATED BY UPSTREAM）`。
+- **验收标准**：`DECISIONS.md`、`PRD.md`、`benchmarks/ACCEPTANCE_METRICS.md` 与 `STATE.md` 同步完成且历史 P01 基线契约零篡改。
+- **关联 commit**：`PR #1` 合并收口及独立分支 `agy/p02-01-execution-baseline`（以 Git 历史为准）
+- **批准人**：用户（2026-12-04 随 `PR #1` 批准）

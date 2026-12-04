@@ -1,0 +1,33 @@
+{
+  "work_package": "P02-01",
+  "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
+  "timestamp_utc_epoch": 1796388277.538,
+  "status": "BLOCKED",
+  "simulated_success": false,
+  "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
+  "circuit_breaker_limits": {
+    "max_tasks": 6,
+    "max_total_usd": 0.5,
+    "l2_per_task_tokens": 100000,
+    "l2_per_task_usd": 0.5,
+    "l2_per_task_timeout_sec": 300
+  },
+  "preregistered_task_ids": [
+    "C1-01",
+    "C1-04",
+    "C2-01",
+    "C3-01",
+    "C4-01",
+    "C5-01"
+  ],
+  "reason": "MISSING_ISOLATED_API_CREDENTIALS_OR_PAID_AUTHORIZATION",
+  "missing_env_vars": [
+    "OMEGA_P02_API_BASE_URL",
+    "OMEGA_P02_API_KEY",
+    "OMEGA_P02_MODEL",
+    "OMEGA_P02_PAID_AUTHORIZED"
+  ],
+  "host_directory_scan_performed": false,
+  "external_model_calls": 0,
+  "total_cost_usd": 0.0
+}

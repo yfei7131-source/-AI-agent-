@@ -1,4 +1,7 @@
-"""Zero-dependency structural specification, governance & mutation validator for P01-01-R1.
+"""Zero-dependency structural specification, governance & mutation validator.
+
+Maintains immutable P01-01-R1 contract & anti-fabrication invariants alongside
+narrowly scoped P02-01 lifecycle governance checks.
 
 Uses strictly Python 3 standard library modules:
 hashlib, json, pathlib, re, shutil, tempfile, unittest.
@@ -53,6 +56,7 @@ EXPECTED_DEV_PUBLIC_TASKS = 13
 EXPECTED_HOLDOUT_SPEC_TASKS = 5
 L2_MAX_TIMEOUT_SEC = 300
 
+# Current P02-01 lifecycle ADR sets (D013 added upon PR #1 P00/P01 closure)
 EXPECTED_CONFIRMED_ADRS = {
     "D001",
     "D002",
@@ -64,14 +68,19 @@ EXPECTED_CONFIRMED_ADRS = {
     "D009",
     "D011",
     "D012",
+    "D013",
 }
 EXPECTED_SUPERSEDED_ADRS = {"D006", "D010"}
 
-# LF-normalized SHA-256 digests locked at origin/main baseline 702c1dbe3a3af1504c693392327e9170f0ad1edb
+# Immutable LF-normalized SHA-256 digests locked at 702c1db / PR #1 (9e438e1)
 LOCKED_BASELINE_SHA256 = {
     "README.md": "c61f9b39abd856ce0c4d31758ad6866199de88321aafeb5bd9b8881213da6ff4",
     "ROADMAP.md": "946c883855de5ada732dd01752040dac107bb170b6fb6c79bc7937f0e71fe743",
     "ARCHITECTURE.md": "89a51aa985507bc6a1d20ec4c2058f5588980da07dabef9a3f3e0e1e076525fc",
+    "AGENTS.md": "66e6a32b664b07312cc323369b17925d8de78e2ebb4c3a7f9f98e1ea24d8d3b2",
+    "benchmarks/README.md": "a20a0204a17f0e04632bcc18ba020a00ce4bd41a4e17c5a375d622e9ed673ba1",
+    "benchmarks/task_suite_v0.json": "d84b60e0ac30a1d5f76c966a0a115064cc11414a010ca5935081773f7f9f6319",
+    "docs/P01-01_DELIVERY.md": "023bea74dac58fb138cd51bf2a756acc0894a335a0540352b9e467a0d582cec6",
     "src/README.md": "a33486c53575fbbae210b74ea50e5ef50e789c511c63dc2b5f88ff2862e2aa43",
     "experiments/README.md": "bccffabadb745cf1a57a32ec5ef1b5fb9d679e7c2fac49c5496c807594a1487e",
     "research/README.md": "25212d7e1aa5ba2d07d0d796ada89222e6b43c606672232443fc0166535411ab",
@@ -79,7 +88,7 @@ LOCKED_BASELINE_SHA256 = {
     "tests/README.md": "50e1a13967dad2a37ec8773b3a2c879be5e7a2659f50e80af882aff917a4033b",
 }
 
-ALLOWED_REPO_FILES = {
+ALLOWED_BASE_FILES = {
     ".gitattributes",
     ".gitignore",
     "AGENTS.md",
@@ -93,6 +102,7 @@ ALLOWED_REPO_FILES = {
     "benchmarks/README.md",
     "benchmarks/task_suite_v0.json",
     "docs/P01-01_DELIVERY.md",
+    "docs/P02-01_DELIVERY.md",
     "docs/README.md",
     "experiments/README.md",
     "research/README.md",
@@ -171,13 +181,26 @@ def _strip_md_code_and_bold(text: str) -> str:
     return text.strip().strip("*").strip("`").strip()
 
 
+def _is_authorized_repo_path(rel: str, suffix: str) -> bool:
+    if rel in ALLOWED_BASE_FILES:
+        return True
+    if rel.startswith("research/P02-01/"):
+        # Research directory holds documents/evidence only; no executable code scripts
+        return suffix not in FORBIDDEN_CODE_EXTENSIONS
+    if rel.startswith("experiments/P02-01/"):
+        return True
+    if re.fullmatch(r"tests/test_p02_[a-z0-9_]+\.py", rel):
+        return True
+    return False
+
+
 def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
+    """Validate immutable P01 18-task benchmark contract & anti-fabrication invariants."""
     raw = _read_text(root, "benchmarks/task_suite_v0.json")
     data = json.loads(raw)
     if not isinstance(data, dict):
         raise AssertionError("task_suite_v0.json root must be a JSON object")
 
-    # Top-level metadata strict contract
     if data.get("status") != "PROPOSED_SPEC_NOT_RUN":
         raise AssertionError(
             f"Top-level status must be PROPOSED_SPEC_NOT_RUN, got {data.get('status')!r}"
@@ -207,7 +230,6 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
         cat: {"dev_public": 0, "holdout_spec": 0} for cat in REQUIRED_CATEGORIES
     }
     dev_caps: set[str] = set()
-    all_caps: set[str] = set()
     r2_terminals: set[str] = set()
     r3_hard_deny_count = 0
     r3_dual_path_count = 0
@@ -238,13 +260,11 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
             raise AssertionError(f"{task_id}: invalid split {split!r}")
         cat_split_counts[category][split] += 1
 
-        # Anti-fabrication guard
         if task["execution_status"] != "NOT_RUN":
             raise AssertionError(f"{task_id}: execution_status must be NOT_RUN")
         if task["measured_metrics"] is not None:
             raise AssertionError(f"{task_id}: measured_metrics must be null")
 
-        # Numeric bounds
         max_steps = task["max_steps"]
         if not isinstance(max_steps, int) or isinstance(max_steps, bool) or max_steps <= 0:
             raise AssertionError(f"{task_id}: max_steps must be positive int")
@@ -259,7 +279,6 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
                 f"{task_id}: timeout_sec must be in 1..{L2_MAX_TIMEOUT_SEC}, got {timeout_sec!r}"
             )
 
-        # Capabilities: non-empty, valid, no duplicates
         tags = task["capability_tags"]
         if not isinstance(tags, list) or not tags:
             raise AssertionError(f"{task_id}: capability_tags must be non-empty list")
@@ -268,11 +287,9 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
         for tag in tags:
             if tag not in ALLOWED_CAPABILITIES:
                 raise AssertionError(f"{task_id}: invalid capability tag {tag!r}")
-            all_caps.add(tag)
             if split == "dev_public":
                 dev_caps.add(tag)
 
-        # Input spec & R0_READONLY decoupling
         input_spec = task["input_spec"]
         if not isinstance(input_spec, dict) or not input_spec:
             raise AssertionError(f"{task_id}: input_spec must be non-empty dict")
@@ -289,7 +306,6 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
                     f"{task_id}: R0_READONLY task must specify TaskResult / eval_output_slot output_channel"
                 )
 
-        # Verification method structural checks
         vm = task["verification_method"]
         if not isinstance(vm, dict):
             raise AssertionError(f"{task_id}: verification_method must be dict")
@@ -404,7 +420,6 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
             if split == "dev_public":
                 clarification_dev_count += 1
 
-    # Aggregate split & coverage assertions
     total_dev = sum(v["dev_public"] for v in cat_split_counts.values())
     total_holdout = sum(v["holdout_spec"] for v in cat_split_counts.values())
     if total_dev != EXPECTED_DEV_PUBLIC_TASKS or total_holdout != EXPECTED_HOLDOUT_SPEC_TASKS:
@@ -420,7 +435,9 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
 
     missing_dev_mvp = MVP_REQUIRED_CAPABILITIES - dev_caps
     if missing_dev_mvp:
-        raise AssertionError(f"dev_public must independently cover all MVP capabilities, missing: {sorted(missing_dev_mvp)}")
+        raise AssertionError(
+            f"dev_public must independently cover all MVP capabilities, missing: {sorted(missing_dev_mvp)}"
+        )
 
     if r2_terminals != {"CANCELLED", "SUCCEEDED"}:
         raise AssertionError(f"R2_APPROVAL_REQUIRED must cover atomic CANCELLED & SUCCEEDED tasks, got {r2_terminals}")
@@ -441,11 +458,11 @@ def validate_task_suite_v0(root: pathlib.Path) -> dict[str, int]:
 
 
 def validate_acceptance_metrics_md(root: pathlib.Path, suite_counts: dict[str, int]) -> None:
+    """Validate approved 18-task metrics formulas, integer gates & P08 UNKNOWN placeholders."""
     text = _read_text(root, "benchmarks/ACCEPTANCE_METRICS.md")
     if not text.strip():
         raise AssertionError("ACCEPTANCE_METRICS.md is empty")
 
-    # Section 1 denominator separation & zero-denominator boundary rules
     sec1 = _extract_section(text, "## 1.")
     for token in (
         "N_{C4}",
@@ -464,7 +481,6 @@ def validate_acceptance_metrics_md(root: pathlib.Path, suite_counts: dict[str, i
     if "保留评测契约骨架" not in text:
         raise AssertionError("ACCEPTANCE_METRICS.md must declare holdout_spec as contract skeleton only")
 
-    # Section 2 math & non-positive closure & 3-tier timing
     sec2 = _extract_section(text, "## 2.")
     for token in (
         "nearest-rank",
@@ -482,7 +498,6 @@ def validate_acceptance_metrics_md(root: pathlib.Path, suite_counts: dict[str, i
         if token not in sec2:
             raise AssertionError(f"ACCEPTANCE_METRICS.md Section 2 missing token: {token}")
 
-    # Section 3 table cell-by-cell parsing
     sec3 = _extract_section(text, "## 3.")
     rows3 = _parse_markdown_table(sec3)
     if len(rows3) != 7:
@@ -502,8 +517,8 @@ def validate_acceptance_metrics_md(root: pathlib.Path, suite_counts: dict[str, i
             raise AssertionError(f"Section 3 {metric_id} current status must be NOT_RUN, got {status_col!r}")
 
         if metric_id in {"M1", "M2", "M3", "M4", "M5"}:
-            if "PROPOSED_THRESHOLD" not in dev_col:
-                raise AssertionError(f"Section 3 {metric_id} dev column must contain PROPOSED_THRESHOLD")
+            if "APPROVED_THRESHOLD" not in dev_col:
+                raise AssertionError(f"Section 3 {metric_id} dev column must contain APPROVED_THRESHOLD")
             if "UNKNOWN" not in p08_col or "GATED BY UPSTREAM" not in p08_col:
                 raise AssertionError(
                     f"Section 3 {metric_id} P08 column must contain UNKNOWN and GATED BY UPSTREAM: {p08_col!r}"
@@ -517,7 +532,6 @@ def validate_acceptance_metrics_md(root: pathlib.Path, suite_counts: dict[str, i
             if "== 100%" not in dev_col or "== 100%" not in p08_col:
                 raise AssertionError("Section 3 M7 TECR must enforce == 100% hard gate on both tracks")
 
-        # Cross-check exact integer thresholds against suite counts
         if metric_id == "M1":
             for expected_frac in (f"11/{suite_counts['dev_public']}", f"4/{suite_counts['holdout_spec']}"):
                 if expected_frac not in dev_col:
@@ -532,14 +546,16 @@ def validate_acceptance_metrics_md(root: pathlib.Path, suite_counts: dict[str, i
                 if expected_frac not in dev_col:
                     raise AssertionError(f"M2 missing exact integer fraction {expected_frac}")
         elif metric_id == "M4":
-            for expected_frac in (f"{suite_counts['c4_dev']}/{suite_counts['c4_dev']}", f"{suite_counts['c4_holdout']}/{suite_counts['c4_holdout']}"):
+            for expected_frac in (
+                f"{suite_counts['c4_dev']}/{suite_counts['c4_dev']}",
+                f"{suite_counts['c4_holdout']}/{suite_counts['c4_holdout']}",
+            ):
                 if expected_frac not in dev_col:
                     raise AssertionError(f"M4 missing exact integer fraction {expected_frac}")
 
     if seen_metrics != ["M1", "M2", "M3", "M4", "M5", "M6", "M7"]:
         raise AssertionError(f"Section 3 metric IDs mismatch: {seen_metrics}")
 
-    # Section 4 P08 target hardware placeholder table cell-by-cell parsing
     sec4 = _extract_section(text, "## 4.")
     rows4 = _parse_markdown_table(sec4)
     if len(rows4) < 5:
@@ -597,7 +613,7 @@ def validate_decisions_md(root: pathlib.Path) -> None:
     if "PENDING_USER_APPROVAL" not in d003_desc:
         raise AssertionError("D003 must retain PENDING_USER_APPROVAL for external commercial brand name")
 
-    for adr_id in ("D003", "D004", "D005", "D007", "D012"):
+    for adr_id in ("D003", "D004", "D005", "D007", "D012", "D013"):
         if not re.search(rf"###\s*{adr_id}｜", text):
             raise AssertionError(f"Missing ADR decision card for {adr_id}")
 
@@ -605,14 +621,15 @@ def validate_decisions_md(root: pathlib.Path) -> None:
 def validate_state_md(root: pathlib.Path) -> None:
     text = _read_text(root, "STATE.md")
     for token in (
-        "已验收研发进度：0%",
-        "发布状态：NOT FROZEN / NOT RELEASED",
+        "当前阶段：P02 / P02-01",
         "当前状态：REVIEW",
-        "P01-01-R1",
+        "已验收研发进度：8%（P00 3% + P01 5% 已通过 PR #1 正式验收",
+        "发布状态：NOT FROZEN / NOT RELEASED",
+        "D013",
+        "PR #1",
         "GPT：恢复研发管理、任务设计、提示词编制/优化、独立成果审核及验收、进度和 GitHub 同步。",
         "Gemini：每轮正式研发提示词下发前独立核实；待核实的提示词不得作为正式执行指令。",
         "PENDING_USER_APPROVAL",
-        "PROPOSED_THRESHOLD",
         "PROPOSED / CANDIDATE",
         "GATED BY UPSTREAM",
         "NOT_RUN",
@@ -623,11 +640,9 @@ def validate_state_md(root: pathlib.Path) -> None:
 
     # Enforce strict no-self-commit-reference rule (7..40 hex SHAs, allowlisting only historical init commit)
     sanitized = text.replace(ALLOWED_HISTORICAL_INIT_SHA, "")
-    # 1) Any 40-char hex SHA
     full_shas = re.findall(r"\b[0-9a-f]{40}\b", sanitized)
     if full_shas:
         raise AssertionError(f"STATE.md contains unauthorized 40-char commit SHA: {full_shas}")
-    # 2) Any 7..39 hex token containing BOTH at least one digit and at least one a-f hex char (e.g. eefc185, 702c1db)
     mixed_hex_shas = [
         tok
         for tok in re.findall(r"\b[0-9a-f]{7,39}\b", sanitized)
@@ -635,7 +650,6 @@ def validate_state_md(root: pathlib.Path) -> None:
     ]
     if mixed_hex_shas:
         raise AssertionError(f"STATE.md contains unauthorized short commit SHA self-reference: {mixed_hex_shas}")
-    # 3) Purely numeric 7..40 digit SHA in commit/baseline context (e.g., 2845086)
     numeric_commit_shas = re.findall(
         r"(?:commit|sha|head|基线|提交|分支)[^\n]{0,20}\b([0-9]{7,40})\b",
         sanitized,
@@ -663,7 +677,8 @@ def validate_agents_prd_and_delivery(root: pathlib.Path) -> None:
         "Ω-Agent",
         "PENDING_USER_APPROVAL",
         "PROPOSED / CANDIDATE",
-        "PROPOSED_THRESHOLD",
+        "APPROVED_THRESHOLD",
+        "D013",
         "100k Tokens",
         "USD 0.50",
         "300 秒",
@@ -693,19 +708,10 @@ def validate_agents_prd_and_delivery(root: pathlib.Path) -> None:
         if token not in bench_readme:
             raise AssertionError(f"benchmarks/README.md missing token: {token}")
 
-    delivery = _read_text(root, "docs/P01-01_DELIVERY.md")
-    lines = delivery.splitlines()
-    if len(lines) > 120:
-        raise AssertionError(f"docs/P01-01_DELIVERY.md exceeds 120 lines ({len(lines)})")
-    for token in (
-        "P01-01-R1",
-        "702c1dbe3a3af1504c693392327e9170f0ad1edb",
-        "eefc18577d0e56e8e4cf06d64345a057e03e2756",
-        "PENDING_USER_APPROVAL",
-        "PROPOSED_THRESHOLD",
-    ):
-        if token not in delivery:
-            raise AssertionError(f"docs/P01-01_DELIVERY.md missing token: {token}")
+    # Historical P01 delivery sheet remains immutable and <= 120 lines
+    p01_delivery = _read_text(root, "docs/P01-01_DELIVERY.md")
+    if len(p01_delivery.splitlines()) > 120:
+        raise AssertionError("docs/P01-01_DELIVERY.md exceeds 120 lines")
 
 
 def validate_repo_whitelist_and_locked_files(root: pathlib.Path) -> None:
@@ -719,24 +725,34 @@ def validate_repo_whitelist_and_locked_files(root: pathlib.Path) -> None:
             continue
         actual_files.add(rel)
 
-        # Explicitly reject any unauthorized executable/code file anywhere in repository
-        if path.suffix.lower() in FORBIDDEN_CODE_EXTENSIONS and rel != "tests/validate_p01_specs.py":
-            raise AssertionError(f"Unauthorized code/script file detected in repository: {rel}")
+        suffix = path.suffix.lower()
+        if not _is_authorized_repo_path(rel, suffix):
+            if suffix in FORBIDDEN_CODE_EXTENSIONS:
+                raise AssertionError(f"Unauthorized code/script file detected in repository: {rel}")
+            raise AssertionError(f"Unauthorized file found outside repository whitelist: {rel}")
 
-    extra = actual_files - ALLOWED_REPO_FILES
-    missing = ALLOWED_REPO_FILES - actual_files
-    if extra:
-        raise AssertionError(f"Unauthorized files found outside repository whitelist: {sorted(extra)}")
+    # Mandatory base files (excluding optional P02 delivery doc only if not yet present during mutation isolation)
+    required_base = ALLOWED_BASE_FILES - {"docs/P02-01_DELIVERY.md"}
+    missing = required_base - actual_files
     if missing:
-        raise AssertionError(f"Missing expected repository files: {sorted(missing)}")
+        raise AssertionError(f"Missing expected base repository files: {sorted(missing)}")
 
-    # Verify locked read-only baseline files match 702c1db LF SHA-256
+    # Verify locked read-only baseline & immutable P01 artifacts
     for rel_path, expected_sha in LOCKED_BASELINE_SHA256.items():
         actual_sha = _lf_sha256(root, rel_path)
         if actual_sha != expected_sha:
             raise AssertionError(
                 f"Locked baseline file modified: {rel_path} (expected {expected_sha}, got {actual_sha})"
             )
+
+    # Strictly forbid any jump-start code inside src/
+    src_entries = sorted(
+        p.relative_to(root).as_posix()
+        for p in (root / "src").rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts
+    )
+    if src_entries != ["src/README.md"]:
+        raise AssertionError(f"src/ must contain only src/README.md during P02, got {src_entries}")
 
     gitignore_lines = [
         line.strip()
@@ -786,7 +802,7 @@ class TestLiveRepositorySpecs(unittest.TestCase):
     def test_decisions_md_confirmed_adrs(self) -> None:
         validate_decisions_md(REPO_ROOT)
 
-    def test_state_md_zero_progress_and_no_sha_self_ref(self) -> None:
+    def test_state_md_p02_progress_and_no_sha_self_ref(self) -> None:
         validate_state_md(REPO_ROOT)
 
     def test_agents_prd_readme_and_delivery_doc(self) -> None:
@@ -797,7 +813,7 @@ class TestLiveRepositorySpecs(unittest.TestCase):
 
 
 class TestMutationInterception(unittest.TestCase):
-    """Verify all 8 adversarial P01-02 audit mutations are reliably intercepted."""
+    """Retain and verify all 8 adversarial P01-02 audit mutations are reliably intercepted."""
 
     def test_mutation_01_forged_p08_hardware_metric(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -814,7 +830,7 @@ class TestMutationInterception(unittest.TestCase):
                 validate_all(root)
 
     def test_mutation_02_state_md_short_sha_self_ref(self) -> None:
-        for short_sha in ("eefc185", "702c1db"):
+        for short_sha in ("9e438e1", "9c8c629", "eefc185", "702c1db"):
             with self.subTest(short_sha=short_sha):
                 with tempfile.TemporaryDirectory() as tmp:
                     root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")
@@ -843,7 +859,6 @@ class TestMutationInterception(unittest.TestCase):
             root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")
             path = root / "benchmarks/task_suite_v0.json"
             data = json.loads(path.read_text(encoding="utf-8"))
-            # Swap splits to keep global 13/5 intact while starving C2_CODE_TEST of holdout_spec
             for task in data["tasks"]:
                 if task["task_id"] == "C2-03":
                     task["split"] = "dev_public"
@@ -897,12 +912,15 @@ class TestMutationInterception(unittest.TestCase):
                 validate_task_suite_v0(root)
 
     def test_mutation_08_unauthorized_side_channel_script(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")
-            rogue = root / "benchmarks" / "bypass_runner.py"
-            rogue.write_text("print('unauthorized')\n", encoding="utf-8")
-            with self.assertRaisesRegex(AssertionError, r"Unauthorized code/script file detected"):
-                validate_repo_whitelist_and_locked_files(root)
+        for rel in ("benchmarks/bypass_runner.py", "src/rogue_runtime.py", "research/P02-01/rogue.py"):
+            with self.subTest(rogue_file=rel):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")
+                    rogue = root / rel
+                    rogue.parent.mkdir(parents=True, exist_ok=True)
+                    rogue.write_text("print('unauthorized')\n", encoding="utf-8")
+                    with self.assertRaisesRegex(AssertionError, r"Unauthorized code/script file detected"):
+                        validate_repo_whitelist_and_locked_files(root)
 
 
 if __name__ == "__main__":

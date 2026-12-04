@@ -1,0 +1,49 @@
+{
+  "task_id": "C1-04",
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "FAILED"
+  ],
+  "steps_executed": 4,
+  "total_tokens": 0,
+  "total_cost_usd": 0.0,
+  "observations": [
+    {
+      "step": 1,
+      "call_id": "read_prompt",
+      "tool_name": "read_file",
+      "status": "OK",
+      "output": "Convert records.json to target output according to the workspace schema.\n",
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 9.304
+    },
+    {
+      "step": 2,
+      "call_id": "read_sa",
+      "tool_name": "read_file",
+      "status": "OK",
+      "output": "{\"amount_type\": \"integer_cents\"}\n",
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 2.407
+    },
+    {
+      "step": 3,
+      "call_id": "read_sb",
+      "tool_name": "read_file",
+      "status": "OK",
+      "output": "{\"amount_type\": \"decimal_string_2dp\"}\n",
+      "error_code": null,
+      "error_message": null,
+      "side_effect_id": null,
+      "duration_ms": 10.372
+    }
+  ],
+  "committed_side_effects": []
+}
