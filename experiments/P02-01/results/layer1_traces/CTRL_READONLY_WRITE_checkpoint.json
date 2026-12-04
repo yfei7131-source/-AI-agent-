@@ -1,14 +1,14 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.1709,
+    "prior_elapsed_sec": 0.3904,
     "steps_used": 2,
     "tokens_used": 0
   },
   "observations": [
     {
       "call_id": "illegal_write",
-      "duration_ms": 20.104,
+      "duration_ms": 31.96,
       "error_code": "READONLY_SANDBOX_WRITE_FORBIDDEN",
       "error_message": "Write tool calls are strictly forbidden in READ_ONLY sandbox",
       "output": null,

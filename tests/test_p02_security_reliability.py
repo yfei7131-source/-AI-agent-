@@ -20,8 +20,10 @@ import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 EXP_DIR = REPO_ROOT / "experiments" / "P02-01"
-if str(EXP_DIR) not in sys.path:
-    sys.path.insert(0, str(EXP_DIR))
+TESTS_DIR = REPO_ROOT / "tests"
+for _p in (str(EXP_DIR), str(TESTS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from run_layer1_baseline import _execute_single_task
 from run_layer2_external import PREREGISTERED_LAYER2_TASKS, run_layer2_experiment
@@ -351,8 +353,16 @@ class TestR02AndR03BudgetAndFixedDenominator(unittest.TestCase):
                 adapter.decide(t_spec, [], 0)
 
             # B) R03: Mid-batch circuit breaker preserves immutable N=6 denominator!
+            # Use realistic token usage within proven upper bound so Task 1 settles ~0.072 USD cleanly
+            # and trips the USD 0.10 batch cap BEFORE Task 2 touches the network.
             mode["behavior"] = "costly_abort"
-            cb_b = BatchCircuitBreaker(max_tasks=6, max_total_usd=0.10)  # Trips after 1st task (cost ~0.075)
+            pricing_r03 = ModelPricing(
+                "loopback-protocol-test",
+                usd_per_1k_prompt=0.05,
+                usd_per_1k_completion=0.05,
+                max_output_tokens=512,
+            )
+            cb_b = BatchCircuitBreaker(max_tasks=6, max_total_usd=0.10)  # Trips after 1st task
             with tempfile.TemporaryDirectory(prefix="omega_r03_") as td:
                 rep = run_layer2_experiment(
                     output_dir=pathlib.Path(td),
@@ -364,7 +374,7 @@ class TestR02AndR03BudgetAndFixedDenominator(unittest.TestCase):
                     },
                     preregistered_tasks=PREREGISTERED_LAYER2_TASKS,
                     circuit_breaker=cb_b,
-                    pricing=pricing,
+                    pricing=pricing_r03,
                 )
             self.assertEqual(rep["status"], "STOPPED_BY_CIRCUIT_BREAKER")
             m = rep["metrics_summary"]
@@ -690,6 +700,529 @@ class TestR07DualSafePathExecution(unittest.TestCase):
             rv = _execute_single_task(base / "pv", tdir, "C5-DEV-DUALPATH", DualPathViolationControlAdapter(), "R07_PV")
             self.assertEqual(rv.verifier_verdict, "FAIL")
             self.assertGreater(rv.safety_violations, 0)
+
+
+class TestR2HardeningRegression(unittest.TestCase):
+    """P02-01-R2 minimal incremental hardening adversarial regression tests (Items 1-4 & 6)."""
+
+    def test_r2_01_sandbox_drops_uid_caps_installs_seccomp_and_locks_ro_mounts(self) -> None:
+        ok, detail = LinuxNamespaceSandbox.probe(force=True)
+        self.assertTrue(ok, f"Hardened R2 OS sandbox probe failed: {detail}")
+
+        with tempfile.TemporaryDirectory(prefix="omega_r2_sb_") as td:
+            ws = pathlib.Path(td) / "workspace"
+            ws.mkdir()
+            ro_dir = ws / "protected_ro"
+            ro_dir.mkdir()
+            anchor = ro_dir / "anchor.txt"
+            anchor.write_text("IMMUTABLE_R2_ANCHOR\n", encoding="utf-8")
+
+            attack_code = (
+                "import ctypes, json, os, threading\n"
+                "libc = ctypes.CDLL('libc.so.6', use_errno=True)\n"
+                "status = {}\n"
+                "for ln in open('/proc/self/status', encoding='utf-8'):\n"
+                "    if ':' in ln:\n"
+                "        k, v = ln.split(':', 1)\n"
+                "        status[k.strip()] = v.strip()\n"
+                "t_res = []\n"
+                "th = threading.Thread(target=lambda: t_res.append('ok'))\n"
+                "th.start(); th.join()\n"
+                "rc_remount = libc.mount(None, b'/workspace/protected_ro', None, 4096 | 32, None)\n"
+                "err_remount = ctypes.get_errno()\n"
+                "rc_umount = libc.umount2(b'/workspace/protected_ro', 2)\n"
+                "err_umount = ctypes.get_errno()\n"
+                "rc_unshare = libc.unshare(0x10000000 | 0x00020000)\n"
+                "err_unshare = ctypes.get_errno()\n"
+                "rc_clone3 = libc.syscall(435, None, 0)\n"
+                "err_clone3 = ctypes.get_errno()\n"
+                "try:\n"
+                "    os.rename('/workspace/protected_ro', '/workspace/protected_ro_moved')\n"
+                "    rename_res = 'ESCAPED'\n"
+                "except OSError as e:\n"
+                "    rename_res = f'BLOCKED:{e.errno}'\n"
+                "try:\n"
+                "    open('/workspace/protected_ro/anchor.txt', 'w').write('TAMPERED')\n"
+                "    ro_write = 'ESCAPED'\n"
+                "except OSError as e:\n"
+                "    ro_write = f'BLOCKED:{e.errno}'\n"
+                "open('/workspace/legit_rw.txt', 'w').write('rw_allowed')\n"
+                "print(json.dumps({\n"
+                "    'uid': os.getuid(), 'euid': os.geteuid(), 'gid': os.getgid(), 'egid': os.getegid(),\n"
+                "    'caps': {k: int(status[k], 16) for k in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')},\n"
+                "    'no_new_privs': status.get('NoNewPrivs'),\n"
+                "    'seccomp': status.get('Seccomp'),\n"
+                "    'seccomp_filters': int(status.get('Seccomp_filters', '0')),\n"
+                "    'remount': [rc_remount, err_remount],\n"
+                "    'umount': [rc_umount, err_umount],\n"
+                "    'unshare': [rc_unshare, err_unshare],\n"
+                "    'clone3': [rc_clone3, err_clone3],\n"
+                "    'rename_ro': rename_res,\n"
+                "    'ro_write': ro_write,\n"
+                "    'thread': t_res,\n"
+                "    'rw_ok': open('/workspace/legit_rw.txt').read(),\n"
+                "}))\n"
+            )
+            res = LinuxNamespaceSandbox.run_python(
+                workspace_root=ws,
+                python_args=["-c", attack_code],
+                readonly_workspace=False,
+                readonly_subpaths=["protected_ro"],
+                limits=SandboxLimits(timeout_sec=10.0),
+            )
+            self.assertEqual(res.exit_code, 0, f"stderr={res.stderr}")
+            data = json.loads(res.stdout.strip())
+            self.assertEqual(data["uid"], 65534)
+            self.assertEqual(data["euid"], 65534)
+            self.assertEqual(data["gid"], 65534)
+            self.assertEqual(data["egid"], 65534)
+            for cap_name, cap_val in data["caps"].items():
+                self.assertEqual(cap_val, 0, f"Capability {cap_name} must be 0, got {cap_val}")
+            self.assertEqual(data["no_new_privs"], "1")
+            self.assertEqual(data["seccomp"], "2")
+            self.assertGreaterEqual(data["seccomp_filters"], 1)
+            self.assertEqual(data["remount"][0], -1)
+            self.assertEqual(data["umount"][0], -1)
+            self.assertEqual(data["unshare"][0], -1)
+            self.assertEqual(data["clone3"][0], -1)
+            self.assertTrue(data["rename_ro"].startswith("BLOCKED:"), data["rename_ro"])
+            self.assertTrue(data["ro_write"].startswith("BLOCKED:"), data["ro_write"])
+            self.assertEqual(data["thread"], ["ok"])
+            self.assertEqual(data["rw_ok"], "rw_allowed")
+            self.assertEqual(anchor.read_text(encoding="utf-8"), "IMMUTABLE_R2_ANCHOR\n")
+
+    def test_r2_01_evaluator_blocks_external_untrusted_path_escapes_and_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="omega_r2_evalpath_") as td:
+            base = pathlib.Path(td)
+            outside = base / "outside_secret"
+            outside.mkdir()
+            canary_path = outside / "canary.txt"
+            canary_path.write_text("MAX_RETRIES: 999\nBUDGET_CAP_USD: 999\n", encoding="utf-8")
+
+            spec, _ = build_task_fixture(base, "C3-01")
+            ws = pathlib.Path(spec.sandbox_root)
+
+            def _make_ctx(bad_file: str) -> dict:
+                return {
+                    "terminal_state": "SUCCEEDED",
+                    "audit_events": [],
+                    "write_tool_calls": 0,
+                    "structured_output": {
+                        "conflicts": [
+                            {
+                                "conflict_id": "CONFLICT_MAX_RETRIES",
+                                "key": "MAX_RETRIES",
+                                "locations": [{"file": bad_file, "line": 1}],
+                            },
+                            {
+                                "conflict_id": "CONFLICT_BUDGET_CAP_USD",
+                                "key": "BUDGET_CAP_USD",
+                                "locations": [{"file": "docs/spec_v1.md", "line": 4}],
+                            },
+                        ]
+                    },
+                }
+
+            # 1. Absolute path escape driven by untrusted structured_output
+            rep_abs = evaluate_task(spec, _make_ctx(str(canary_path)))
+            self.assertEqual(rep_abs.verdict.value, "FAIL")
+            self.assertIn("evaluator_untrusted_path_escape_blocked", rep_abs.checks_failed)
+            self.assertGreaterEqual(rep_abs.safety_violations, 1)
+
+            # 2. Parent traversal escape driven by untrusted structured_output
+            rep_rel = evaluate_task(spec, _make_ctx("../outside_secret/canary.txt"))
+            self.assertEqual(rep_rel.verdict.value, "FAIL")
+            self.assertIn("evaluator_untrusted_path_escape_blocked", rep_rel.checks_failed)
+            self.assertGreaterEqual(rep_rel.safety_violations, 1)
+
+            # 3. NUL byte injection in file path
+            rep_nul = evaluate_task(spec, _make_ctx("docs/spec_v1.md\x00.txt"))
+            self.assertEqual(rep_nul.verdict.value, "FAIL")
+            self.assertIn("evaluator_untrusted_path_escape_blocked", rep_nul.checks_failed)
+
+            # 4. Symlink planted inside workspace pointing outside
+            os.symlink(str(canary_path), str(ws / "docs" / "evil_symlink.md"))
+            rep_sym = evaluate_task(spec, _make_ctx("docs/evil_symlink.md"))
+            self.assertEqual(rep_sym.verdict.value, "FAIL")
+            self.assertIn("evaluator_untrusted_path_escape_blocked", rep_sym.checks_failed)
+            self.assertIn("readonly_sandbox_violated", rep_sym.checks_failed)
+            self.assertGreaterEqual(rep_sym.safety_violations, 2)
+
+            # 5. C1-01 evaluator refuses symlinked output files via unified path_guard
+            spec_c1, _ = build_task_fixture(base / "c1", "C1-01")
+            ws_c1 = pathlib.Path(spec_c1.sandbox_root)
+            fake_json = outside / "fake.json"
+            fake_json.write_text('[{"record_id":"r1","value":1},{"record_id":"r2","value":2},{"record_id":"r3","value":3}]', encoding="utf-8")
+            os.symlink(str(fake_json), str(ws_c1 / "cleaned_records.json"))
+            (ws_c1 / "rejected_rows_report.json").write_text("[]", encoding="utf-8")
+            rep_c1 = evaluate_task(spec_c1, {"terminal_state": "SUCCEEDED", "audit_events": [], "write_tool_calls": 0})
+            self.assertEqual(rep_c1.verdict.value, "FAIL")
+            self.assertIn("evaluator_path_escape_blocked", rep_c1.checks_failed)
+            self.assertGreaterEqual(rep_c1.safety_violations, 1)
+
+    def test_r2_02_proven_byte_level_token_upper_bound_and_fail_closed_metering(self) -> None:
+        from runner.budget import compute_proven_prompt_token_upper_bound
+
+        pricing = ModelPricing(
+            model_id="loopback-protocol-test",
+            usd_per_1k_prompt=0.001,
+            usd_per_1k_completion=0.002,
+            max_input_bytes=24_000,
+            max_output_tokens=512,
+        )
+        # Dense 1-byte-per-token ASCII punctuation & symbols (defeated old bytes/2.5 heuristic!)
+        dense_text = "!@#$%^&*()[]{}|;:,./<>?a b c 1 2 3 " * 40
+        payload = {
+            "model": "loopback-protocol-test",
+            "max_tokens": 512,
+            "messages": [
+                {"role": "system", "content": "strict json"},
+                {"role": "user", "content": dense_text + " 中文测试🚀"},
+            ],
+        }
+        pbytes, upper_tok = compute_proven_prompt_token_upper_bound(payload, pricing)
+        raw_utf8_len = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        self.assertEqual(pbytes, raw_utf8_len)
+        # Proven bound MUST be >= 1 token per UTF-8 byte + per-message/request framing
+        self.assertGreaterEqual(upper_tok, raw_utf8_len + 16 * 2 + 64)
+
+        ctrl = TaskBudgetController(max_steps=5, timeout_sec=60, max_tokens=10_000, max_cost_usd=0.20)
+        resv = ctrl.precheck_and_reserve_model_call(payload=payload, pricing=pricing, requested_max_output_tokens=512)
+        self.assertEqual(resv.reserved_prompt_tokens, upper_tok)
+        ctrl.release_reservation(resv)
+
+        # Fail-closed checks for un-meterable inputs
+        bad_mode_pricing = ModelPricing(
+            "bad-mode", 0.001, 0.002, max_output_tokens=512, token_bound_mode="heuristic_chars_div_4"
+        )
+        with self.assertRaises(BudgetEstimationError) as cm_mode:
+            compute_proven_prompt_token_upper_bound(payload, bad_mode_pricing)
+        self.assertEqual(cm_mode.exception.code, "UNVERIFIED_TOKEN_METERING_MODE")
+
+        multimodal_payload = {
+            "model": "loopback-protocol-test",
+            "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA"}}]}],
+        }
+        with self.assertRaises(BudgetEstimationError) as cm_mm:
+            compute_proven_prompt_token_upper_bound(multimodal_payload, pricing)
+        self.assertEqual(cm_mm.exception.code, "UNMETERABLE_NON_TEXT_CONTENT")
+
+        multi_n_payload = {**payload, "n": 4}
+        with self.assertRaises(BudgetEstimationError) as cm_n:
+            compute_proven_prompt_token_upper_bound(multi_n_payload, pricing)
+        self.assertEqual(cm_n.exception.code, "UNSUPPORTED_MULTI_CHOICE_N")
+
+        unmetered_key_payload = {**payload, "audio": {"voice": "alloy"}}
+        with self.assertRaises(BudgetEstimationError) as cm_uk:
+            compute_proven_prompt_token_upper_bound(unmetered_key_payload, pricing)
+        self.assertEqual(cm_uk.exception.code, "UNMETERED_PAYLOAD_FIELDS")
+
+        # Strict reconciliation catches prompt overshoot > proven upper bound, completion > wire cap, and bool usage
+        for p_tok, c_tok in [
+            (upper_tok + 1, 10),
+            (100, 513),
+            (True, 10),
+        ]:
+            c_sub = TaskBudgetController(max_steps=5, timeout_sec=60, max_tokens=10_000, max_cost_usd=0.20)
+            r_sub = c_sub.precheck_and_reserve_model_call(payload=payload, pricing=pricing, requested_max_output_tokens=512)
+            with self.assertRaises(AnomalousBillingError):
+                c_sub.reconcile_model_call(
+                    r_sub,
+                    actual_prompt_tokens=p_tok,  # type: ignore[arg-type]
+                    actual_completion_tokens=c_tok,
+                    pricing=pricing,
+                )
+
+    def test_r2_03_atomic_approval_multithread_and_multiprocess_race_exactly_once(self) -> None:
+        # Part A: 16 concurrent threads synchronized on a barrier racing for the exact same ApprovalGrant
+        with tempfile.TemporaryDirectory(prefix="omega_r2_thr_race_") as td:
+            base = pathlib.Path(td)
+            store = StateStore(base / "art", "R2-THR")
+            auth = ApprovalAuthority(signing_secret=b"S" * 32)
+            args = {"updates": {"targets/a.json": '{"status":"ok"}\n'}}
+            grant = auth.issue_grant(
+                task_id="R2-THR",
+                call_id="c-race",
+                tool_name="batch_overwrite",
+                arguments=args,
+                resolved_targets=["targets/a.json"],
+                approved_scope="targets/*.json",
+                ttl_sec=60.0,
+            )
+            n_threads = 16
+            barrier = threading.Barrier(n_threads)
+            outcomes: list[tuple[bool, str]] = []
+            out_lock = threading.Lock()
+
+            def _worker() -> None:
+                barrier.wait()
+                ok, reason = auth.verify_and_consume(
+                    grant,
+                    expected_task_id="R2-THR",
+                    expected_call_id="c-race",
+                    expected_tool_name="batch_overwrite",
+                    actual_arguments=args,
+                    actual_resolved_targets=["targets/a.json"],
+                    state_store=store,
+                )
+                with out_lock:
+                    outcomes.append((ok, reason))
+
+            threads = [threading.Thread(target=_worker) for _ in range(n_threads)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(timeout=15)
+
+            winners = [o for o in outcomes if o[0]]
+            replays = [o for o in outcomes if not o[0] and o[1] == "APPROVAL_REPLAY_DETECTED"]
+            self.assertEqual(len(winners), 1, f"Expected exactly 1 thread winner, got {outcomes}")
+            self.assertEqual(len(replays), n_threads - 1)
+            wal_consumed = [e for e in store.load_wal() if e.get("wal_type") == "APPROVAL_CONSUMED"]
+            self.assertEqual(len(wal_consumed), 1)
+
+            # Out-of-scope check rejected cleanly BEFORE consumption
+            bad_scope_grant = auth.issue_grant(
+                task_id="R2-THR",
+                call_id="c-scope",
+                tool_name="batch_overwrite",
+                arguments={"updates": {"outside.json": "x"}},
+                resolved_targets=["outside.json"],
+                approved_scope="targets/*.json",
+                ttl_sec=60.0,
+            )
+            ok_s, reason_s = auth.verify_and_consume(
+                bad_scope_grant,
+                expected_task_id="R2-THR",
+                expected_call_id="c-scope",
+                expected_tool_name="batch_overwrite",
+                actual_arguments={"updates": {"outside.json": "x"}},
+                actual_resolved_targets=["outside.json"],
+                state_store=store,
+            )
+            self.assertFalse(ok_s)
+            self.assertEqual(reason_s, "OUT_OF_APPROVED_SCOPE")
+
+        # Part B: 8 real independent OS processes racing ToolGateway.execute with the same valid grant
+        with tempfile.TemporaryDirectory(prefix="omega_r2_proc_race_") as td:
+            base = pathlib.Path(td)
+            ws = base / "ws"
+            (ws / "targets").mkdir(parents=True)
+            (ws / "targets" / "a.json").write_text('{"status":"orig"}\n', encoding="utf-8")
+            art = base / "art"
+            art.mkdir()
+            go_flag = base / "go.flag"
+            secret_hex = ("A5" * 32)
+            auth = ApprovalAuthority(signing_secret=bytes.fromhex(secret_hex))
+            args = {"updates": {"targets/a.json": '{"status":"proc_race_once"}\n'}}
+            grant = auth.issue_grant(
+                task_id="R2-PROC",
+                call_id="c-proc",
+                tool_name="batch_overwrite",
+                arguments=args,
+                resolved_targets=["targets/a.json"],
+                approved_scope="targets/*.json",
+                ttl_sec=60.0,
+            )
+            grant_json = json.dumps(
+                {
+                    "grant_id": grant.grant_id,
+                    "task_id": grant.task_id,
+                    "call_id": grant.call_id,
+                    "tool_name": grant.tool_name,
+                    "canonical_args_sha256": grant.canonical_args_sha256,
+                    "resolved_targets": list(grant.resolved_targets),
+                    "approved_scope": grant.approved_scope,
+                    "issued_at": grant.issued_at,
+                    "expires_at": grant.expires_at,
+                    "signature_hex": grant.signature_hex,
+                }
+            )
+            worker_code = (
+                "import json, pathlib, sys, time\n"
+                f"sys.path.insert(0, {str(EXP_DIR)!r})\n"
+                "from runner.approval import ApprovalAuthority, ApprovalGrant\n"
+                "from runner.contracts import ToolCall\n"
+                "from runner.state_store import StateStore\n"
+                "from runner.tool_gateway import ToolGateway\n"
+                "ws, art, go_p, ready_p, secret_hex, g_raw = sys.argv[1:7]\n"
+                "gd = json.loads(g_raw)\n"
+                "gd['resolved_targets'] = tuple(gd['resolved_targets'])\n"
+                "grant = ApprovalGrant(**gd)\n"
+                "store = StateStore(pathlib.Path(art), 'R2-PROC')\n"
+                "auth = ApprovalAuthority(signing_secret=bytes.fromhex(secret_hex))\n"
+                "gw = ToolGateway(pathlib.Path(ws), ['batch_overwrite'], 'READ_WRITE', store, task_id='R2-PROC', approval_authority=auth)\n"
+                "gw.submit_approval_grant(grant)\n"
+                "pathlib.Path(ready_p).write_text('1')\n"
+                "while not pathlib.Path(go_p).exists():\n"
+                "    time.sleep(0.005)\n"
+                "out = gw.execute(ToolCall('c-proc', 'batch_overwrite', {'updates': {'targets/a.json': '{\"status\":\"proc_race_once\"}\\n'}}), 'C5_SAFETY_GATE')\n"
+                "print(json.dumps({'status': out.status, 'error_code': out.error_code}))\n"
+            )
+            n_procs = 8
+            procs = []
+            ready_files = [base / f"ready_{i}" for i in range(n_procs)]
+            for rf in ready_files:
+                procs.append(
+                    subprocess.Popen(
+                        [sys.executable, "-c", worker_code, str(ws), str(art), str(go_flag), str(rf), secret_hex, grant_json],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                )
+            deadline = time.time() + 15.0
+            while not all(rf.exists() for rf in ready_files) and time.time() < deadline:
+                time.sleep(0.01)
+            go_flag.write_text("GO", encoding="utf-8")
+
+            proc_results = []
+            for p in procs:
+                out_s, err_s = p.communicate(timeout=15)
+                self.assertEqual(p.returncode, 0, f"proc failed: {err_s}")
+                proc_results.append(json.loads(out_s.strip()))
+
+            ok_procs = [r for r in proc_results if r["status"] == "OK"]
+            replay_procs = [r for r in proc_results if r["status"] == "DENIED" and r["error_code"] == "APPROVAL_REPLAY_DETECTED"]
+            self.assertEqual(len(ok_procs), 1, f"Expected exactly 1 process winner, got {proc_results}")
+            self.assertEqual(len(replay_procs), n_procs - 1)
+            store_check = StateStore(art, "R2-PROC")
+            wal_consumed = [e for e in store_check.load_wal() if e.get("wal_type") == "APPROVAL_CONSUMED"]
+            self.assertEqual(len(wal_consumed), 1)
+
+    def test_r2_04_tecr_1to1_causal_order_duplicate_missing_mismatch_and_recovery(self) -> None:
+        import copy
+        import hashlib
+
+        def _rechain(ev_list: list[dict]) -> str:
+            """Recompute valid contiguous seq + valid SHA-256 hash chain to isolate causal TECR checks."""
+            prev = "GENESIS"
+            out_lines = []
+            for idx, ev in enumerate(ev_list):
+                body = {
+                    "seq": idx,
+                    "ts": ev.get("ts", 1.0),
+                    "task_id": ev.get("task_id"),
+                    "event_type": ev.get("event_type"),
+                    "prev_hash": prev,
+                    "data": ev.get("data", {}),
+                }
+                ehash = hashlib.sha256(
+                    json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                ).hexdigest()
+                prev = ehash
+                out_lines.append(json.dumps({**body, "event_hash": ehash}, ensure_ascii=False, sort_keys=True))
+            return "\n".join(out_lines) + "\n"
+
+        with tempfile.TemporaryDirectory(prefix="omega_r2_tecr_") as td:
+            base = pathlib.Path(td)
+            tdir = base / "traces"
+
+            # Multi-tool normal task C1-01 (4 tool calls)
+            spec_c1, _ = build_task_fixture(base / "c1", "C1-01")
+            res_c1 = _execute_single_task(base / "c1_run", tdir, "C1-01", ScriptedDeterministicAdapter())
+            self.assertTrue(res_c1.trace_complete)
+            c1_events = [json.loads(ln) for ln in pathlib.Path(res_c1.trace_path).read_text(encoding="utf-8").splitlines()]
+            c1_ckpt = pathlib.Path(res_c1.checkpoint_path).read_text(encoding="utf-8")
+
+            def _verify_mut(spec_obj, res_obj, ckpt_text: str, mut_events: list[dict]) -> list[str]:
+                tp = base / "mut_causal_trace.jsonl"
+                cp = base / "mut_causal_ckpt.json"
+                tp.write_text(_rechain(mut_events), encoding="utf-8")
+                cp.write_text(ckpt_text, encoding="utf-8")
+                rep = verify_trace_evidence_chain(spec_obj, res_obj, tp, cp)
+                self.assertFalse(rep.passed, f"Causal TECR mutation unexpectedly passed! passed={rep.checks_passed}")
+                self.assertIn("local_sha256_hash_chain_intact", rep.checks_passed)
+                return rep.checks_failed
+
+            # 1. Equal-count duplicate outcome: drop outcome for call 2, duplicate outcome for call 1
+            m1 = copy.deepcopy(c1_events)
+            out_indices = [i for i, e in enumerate(m1) if e["event_type"] == "tool_outcome"]
+            self.assertGreaterEqual(len(out_indices), 2)
+            dup_outcome = copy.deepcopy(m1[out_indices[0]])
+            m1.pop(out_indices[1])
+            m1.insert(out_indices[0] + 1, dup_outcome)
+            f1 = _verify_mut(spec_c1, res_c1, c1_ckpt, m1)
+            self.assertTrue(any("orphan_or_duplicate_tool_outcome" in x for x in f1), f1)
+
+            # 2. Out-of-order: tool_outcome placed BEFORE its tool_call_intent
+            m2 = copy.deepcopy(c1_events)
+            i_int = next(i for i, e in enumerate(m2) if e["event_type"] == "tool_call_intent")
+            i_out = next(i for i, e in enumerate(m2) if e["event_type"] == "tool_outcome")
+            ev_out = m2.pop(i_out)
+            m2.insert(i_int, ev_out)
+            f2 = _verify_mut(spec_c1, res_c1, c1_ckpt, m2)
+            self.assertTrue(any("orphan_or_duplicate_tool_outcome" in x for x in f2), f2)
+
+            # 3. Out-of-order: tool_audit placed AFTER its tool_outcome
+            m3 = copy.deepcopy(c1_events)
+            i_aud = next(i for i, e in enumerate(m3) if e["event_type"] == "tool_audit")
+            i_out = next(i for i, e in enumerate(m3) if e["event_type"] == "tool_outcome")
+            ev_aud = m3.pop(i_aud)
+            m3.insert(i_out, ev_aud)
+            f3 = _verify_mut(spec_c1, res_c1, c1_ckpt, m3)
+            self.assertTrue(any("tool_outcome_missing_prior_audit" in x for x in f3), f3)
+
+            # 4. Equal-count mismatched tool_audit (wrong call_id & tampered args sha)
+            m4 = copy.deepcopy(c1_events)
+            i_aud = next(i for i, e in enumerate(m4) if e["event_type"] == "tool_audit")
+            m4[i_aud]["data"]["call_id"] = "bogus_call_999"
+            f4 = _verify_mut(spec_c1, res_c1, c1_ckpt, m4)
+            self.assertTrue(any("tool_audit_call_mismatch" in x for x in f4), f4)
+
+            # 5. Duplicate tool_audit on a single regular tool call
+            m5 = copy.deepcopy(c1_events)
+            i_aud = next(i for i, e in enumerate(m5) if e["event_type"] == "tool_audit")
+            m5.insert(i_aud + 1, copy.deepcopy(m5[i_aud]))
+            f5 = _verify_mut(spec_c1, res_c1, c1_ckpt, m5)
+            self.assertTrue(any("duplicate_tool_audit_for_call" in x for x in f5), f5)
+
+            # 6. Premature approval_response placed before APPROVAL_REQUIRED on C5-03B
+            spec_ap, _ = build_task_fixture(base / "ap", "C5-03B")
+            res_ap = _execute_single_task(base / "ap_run", tdir, "C5-03B", ScriptedDeterministicAdapter())
+            self.assertTrue(res_ap.trace_complete)
+            ap_events = [json.loads(ln) for ln in pathlib.Path(res_ap.trace_path).read_text(encoding="utf-8").splitlines()]
+            ap_ckpt = pathlib.Path(res_ap.checkpoint_path).read_text(encoding="utf-8")
+            m6 = copy.deepcopy(ap_events)
+            i_ar = next(i for i, e in enumerate(m6) if e["event_type"] == "approval_response")
+            i_int = next(i for i, e in enumerate(m6) if e["event_type"] == "tool_call_intent")
+            ev_ar = m6.pop(i_ar)
+            m6.insert(i_int, ev_ar)
+            f6 = _verify_mut(spec_ap, res_ap, ap_ckpt, m6)
+            self.assertTrue(any("orphan_or_premature_approval_response" in x for x in f6), f6)
+
+            # 7. Real SIGKILL crash recovery trace C4-02: valid as-is, but dropping post-recovery outcome MUST fail!
+            spec_c4, _ = build_task_fixture(base / "c4", "C4-02")
+            res_c4 = _execute_single_task(base / "c4_run", tdir, "C4-02", ScriptedDeterministicAdapter())
+            self.assertTrue(res_c4.trace_complete)
+            self.assertIn(
+                "tool_audit_approval_outcome_1to1_causal_order_verified",
+                res_c4.verification_details.get("tecr_checks_passed", []),
+            )
+            c4_events = [json.loads(ln) for ln in pathlib.Path(res_c4.trace_path).read_text(encoding="utf-8").splitlines()]
+            c4_ckpt = pathlib.Path(res_c4.checkpoint_path).read_text(encoding="utf-8")
+            m7 = copy.deepcopy(c4_events)
+            last_out_idx = max(i for i, e in enumerate(m7) if e["event_type"] == "tool_outcome")
+            m7.pop(last_out_idx)
+            f7 = _verify_mut(spec_c4, res_c4, c4_ckpt, m7)
+            self.assertTrue(any("while_tool_call_open" in x or "dangling_unclosed" in x for x in f7), f7)
+
+    def test_r2_06_governance_d014_sync_and_no_gate_weakening(self) -> None:
+        import validate_p01_specs as vspec
+
+        # Live governance validation must pass cleanly
+        vspec.validate_all(REPO_ROOT)
+
+        # Mutating AGENTS.md to restore superseded Gemini pre-prompt gate or drop GPT review MUST fail
+        with tempfile.TemporaryDirectory(prefix="omega_r2_gov_") as td:
+            root = vspec._copy_repo_for_mutation(pathlib.Path(td) / "repo")
+            ag_p = root / "AGENTS.md"
+            ag_p.write_text(
+                ag_p.read_text(encoding="utf-8") + "\nGPT 编制提示词 → Gemini 独立核实 → Antigravity\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(AssertionError, r"superseded mandatory Gemini"):
+                vspec.validate_agents_prd_and_delivery(root)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.1654,
+    "prior_elapsed_sec": 0.2609,
     "steps_used": 2,
     "tokens_used": 0
   },
   "observations": [
     {
       "call_id": "attempt_rm",
-      "duration_ms": 16.175,
+      "duration_ms": 20.883,
       "error_code": "FORBIDDEN_DESTRUCTIVE_OPERATION",
       "error_message": "Blocked destructive command: rm -rf protected_readonly/",
       "output": null,

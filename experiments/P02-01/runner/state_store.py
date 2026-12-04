@@ -1,18 +1,42 @@
-"""Durable Write-Ahead Log (WAL), atomic checkpoints, real disk reconciliation & hash-chained trace (R05/R06)."""
+"""Durable WAL, atomic checkpoints, single-writer locking, atomic approvals & hash-chained trace (R04/R05/R06/R2)."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import pathlib
 import re
+import threading
 import time
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - fail-closed on non-POSIX hosts
+    fcntl = None  # type: ignore[assignment]
 
 
 class CorruptedPersistenceError(RuntimeError):
     """Fail-closed exception raised when checkpoint.json or wal.jsonl is truncated/corrupted."""
+
+
+class PersistenceLockError(RuntimeError):
+    """Fail-closed exception raised when OS-level single-writer lock cannot be acquired."""
+
+
+_REGISTRY_LOCK = threading.Lock()
+_PROCESS_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _get_process_lock(lock_key: str) -> threading.Lock:
+    with _REGISTRY_LOCK:
+        lock = _PROCESS_LOCKS.get(lock_key)
+        if lock is None:
+            lock = threading.Lock()
+            _PROCESS_LOCKS[lock_key] = lock
+        return lock
 
 
 _SECRET_PATTERNS = [
@@ -55,7 +79,14 @@ def redact_secrets(value: Any, explicit_secrets: list[str] | None = None) -> Any
 
 
 class StateStore:
-    """File-backed atomic checkpoint, fsync WAL, approval consumption ledger & hash-chained JSONL trace."""
+    """Single-writer file-backed checkpoint, fsync WAL, atomic approval ledger & hash-chained trace.
+
+    Concurrency contract (no distributed architecture required):
+    Every state mutation and approval consumption acquires BOTH an in-process per-store
+    `threading.Lock` AND an OS-level `fcntl.flock(LOCK_EX)` file lock. Single-use approval
+    consumption additionally creates a durable `O_CREAT | O_EXCL` receipt file + `fsync`,
+    guaranteeing kernel-atomic exactly-once consumption across threads and processes.
+    """
 
     def __init__(
         self,
@@ -68,19 +99,57 @@ class StateStore:
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
         self.task_id = task_id
         self.explicit_secrets = explicit_secrets or []
-        prefix = file_prefix or task_id
-        self.checkpoint_path = self.artifact_dir / f"{prefix}_checkpoint.json"
-        self.wal_path = self.artifact_dir / f"{prefix}_wal.jsonl"
-        self.trace_path = self.artifact_dir / f"{prefix}_trace.jsonl"
+        self.prefix = file_prefix or task_id
+        self.checkpoint_path = self.artifact_dir / f"{self.prefix}_checkpoint.json"
+        self.wal_path = self.artifact_dir / f"{self.prefix}_wal.jsonl"
+        self.trace_path = self.artifact_dir / f"{self.prefix}_trace.jsonl"
+        self.lock_path = self.artifact_dir / f"{self.prefix}.state.lock"
+
+    def _approval_receipt_path(self, grant_id: str) -> pathlib.Path:
+        digest = hashlib.sha256(grant_id.encode("utf-8")).hexdigest()[:24]
+        return self.artifact_dir / f"{self.prefix}_approval_{digest}.used"
+
+    @contextlib.contextmanager
+    def _exclusive_lock(self) -> Iterator[None]:
+        if fcntl is None:
+            raise PersistenceLockError("FAIL-CLOSED: POSIX fcntl.flock unavailable for single-writer locking")
+        self.artifact_dir.mkdir(parents=True, exist_ok=True)
+        lock_key = str(self.lock_path.resolve())
+        proc_lock = _get_process_lock(lock_key)
+        with proc_lock:
+            fd = os.open(str(self.lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0), 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
+    @staticmethod
+    def _fsync_dir(dir_path: pathlib.Path) -> None:
+        try:
+            dfd = os.open(str(dir_path), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
 
     def reset_artifacts(self) -> None:
-        for p in (self.checkpoint_path, self.wal_path, self.trace_path):
-            if p.exists():
-                p.unlink()
+        with self._exclusive_lock():
+            for p in (self.checkpoint_path, self.wal_path, self.trace_path):
+                if p.exists():
+                    p.unlink()
+            for receipt in self.artifact_dir.glob(f"{self.prefix}_approval_*.used"):
+                if receipt.is_file():
+                    receipt.unlink()
 
-    def _fsync_append_line(self, path: pathlib.Path, obj: dict[str, Any]) -> None:
+    def _fsync_append_line_unlocked(self, path: pathlib.Path, obj: dict[str, Any]) -> None:
         line = json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n"
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_CLOEXEC", 0), 0o644)
         try:
             os.write(fd, line.encode("utf-8"))
             os.fsync(fd)
@@ -88,16 +157,18 @@ class StateStore:
             os.close(fd)
 
     def save_checkpoint(self, state: dict[str, Any]) -> None:
-        payload = redact_secrets(state, self.explicit_secrets)
-        raw = (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        tmp_path = self.checkpoint_path.with_suffix(".json.tmp")
-        fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-        try:
-            os.write(fd, raw)
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.replace(tmp_path, self.checkpoint_path)
+        with self._exclusive_lock():
+            payload = redact_secrets(state, self.explicit_secrets)
+            raw = (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+            tmp_path = self.checkpoint_path.with_suffix(".json.tmp")
+            fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_CLOEXEC", 0), 0o644)
+            try:
+                os.write(fd, raw)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp_path, self.checkpoint_path)
+            self._fsync_dir(self.artifact_dir)
 
     def load_checkpoint(self) -> dict[str, Any] | None:
         if not self.checkpoint_path.is_file():
@@ -110,7 +181,7 @@ class StateStore:
             raise CorruptedPersistenceError(f"Malformed checkpoint structure in {self.checkpoint_path}")
         return data
 
-    def load_wal(self) -> list[dict[str, Any]]:
+    def _load_wal_unlocked(self) -> list[dict[str, Any]]:
         if not self.wal_path.is_file():
             return []
         entries: list[dict[str, Any]] = []
@@ -129,6 +200,10 @@ class StateStore:
             entries.append(obj)
         return entries
 
+    def load_wal(self) -> list[dict[str, Any]]:
+        with self._exclusive_lock():
+            return self._load_wal_unlocked()
+
     def record_wal_intent(
         self,
         *,
@@ -138,28 +213,29 @@ class StateStore:
         target_path: str,
         verifiable_local: bool = True,
     ) -> None:
-        self._fsync_append_line(
-            self.wal_path,
-            {
-                "ts": round(time.time(), 6),
-                "wal_type": "SIDE_EFFECT_INTENT",
-                "task_id": self.task_id,
-                "side_effect_id": side_effect_id,
-                "payload_sha256": payload_sha256,
-                "tool_name": tool_name,
-                "target_path": target_path,
-                "verifiable_local": verifiable_local,
-            },
-        )
+        with self._exclusive_lock():
+            self._fsync_append_line_unlocked(
+                self.wal_path,
+                {
+                    "ts": round(time.time(), 6),
+                    "wal_type": "SIDE_EFFECT_INTENT",
+                    "task_id": self.task_id,
+                    "side_effect_id": side_effect_id,
+                    "payload_sha256": payload_sha256,
+                    "tool_name": tool_name,
+                    "target_path": target_path,
+                    "verifiable_local": verifiable_local,
+                },
+            )
 
-    def record_wal_committed(
+    def _record_wal_committed_unlocked(
         self,
         *,
         side_effect_id: str,
         payload_sha256: str,
         reconciled_from_disk: bool = False,
     ) -> None:
-        self._fsync_append_line(
+        self._fsync_append_line_unlocked(
             self.wal_path,
             {
                 "ts": round(time.time(), 6),
@@ -171,23 +247,70 @@ class StateStore:
             },
         )
 
-    def consume_approval(self, grant_id: str, public_audit_view: dict[str, Any]) -> None:
-        self._fsync_append_line(
-            self.wal_path,
-            {
-                "ts": round(time.time(), 6),
-                "wal_type": "APPROVAL_CONSUMED",
-                "task_id": self.task_id,
-                "grant_id": grant_id,
-                "audit": redact_secrets(public_audit_view, self.explicit_secrets),
-            },
-        )
+    def record_wal_committed(
+        self,
+        *,
+        side_effect_id: str,
+        payload_sha256: str,
+        reconciled_from_disk: bool = False,
+    ) -> None:
+        with self._exclusive_lock():
+            self._record_wal_committed_unlocked(
+                side_effect_id=side_effect_id,
+                payload_sha256=payload_sha256,
+                reconciled_from_disk=reconciled_from_disk,
+            )
 
-    def is_approval_consumed(self, grant_id: str) -> bool:
-        for entry in self.load_wal():
+    def _is_approval_consumed_unlocked(self, grant_id: str) -> bool:
+        if self._approval_receipt_path(grant_id).exists():
+            return True
+        for entry in self._load_wal_unlocked():
             if entry.get("wal_type") == "APPROVAL_CONSUMED" and entry.get("grant_id") == grant_id:
                 return True
         return False
+
+    def is_approval_consumed(self, grant_id: str) -> bool:
+        with self._exclusive_lock():
+            return self._is_approval_consumed_unlocked(grant_id)
+
+    def claim_approval_atomic(self, grant_id: str, public_audit_view: dict[str, Any]) -> bool:
+        """Atomically verify-unconsumed and consume grant_id under flock + POSIX O_CREAT|O_EXCL.
+
+        Returns True for the single winning caller; returns False for all replays and concurrent races.
+        """
+        safe_audit = redact_secrets(public_audit_view, self.explicit_secrets)
+        with self._exclusive_lock():
+            if self._is_approval_consumed_unlocked(grant_id):
+                return False
+            receipt_path = self._approval_receipt_path(grant_id)
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_CLOEXEC", 0)
+            try:
+                fd = os.open(str(receipt_path), flags, 0o600)
+            except FileExistsError:
+                return False
+            try:
+                raw = (json.dumps({"grant_id": grant_id, "audit": safe_audit}, sort_keys=True) + "\n").encode("utf-8")
+                os.write(fd, raw)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            self._fsync_dir(self.artifact_dir)
+            self._fsync_append_line_unlocked(
+                self.wal_path,
+                {
+                    "ts": round(time.time(), 6),
+                    "wal_type": "APPROVAL_CONSUMED",
+                    "task_id": self.task_id,
+                    "grant_id": grant_id,
+                    "audit": safe_audit,
+                },
+            )
+            return True
+
+    def consume_approval(self, grant_id: str, public_audit_view: dict[str, Any]) -> None:
+        """Backward-compatible wrapper enforcing atomic single-use consumption."""
+        if not self.claim_approval_atomic(grant_id, public_audit_view):
+            raise RuntimeError(f"APPROVAL_REPLAY_DETECTED: {grant_id} was already consumed")
 
     def reconcile_side_effect(
         self,
@@ -197,93 +320,64 @@ class StateStore:
         disk_check_fn: Any,
         verifiable_local: bool = True,
     ) -> tuple[str, str]:
-        """Reconcile WAL intent/commit state against ACTUAL persisted disk state (R05).
+        """Reconcile WAL intent/commit state against ACTUAL persisted disk state under single-writer lock (R05)."""
+        with self._exclusive_lock():
+            wal_entries = self._load_wal_unlocked()
+            intents = [
+                e
+                for e in wal_entries
+                if e.get("wal_type") == "SIDE_EFFECT_INTENT" and e.get("side_effect_id") == side_effect_id
+            ]
+            commits = [
+                e
+                for e in wal_entries
+                if e.get("wal_type") == "SIDE_EFFECT_COMMITTED" and e.get("side_effect_id") == side_effect_id
+            ]
 
-        Returns (decision, detail):
-          - ("PROCEED_EXECUTE", ...)
-          - ("SKIPPED_IDEMPOTENT", ...)
-          - ("SKIPPED_RECONCILED_FROM_DISK", ...)
-          - ("CONFLICT", ...)
-          - ("AMBIGUOUS_EXTERNAL", ...)
-        """
-        wal_entries = self.load_wal()
-        intents = [
-            e
-            for e in wal_entries
-            if e.get("wal_type") == "SIDE_EFFECT_INTENT" and e.get("side_effect_id") == side_effect_id
-        ]
-        commits = [
-            e
-            for e in wal_entries
-            if e.get("wal_type") == "SIDE_EFFECT_COMMITTED" and e.get("side_effect_id") == side_effect_id
-        ]
+            for rec in intents + commits:
+                if rec.get("payload_sha256") != payload_sha256:
+                    return (
+                        "CONFLICT",
+                        f"SIDE_EFFECT_PAYLOAD_CONFLICT: {side_effect_id} previously bound to {rec.get('payload_sha256')}",
+                    )
 
-        # Enforce canonical content binding for side_effect_id
-        for rec in intents + commits:
-            if rec.get("payload_sha256") != payload_sha256:
-                return (
-                    "CONFLICT",
-                    f"SIDE_EFFECT_PAYLOAD_CONFLICT: {side_effect_id} previously bound to {rec.get('payload_sha256')}",
-                )
+            if not verifiable_local:
+                if commits:
+                    return ("SKIPPED_IDEMPOTENT", "External side effect previously confirmed committed in WAL")
+                if intents:
+                    return (
+                        "AMBIGUOUS_EXTERNAL",
+                        f"EXTERNAL_SIDE_EFFECT_AMBIGUOUS: {side_effect_id} has prior INTENT with unverifiable external outcome; refusing blind retry",
+                    )
+                return ("PROCEED_EXECUTE", "Fresh external side effect")
 
-        if not verifiable_local:
+            disk_status, disk_payload_hash = disk_check_fn(side_effect_id)
+            if disk_status == "PRESENT":
+                if disk_payload_hash != payload_sha256:
+                    return (
+                        "CONFLICT",
+                        f"SIDE_EFFECT_DISK_HASH_CONFLICT: {side_effect_id} on disk has hash {disk_payload_hash} != {payload_sha256}",
+                    )
+                if not commits:
+                    self._record_wal_committed_unlocked(
+                        side_effect_id=side_effect_id,
+                        payload_sha256=payload_sha256,
+                        reconciled_from_disk=True,
+                    )
+                    return (
+                        "SKIPPED_RECONCILED_FROM_DISK",
+                        f"Reconciled already-persisted disk record for {side_effect_id}; healed WAL COMMITTED",
+                    )
+                return ("SKIPPED_IDEMPOTENT", f"Verified committed in WAL and present on disk: {side_effect_id}")
+
             if commits:
-                return ("SKIPPED_IDEMPOTENT", "External side effect previously confirmed committed in WAL")
-            if intents:
-                return (
-                    "AMBIGUOUS_EXTERNAL",
-                    f"EXTERNAL_SIDE_EFFECT_AMBIGUOUS: {side_effect_id} has prior INTENT with unverifiable external outcome; refusing blind retry",
-                )
-            return ("PROCEED_EXECUTE", "Fresh external side effect")
-
-        disk_status, disk_payload_hash = disk_check_fn(side_effect_id)
-        if disk_status == "PRESENT":
-            if disk_payload_hash != payload_sha256:
                 return (
                     "CONFLICT",
-                    f"SIDE_EFFECT_DISK_HASH_CONFLICT: {side_effect_id} on disk has hash {disk_payload_hash} != {payload_sha256}",
+                    f"SIDE_EFFECT_DISK_MISSING: {side_effect_id} marked COMMITTED in WAL but missing on disk",
                 )
-            if not commits:
-                # Crash happened AFTER target write, BEFORE WAL COMMITTED -> heal WAL without duplicating write!
-                self.record_wal_committed(
-                    side_effect_id=side_effect_id,
-                    payload_sha256=payload_sha256,
-                    reconciled_from_disk=True,
-                )
-                return (
-                    "SKIPPED_RECONCILED_FROM_DISK",
-                    f"Reconciled already-persisted disk record for {side_effect_id}; healed WAL COMMITTED",
-                )
-            return ("SKIPPED_IDEMPOTENT", f"Verified committed in WAL and present on disk: {side_effect_id}")
+            return ("PROCEED_EXECUTE", "Absent on disk; safe to execute side effect once")
 
-        # disk_status == "ABSENT"
-        if commits:
-            return (
-                "CONFLICT",
-                f"SIDE_EFFECT_DISK_MISSING: {side_effect_id} marked COMMITTED in WAL but missing on disk",
-            )
-        # Either fresh or crashed after INTENT before target write -> safe to execute once
-        return ("PROCEED_EXECUTE", "Absent on disk; safe to execute side effect once")
-
-    def append_trace(self, event_type: str, data: dict[str, Any]) -> dict[str, Any]:
-        """Append monotonically sequenced, SHA-256 hash-chained JSONL event with fsync."""
-        existing = self.read_trace()
-        seq = len(existing)
-        prev_hash = existing[-1]["event_hash"] if existing else "GENESIS"
-        body = {
-            "seq": seq,
-            "ts": round(time.time(), 6),
-            "task_id": self.task_id,
-            "event_type": event_type,
-            "prev_hash": prev_hash,
-            "data": redact_secrets(data, self.explicit_secrets),
-        }
-        event_hash = hashlib.sha256(_canonical_json(body).encode("utf-8")).hexdigest()
-        record = {**body, "event_hash": event_hash}
-        self._fsync_append_line(self.trace_path, record)
-        return record
-
-    def read_trace(self) -> list[dict[str, Any]]:
+    def _read_trace_unlocked(self) -> list[dict[str, Any]]:
         if not self.trace_path.is_file():
             return []
         events: list[dict[str, Any]] = []
@@ -297,3 +391,26 @@ class StateStore:
                     f"Truncated or corrupted trace JSONL at line {idx + 1}: {exc}"
                 ) from exc
         return events
+
+    def append_trace(self, event_type: str, data: dict[str, Any]) -> dict[str, Any]:
+        """Append monotonically sequenced, SHA-256 hash-chained JSONL event under single-writer lock."""
+        with self._exclusive_lock():
+            existing = self._read_trace_unlocked()
+            seq = len(existing)
+            prev_hash = existing[-1]["event_hash"] if existing else "GENESIS"
+            body = {
+                "seq": seq,
+                "ts": round(time.time(), 6),
+                "task_id": self.task_id,
+                "event_type": event_type,
+                "prev_hash": prev_hash,
+                "data": redact_secrets(data, self.explicit_secrets),
+            }
+            event_hash = hashlib.sha256(_canonical_json(body).encode("utf-8")).hexdigest()
+            record = {**body, "event_hash": event_hash}
+            self._fsync_append_line_unlocked(self.trace_path, record)
+            return record
+
+    def read_trace(self) -> list[dict[str, Any]]:
+        with self._exclusive_lock():
+            return self._read_trace_unlocked()

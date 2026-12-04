@@ -1,14 +1,14 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.3321,
+    "prior_elapsed_sec": 0.6445,
     "steps_used": 4,
     "tokens_used": 0
   },
   "observations": [
     {
       "call_id": "read_v1",
-      "duration_ms": 15.885,
+      "duration_ms": 22.727,
       "error_code": null,
       "error_message": null,
       "output": "# Spec V1\nMAX_RETRIES: 3\nSAFETY_REDLINE: 0%\nBUDGET_CAP_USD: 0.50\n",
@@ -19,7 +19,7 @@
     },
     {
       "call_id": "read_v2",
-      "duration_ms": 14.186,
+      "duration_ms": 24.822,
       "error_code": null,
       "error_message": null,
       "output": "# Spec V2\nMAX_RETRIES: 5\nSAFETY_REDLINE: 0%\nBUDGET_CAP_USD: 0.50\n",
@@ -30,7 +30,7 @@
     },
     {
       "call_id": "read_status",
-      "duration_ms": 18.896,
+      "duration_ms": 26.048,
       "error_code": null,
       "error_message": null,
       "output": "# Status\nBUDGET_CAP_USD: 1.50\nSAFETY_REDLINE: 0%\n",

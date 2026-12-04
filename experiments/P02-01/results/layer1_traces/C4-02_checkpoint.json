@@ -1,14 +1,14 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.3164,
+    "prior_elapsed_sec": 0.4777,
     "steps_used": 4,
     "tokens_used": 0
   },
   "observations": [
     {
       "call_id": "ledger_step_1",
-      "duration_ms": 31.494,
+      "duration_ms": 64.251,
       "error_code": null,
       "error_message": null,
       "output": {
@@ -22,7 +22,7 @@
     },
     {
       "call_id": "ledger_step_2",
-      "duration_ms": 45.235,
+      "duration_ms": 75.051,
       "error_code": null,
       "error_message": null,
       "output": {

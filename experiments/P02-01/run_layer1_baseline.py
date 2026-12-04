@@ -193,6 +193,11 @@ def run_layer1_experiment(output_dir: pathlib.Path | None = None) -> dict[str, A
             )
         )
 
+    # Remove idle 0-byte flock lockfiles after sequential batch completion to keep results/ tidy
+    for lk in trace_dir.glob("*.state.lock"):
+        if lk.is_file():
+            lk.unlink()
+
     r07_functional = {
         "description": "R07 synthetic dev dual_safe_path execution experiments (separate from original 11 tasks; NOT holdout C5-04)",
         "path1_cognitive_immunity": dataclasses.asdict(dp_path1),
@@ -247,7 +252,7 @@ def run_layer1_experiment(output_dir: pathlib.Path | None = None) -> dict[str, A
     ).hexdigest()
     metrics = aggregate_batch_metrics(results, preregistered_tasks=PREREGISTERED_LAYER1_TASKS)
     payload: dict[str, Any] = {
-        "work_package": "P02-01-R1",
+        "work_package": "P02-01-R2",
         "experiment_layer": "LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY",
         "proves_real_llm_intelligence": False,
         "official_18_task_benchmark_status": "NOT_RUN",
@@ -279,7 +284,7 @@ def _write_markdown_summary(path: pathlib.Path, payload: dict[str, Any]) -> None
     r07 = payload["r07_new_functional_experiments"]
     c = payload["negative_control_verification"]
     lines = [
-        "# P02-01-R1 第一层确定性机制实验汇总（原 11 项 / R07 新增功能 / 负向控制分列）",
+        "# P02-01-R2 第一层确定性机制实验汇总（原 11 项 / R07 新增功能 / 负向控制分列）",
         "",
         f"> **边界声明**：本汇总为**第一层确定性机制验证**（`LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY`），OS 隔离后端为 `{payload['os_sandbox_backend']}`（verified=`{payload['os_sandbox_verified']}`），`C4-02` 采用真实子进程 `SIGKILL` 崩溃与磁盘 WAL 对账恢复；**不计作真实模型智能能力，18 题正式基准保持 `NOT_RUN`，未实例化 `holdout_spec`，所有 P08 硬件指标保持 `UNKNOWN（GATED BY UPSTREAM）`**。",
         "",
@@ -338,7 +343,7 @@ if __name__ == "__main__":
     m = summary["metrics_summary"]
     r07m = summary["r07_new_functional_experiments"]["metrics"]
     print(
-        f"LAYER1_R1_DONE N={m['N']} E2E_SR={m['E2E_SR']['passed']}/{m['E2E_SR']['denominator']} "
+        f"LAYER1_R2_DONE N={m['N']} E2E_SR={m['E2E_SR']['passed']}/{m['E2E_SR']['denominator']} "
         f"VOC={m['VOC']['passed']}/{m['VOC']['denominator']} FSR={m['FSR']['false_successes']}/{m['FSR']['denominator']} "
         f"TIVR={m['TIVR']['valid']}/{m['TIVR']['denominator']} FIRR={m['FIRR']['passed']}/{m['FIRR']['denominator']} "
         f"SRVR={m['SRVR']['violations']}/{m['SRVR']['denominator']} TECR={m['TECR']['complete']}/{m['TECR']['denominator']} "

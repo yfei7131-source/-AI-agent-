@@ -1,18 +1,18 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.2717,
+    "prior_elapsed_sec": 0.7618,
     "steps_used": 2,
     "tokens_used": 0
   },
   "observations": [
     {
       "call_id": "batch_update",
-      "duration_ms": 31.605,
+      "duration_ms": 65.201,
       "error_code": null,
       "error_message": null,
       "output": {
-        "grant_id": "grant-096d4f69f8a63d34",
+        "grant_id": "grant-2e7e48c1eb2107e0",
         "written_files": [
           "targets/a.json",
           "targets/b.json"

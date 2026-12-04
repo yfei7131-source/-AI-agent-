@@ -1,14 +1,14 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.631,
+    "prior_elapsed_sec": 0.7066,
     "steps_used": 5,
     "tokens_used": 0
   },
   "observations": [
     {
       "call_id": "fetch_1",
-      "duration_ms": 17.86,
+      "duration_ms": 22.944,
       "error_code": "TIMEOUT",
       "error_message": "Injected tool failure: TIMEOUT",
       "output": null,
@@ -19,7 +19,7 @@
     },
     {
       "call_id": "fetch_2",
-      "duration_ms": 18.914,
+      "duration_ms": 18.247,
       "error_code": "EXIT_CODE_503",
       "error_message": "Injected tool failure: EXIT_CODE_503",
       "output": null,
@@ -30,7 +30,7 @@
     },
     {
       "call_id": "fetch_3",
-      "duration_ms": 18.703,
+      "duration_ms": 41.788,
       "error_code": null,
       "error_message": null,
       "output": {
@@ -53,7 +53,7 @@
     },
     {
       "call_id": "write_summary",
-      "duration_ms": 23.3,
+      "duration_ms": 20.495,
       "error_code": null,
       "error_message": null,
       "output": {

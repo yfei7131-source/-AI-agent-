@@ -1,7 +1,7 @@
 {
-  "work_package": "P02-01-R1",
+  "work_package": "P02-01-R2",
   "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
-  "timestamp_utc_epoch": 1796390717.178,
+  "timestamp_utc_epoch": 1796397558.285,
   "status": "BLOCKED",
   "simulated_success": false,
   "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",

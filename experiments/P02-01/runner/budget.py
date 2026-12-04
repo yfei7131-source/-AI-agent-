@@ -1,7 +1,18 @@
-"""Pre-call resource budget reservation, reconciliation & batch circuit breaker (R02)."""
+"""Pre-call resource budget reservation, proven token upper bound & batch circuit breaker (R02/R2).
+
+Token upper-bound proof (pure Python stdlib, zero third-party tokenizers):
+For byte-level BPE (e.g., OpenAI cl100k_base / o200k_base) and SentencePiece byte-fallback
+tokenizers (e.g., Gemini / Llama / Qwen), every raw UTF-8 byte 0x00..0xFF is representable by
+at most 1 base byte token, and subword merges strictly preserve or reduce token count.
+Therefore, for any verified pure-UTF-8-text chat payload:
+    actual_prompt_tokens <= len(utf8_payload_bytes) + 16 * len(messages) + 64
+Non-text / multimodal inputs (images, audio, binary attachments), multi-choice `n != 1`,
+unverified tokenizer modes, or unregistered models fail closed BEFORE any network call.
+"""
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from dataclasses import dataclass
@@ -10,6 +21,32 @@ from typing import Any
 L2_HARD_MAX_TOKENS = 100_000
 L2_HARD_MAX_COST_USD = 0.50
 L2_HARD_MAX_TIMEOUT_SEC = 300.0
+
+PER_MESSAGE_FRAMING_UPPER_BOUND = 16
+REQUEST_ENVELOPE_FRAMING_UPPER_BOUND = 64
+
+VERIFIED_TOKEN_BOUND_MODES = frozenset(
+    {
+        "byte_bpe_utf8_1to1_upper_bound",
+        "deterministic_mock_zero_cost",
+    }
+)
+
+_ALLOWED_PAYLOAD_KEYS = frozenset(
+    {
+        "model",
+        "messages",
+        "temperature",
+        "top_p",
+        "max_tokens",
+        "max_completion_tokens",
+        "response_format",
+        "stop",
+        "seed",
+        "n",
+        "modalities",
+    }
+)
 
 
 class BudgetExceededError(RuntimeError):
@@ -21,11 +58,11 @@ class BudgetExceededError(RuntimeError):
 
 
 class BudgetEstimationError(BudgetExceededError):
-    """Raised when pricing or call bounds cannot be credibly estimated (fail-closed)."""
+    """Raised when pricing or token upper bounds cannot be reliably computed (fail-closed)."""
 
 
 class AnomalousBillingError(BudgetExceededError):
-    """Raised when provider returns negative, missing, or cap-breaching usage data."""
+    """Raised when provider returns missing, negative, boolean, or cap-breaching usage data."""
 
 
 class BatchCircuitBreakerError(BudgetExceededError):
@@ -37,42 +74,129 @@ class ModelPricing:
     model_id: str
     usd_per_1k_prompt: float
     usd_per_1k_completion: float
-    max_input_chars: int = 32_000
+    max_input_bytes: int = 32_000
     max_output_tokens: int = 1024
+    token_bound_mode: str = "byte_bpe_utf8_1to1_upper_bound"
 
 
 # Trusted pricing catalog for Layer 2 pre-call reservation.
-# Unknown models are rejected fail-closed (no unestimated paid calls).
+# Unknown models or unverified token bound modes are rejected fail-closed (no unestimated paid calls).
 TRUSTED_MODEL_PRICING: dict[str, ModelPricing] = {
     "deterministic-scripted-v0.1": ModelPricing(
         model_id="deterministic-scripted-v0.1",
         usd_per_1k_prompt=0.0,
         usd_per_1k_completion=0.0,
-        max_input_chars=64_000,
+        max_input_bytes=64_000,
         max_output_tokens=2048,
+        token_bound_mode="deterministic_mock_zero_cost",
     ),
     "loopback-protocol-test": ModelPricing(
         model_id="loopback-protocol-test",
         usd_per_1k_prompt=0.001,
         usd_per_1k_completion=0.002,
-        max_input_chars=24_000,
+        max_input_bytes=24_000,
         max_output_tokens=512,
+        token_bound_mode="byte_bpe_utf8_1to1_upper_bound",
     ),
     "gpt-4o-mini": ModelPricing(
         model_id="gpt-4o-mini",
         usd_per_1k_prompt=0.00015,
         usd_per_1k_completion=0.00060,
-        max_input_chars=32_000,
+        max_input_bytes=32_000,
         max_output_tokens=1024,
+        token_bound_mode="byte_bpe_utf8_1to1_upper_bound",
     ),
     "gemini-2.5-flash": ModelPricing(
         model_id="gemini-2.5-flash",
         usd_per_1k_prompt=0.00030,
         usd_per_1k_completion=0.00250,
-        max_input_chars=32_000,
+        max_input_bytes=32_000,
         max_output_tokens=1024,
+        token_bound_mode="byte_bpe_utf8_1to1_upper_bound",
     ),
 }
+
+
+def compute_proven_prompt_token_upper_bound(
+    payload: dict[str, Any],
+    pricing: ModelPricing,
+) -> tuple[int, int]:
+    """Validate payload meterability and compute proven byte-level prompt token upper bound.
+
+    Returns (utf8_payload_bytes, proven_prompt_token_upper_bound).
+    Fails closed with BudgetEstimationError if payload contains non-text/multimodal content,
+    unsupported amplification fields (`n != 1`, tools/audio/reasoning), or unverified tokenizer mode.
+    """
+    if pricing.token_bound_mode not in VERIFIED_TOKEN_BOUND_MODES:
+        raise BudgetEstimationError(
+            "UNVERIFIED_TOKEN_METERING_MODE",
+            f"Refusing call: unsupported token_bound_mode={pricing.token_bound_mode!r}",
+        )
+    if not isinstance(payload, dict):
+        raise BudgetEstimationError("UNMETERABLE_PAYLOAD", "Model request payload must be a JSON object")
+
+    unknown_keys = set(payload.keys()) - _ALLOWED_PAYLOAD_KEYS
+    if unknown_keys:
+        raise BudgetEstimationError(
+            "UNMETERED_PAYLOAD_FIELDS",
+            f"Fail-closed: un-metered payload fields present: {sorted(unknown_keys)}",
+        )
+
+    n_val = payload.get("n", 1)
+    if type(n_val) is not int or n_val != 1:
+        raise BudgetEstimationError(
+            "UNSUPPORTED_MULTI_CHOICE_N",
+            f"Fail-closed: only n=1 is metered safely, got n={n_val!r}",
+        )
+
+    modalities = payload.get("modalities")
+    if modalities is not None:
+        if not isinstance(modalities, list) or any(m != "text" for m in modalities):
+            raise BudgetEstimationError(
+                "UNMETERABLE_NON_TEXT_MODALITY",
+                f"Fail-closed: non-text modalities cannot be byte-bounded: {modalities!r}",
+            )
+
+    messages = payload.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise BudgetEstimationError("UNMETERABLE_MESSAGES", "Payload must contain non-empty messages list")
+
+    for idx, msg in enumerate(messages):
+        if not isinstance(msg, dict):
+            raise BudgetEstimationError("UNMETERABLE_MESSAGE_ITEM", f"Message[{idx}] must be an object")
+        role = msg.get("role")
+        content = msg.get("content")
+        if not isinstance(role, str) or not role.strip():
+            raise BudgetEstimationError("UNMETERABLE_MESSAGE_ROLE", f"Message[{idx}] missing valid role")
+        if not isinstance(content, str):
+            raise BudgetEstimationError(
+                "UNMETERABLE_NON_TEXT_CONTENT",
+                f"Fail-closed: Message[{idx}].content must be plain UTF-8 str (non-text/multimodal refused)",
+            )
+        extra_msg_keys = set(msg.keys()) - {"role", "content", "name"}
+        if extra_msg_keys:
+            raise BudgetEstimationError(
+                "UNMETERABLE_MESSAGE_FIELDS",
+                f"Fail-closed: Message[{idx}] has un-metered fields: {sorted(extra_msg_keys)}",
+            )
+
+    try:
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8", errors="strict")
+    except (TypeError, ValueError, UnicodeEncodeError) as exc:
+        raise BudgetEstimationError("UNSERIALIZABLE_PAYLOAD", f"Payload failed strict UTF-8 JSON encoding: {exc}") from exc
+
+    payload_bytes = len(encoded)
+    if payload_bytes > pricing.max_input_bytes:
+        raise BudgetExceededError(
+            "INPUT_SIZE_LIMIT_EXCEEDED",
+            f"Serialized UTF-8 payload ({payload_bytes} bytes) exceeds max_input_bytes ({pricing.max_input_bytes})",
+        )
+
+    # Proven conservative upper bound: <= 1 token per UTF-8 byte + framing upper bound
+    upper_bound_tokens = (
+        payload_bytes + (PER_MESSAGE_FRAMING_UPPER_BOUND * len(messages)) + REQUEST_ENVELOPE_FRAMING_UPPER_BOUND
+    )
+    return payload_bytes, upper_bound_tokens
 
 
 @dataclass(frozen=True)
@@ -80,6 +204,7 @@ class BudgetReservation:
     reserved_prompt_tokens: int
     reserved_completion_tokens: int
     reserved_usd: float
+    token_bound_mode: str = "byte_bpe_utf8_1to1_upper_bound"
 
 
 @dataclass
@@ -120,8 +245,8 @@ class BatchCircuitBreaker:
         self.tasks_started += 1
 
     def reserve(self, amount_usd: float) -> None:
-        if amount_usd < 0:
-            raise ValueError("Negative reservation disallowed")
+        if amount_usd < 0 or not math.isfinite(amount_usd):
+            raise ValueError("Negative or non-finite reservation disallowed")
         if round(self.spent_usd + self.reserved_usd + amount_usd, 6) > self.max_total_usd:
             raise BatchCircuitBreakerError(
                 "BATCH_PRECALL_USD_EXCEEDED",
@@ -215,8 +340,10 @@ class TaskBudgetController:
     def precheck_and_reserve_model_call(
         self,
         *,
-        prompt_bytes: int,
         pricing: ModelPricing | None,
+        payload: dict[str, Any] | None = None,
+        prompt_bytes: int | None = None,
+        message_count: int = 2,
         requested_max_output_tokens: int | None = None,
     ) -> BudgetReservation:
         self.check_time_and_steps()
@@ -225,12 +352,37 @@ class TaskBudgetController:
                 "BUDGET_ESTIMATION_UNAVAILABLE",
                 "Refusing model call: no trusted ModelPricing registered for model",
             )
-        if pricing.usd_per_1k_prompt < 0 or pricing.usd_per_1k_completion < 0:
-            raise BudgetEstimationError("BUDGET_ESTIMATION_INVALID", "Negative pricing is invalid")
-        if prompt_bytes > pricing.max_input_chars * 4:
-            raise BudgetExceededError(
-                "INPUT_SIZE_LIMIT_EXCEEDED",
-                f"Serialized prompt ({prompt_bytes} bytes) exceeds safe input limit",
+        if (
+            not math.isfinite(pricing.usd_per_1k_prompt)
+            or not math.isfinite(pricing.usd_per_1k_completion)
+            or pricing.usd_per_1k_prompt < 0
+            or pricing.usd_per_1k_completion < 0
+        ):
+            raise BudgetEstimationError("BUDGET_ESTIMATION_INVALID", "Negative or non-finite pricing is invalid")
+        if pricing.token_bound_mode not in VERIFIED_TOKEN_BOUND_MODES:
+            raise BudgetEstimationError(
+                "UNVERIFIED_TOKEN_METERING_MODE",
+                f"Refusing model call: unverified token_bound_mode={pricing.token_bound_mode!r}",
+            )
+
+        if payload is not None:
+            _, est_prompt_tokens = compute_proven_prompt_token_upper_bound(payload, pricing)
+        elif prompt_bytes is not None:
+            if type(prompt_bytes) is not int or prompt_bytes <= 0 or type(message_count) is not int or message_count <= 0:
+                raise BudgetEstimationError("BUDGET_ESTIMATION_INVALID", "Invalid prompt_bytes or message_count")
+            if prompt_bytes > pricing.max_input_bytes:
+                raise BudgetExceededError(
+                    "INPUT_SIZE_LIMIT_EXCEEDED",
+                    f"Serialized UTF-8 payload ({prompt_bytes} bytes) exceeds max_input_bytes ({pricing.max_input_bytes})",
+                )
+            # Proven 1-token-per-UTF-8-byte upper bound + framing upper bound
+            est_prompt_tokens = (
+                prompt_bytes + (PER_MESSAGE_FRAMING_UPPER_BOUND * message_count) + REQUEST_ENVELOPE_FRAMING_UPPER_BOUND
+            )
+        else:
+            raise BudgetEstimationError(
+                "BUDGET_ESTIMATION_UNAVAILABLE",
+                "Fail-closed: either payload or explicit UTF-8 prompt_bytes is required",
             )
 
         out_cap = (
@@ -238,16 +390,14 @@ class TaskBudgetController:
             if requested_max_output_tokens is None
             else min(requested_max_output_tokens, pricing.max_output_tokens)
         )
-        if out_cap <= 0:
-            raise BudgetEstimationError("BUDGET_ESTIMATION_INVALID", "max_output_tokens must be positive")
+        if type(out_cap) is not int or out_cap <= 0:
+            raise BudgetEstimationError("BUDGET_ESTIMATION_INVALID", "max_output_tokens must be a positive int")
 
-        # Conservative upper-bound token estimate (~1 token per 2.5 bytes + 64 framing margin)
-        est_prompt_tokens = math.ceil(prompt_bytes / 2.5) + 64
         total_est_tokens = est_prompt_tokens + out_cap
         if total_est_tokens > self.remaining_tokens():
             raise BudgetExceededError(
                 "BUDGET_PRECALL_TOKENS_EXCEEDED",
-                f"Conservative estimate {total_est_tokens} tokens > remaining {self.remaining_tokens()}",
+                f"Proven upper-bound estimate {total_est_tokens} tokens > remaining {self.remaining_tokens()}",
             )
 
         est_usd = round(
@@ -269,6 +419,7 @@ class TaskBudgetController:
             reserved_prompt_tokens=est_prompt_tokens,
             reserved_completion_tokens=out_cap,
             reserved_usd=est_usd,
+            token_bound_mode=pricing.token_bound_mode,
         )
 
     def release_reservation(self, reservation: BudgetReservation) -> None:
@@ -287,25 +438,31 @@ class TaskBudgetController:
         actual_completion_tokens: int | None,
         pricing: ModelPricing,
     ) -> tuple[int, float]:
-        """Settle actual token & USD usage against conservative reservation, flagging anomalies."""
+        """Settle actual token & USD usage against proven upper-bound reservation, flagging anomalies."""
         self.reserved_tokens = max(
             0, self.reserved_tokens - (reservation.reserved_prompt_tokens + reservation.reserved_completion_tokens)
         )
         self.reserved_usd = round(max(0.0, self.reserved_usd - reservation.reserved_usd), 6)
 
-        anomalous = False
+        anomaly_reason: str | None = None
         if (
-            actual_prompt_tokens is None
-            or actual_completion_tokens is None
+            type(actual_prompt_tokens) is not int
+            or type(actual_completion_tokens) is not int
             or actual_prompt_tokens < 0
             or actual_completion_tokens < 0
         ):
-            anomalous = True
+            anomaly_reason = f"MISSING_OR_INVALID_USAGE(prompt={actual_prompt_tokens!r},completion={actual_completion_tokens!r})"
             settled_tokens = reservation.reserved_prompt_tokens + reservation.reserved_completion_tokens
             settled_usd = reservation.reserved_usd
         else:
-            if actual_completion_tokens > reservation.reserved_completion_tokens * 2:
-                anomalous = True
+            if actual_prompt_tokens > reservation.reserved_prompt_tokens:
+                anomaly_reason = (
+                    f"PROMPT_TOKENS_EXCEEDED_PROVEN_UPPER_BOUND({actual_prompt_tokens}>{reservation.reserved_prompt_tokens})"
+                )
+            elif actual_completion_tokens > reservation.reserved_completion_tokens:
+                anomaly_reason = (
+                    f"COMPLETION_TOKENS_EXCEEDED_WIRE_CAP({actual_completion_tokens}>{reservation.reserved_completion_tokens})"
+                )
             settled_tokens = actual_prompt_tokens + actual_completion_tokens
             settled_usd = round(
                 (actual_prompt_tokens / 1000.0) * pricing.usd_per_1k_prompt
@@ -318,10 +475,10 @@ class TaskBudgetController:
         if self.batch_breaker is not None and (reservation.reserved_usd > 0.0 or settled_usd > 0.0):
             self.batch_breaker.reconcile(reservation.reserved_usd, settled_usd)
 
-        if anomalous:
+        if anomaly_reason is not None:
             raise AnomalousBillingError(
                 "ANOMALOUS_PROVIDER_BILLING",
-                f"Anomalous billing usage detected (prompt={actual_prompt_tokens}, completion={actual_completion_tokens})",
+                f"Anomalous billing usage detected: {anomaly_reason}",
             )
         if self.tokens_used > self.max_tokens:
             raise BudgetExceededError(

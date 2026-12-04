@@ -58,7 +58,7 @@ def run_layer2_experiment(
         )
     except ExternalModelBlockedError as exc:
         report: dict[str, Any] = {
-            "work_package": "P02-01-R1",
+            "work_package": "P02-01-R2",
             "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
             "timestamp_utc_epoch": round(time.time(), 3),
             "status": "BLOCKED",
@@ -129,7 +129,7 @@ def run_layer2_experiment(
 
     metrics = aggregate_batch_metrics(results, preregistered_tasks=prereg)
     report = {
-        "work_package": "P02-01-R1",
+        "work_package": "P02-01-R2",
         "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
         "timestamp_utc_epoch": round(time.time(), 3),
         "status": "COMPLETED" if not circuit_breaker_tripped else "STOPPED_BY_CIRCUIT_BREAKER",

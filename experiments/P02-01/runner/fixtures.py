@@ -11,6 +11,7 @@ import pathlib
 from typing import Any
 
 from .contracts import Budget, RiskTier, TaskSpec
+from .path_guard import snapshot_confined_dir_sha256
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -18,11 +19,7 @@ def sha256_file(path: pathlib.Path) -> str:
 
 
 def snapshot_dir_sha256(root: pathlib.Path) -> dict[str, str]:
-    return {
-        p.relative_to(root).as_posix(): sha256_file(p)
-        for p in sorted(root.rglob("*"))
-        if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts
-    }
+    return snapshot_confined_dir_sha256(root)
 
 
 def build_task_fixture(base_tmp: pathlib.Path, task_id: str) -> tuple[TaskSpec, dict[str, Any]]:

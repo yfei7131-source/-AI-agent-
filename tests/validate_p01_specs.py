@@ -56,7 +56,7 @@ EXPECTED_DEV_PUBLIC_TASKS = 13
 EXPECTED_HOLDOUT_SPEC_TASKS = 5
 L2_MAX_TIMEOUT_SEC = 300
 
-# Current P02-01 lifecycle ADR sets (D013 added upon PR #1 P00/P01 closure)
+# Current P02-01-R2 lifecycle ADR sets (D013 added on PR #1; D014 supersedes D011 on P02-01-R2)
 EXPECTED_CONFIRMED_ADRS = {
     "D001",
     "D002",
@@ -66,18 +66,19 @@ EXPECTED_CONFIRMED_ADRS = {
     "D007",
     "D008",
     "D009",
-    "D011",
     "D012",
     "D013",
+    "D014",
 }
-EXPECTED_SUPERSEDED_ADRS = {"D006", "D010"}
+EXPECTED_SUPERSEDED_ADRS = {"D006", "D010", "D011"}
 
-# Immutable LF-normalized SHA-256 digests locked at 702c1db / PR #1 (9e438e1)
+# Immutable LF-normalized SHA-256 digests locked at PR #1 (9e438e1);
+# AGENTS.md & ROADMAP.md updated solely for authorized D014 governance sync in P02-01-R2.
 LOCKED_BASELINE_SHA256 = {
     "README.md": "c61f9b39abd856ce0c4d31758ad6866199de88321aafeb5bd9b8881213da6ff4",
-    "ROADMAP.md": "946c883855de5ada732dd01752040dac107bb170b6fb6c79bc7937f0e71fe743",
+    "ROADMAP.md": "82ce14a5b81132be0ce58d449f24b12ac4bdbc071889f69990197d01d073803f",
     "ARCHITECTURE.md": "89a51aa985507bc6a1d20ec4c2058f5588980da07dabef9a3f3e0e1e076525fc",
-    "AGENTS.md": "66e6a32b664b07312cc323369b17925d8de78e2ebb4c3a7f9f98e1ea24d8d3b2",
+    "AGENTS.md": "ed92eeb4ff08696eb775d74c0b795288c9d115ce2550c46202f7faee6a1aaeb5",
     "benchmarks/README.md": "a20a0204a17f0e04632bcc18ba020a00ce4bd41a4e17c5a375d622e9ed673ba1",
     "benchmarks/task_suite_v0.json": "d84b60e0ac30a1d5f76c966a0a115064cc11414a010ca5935081773f7f9f6319",
     "docs/P01-01_DELIVERY.md": "023bea74dac58fb138cd51bf2a756acc0894a335a0540352b9e467a0d582cec6",
@@ -613,7 +614,7 @@ def validate_decisions_md(root: pathlib.Path) -> None:
     if "PENDING_USER_APPROVAL" not in d003_desc:
         raise AssertionError("D003 must retain PENDING_USER_APPROVAL for external commercial brand name")
 
-    for adr_id in ("D003", "D004", "D005", "D007", "D012", "D013"):
+    for adr_id in ("D003", "D004", "D005", "D007", "D012", "D013", "D014"):
         if not re.search(rf"###\s*{adr_id}｜", text):
             raise AssertionError(f"Missing ADR decision card for {adr_id}")
 
@@ -621,14 +622,16 @@ def validate_decisions_md(root: pathlib.Path) -> None:
 def validate_state_md(root: pathlib.Path) -> None:
     text = _read_text(root, "STATE.md")
     for token in (
-        "当前阶段：P02 / P02-01-R1",
+        "当前阶段：P02 / P02-01-R2",
         "当前状态：REVIEW",
         "已验收研发进度：8%（P00 3% + P01 5% 已通过 PR #1 正式验收",
         "发布状态：NOT FROZEN / NOT RELEASED",
         "D013",
+        "D014",
         "PR #1",
-        "GPT：恢复研发管理、任务设计、提示词编制/优化、独立成果审核及验收、进度和 GitHub 同步。",
-        "Gemini：每轮正式研发提示词下发前独立核实；待核实的提示词不得作为正式执行指令。",
+        "GPT：负责研发管理、任务设计、提示词编制/优化、独立技术成果审核及验收、进度和 GitHub 同步。",
+        "已取消 Gemini 强制前置提示词审核",
+        "GPT 独立技术验收与用户合入审批",
         "PENDING_USER_APPROVAL",
         "PROPOSED / CANDIDATE",
         "GATED BY UPSTREAM",
@@ -662,14 +665,32 @@ def validate_state_md(root: pathlib.Path) -> None:
 def validate_agents_prd_and_delivery(root: pathlib.Path) -> None:
     agents = _read_text(root, "AGENTS.md")
     for token in (
-        "GPT 编制提示词 → Gemini 独立核实",
+        "D014",
+        "取消 Gemini 强制前置提示词审核",
+        "GPT 独立技术成果审核与验收",
         "GPT 独立成果审核",
+        "执行者不得自行批准自己的结果",
         "agy/<phase>-<id>-<slug>",
         "force-push",
         "GATED BY UPSTREAM",
     ):
         if token not in agents:
             raise AssertionError(f"AGENTS.md missing required clause: {token}")
+    if "Gemini 独立核实 →" in agents:
+        raise AssertionError("AGENTS.md still contains superseded mandatory Gemini pre-prompt gate")
+
+    roadmap = _read_text(root, "ROADMAP.md")
+    for token in (
+        "D014",
+        "取消 Gemini 强制前置提示词审核",
+        "独立技术成果审核与验收",
+        "GPT 独立成果审核记录及必要的用户批准支持",
+        "| 合计 | 100% |",
+    ):
+        if token not in roadmap:
+            raise AssertionError(f"ROADMAP.md missing required governance/weight clause: {token}")
+    if "每轮正式执行提示词须经 Gemini 独立核实" in roadmap:
+        raise AssertionError("ROADMAP.md still contains superseded mandatory Gemini pre-prompt gate")
 
     prd = _read_text(root, "PRD.md")
     for token in (
@@ -830,7 +851,7 @@ class TestMutationInterception(unittest.TestCase):
                 validate_all(root)
 
     def test_mutation_02_state_md_short_sha_self_ref(self) -> None:
-        for short_sha in ("bf76678", "9e438e1", "9c8c629", "eefc185", "702c1db"):
+        for short_sha in ("21dd7bd", "bf76678", "9e438e1", "9c8c629", "eefc185", "702c1db"):
             with self.subTest(short_sha=short_sha):
                 with tempfile.TemporaryDirectory() as tmp:
                     root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")

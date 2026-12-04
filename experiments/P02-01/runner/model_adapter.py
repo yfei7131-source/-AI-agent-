@@ -774,8 +774,7 @@ class OpenAICompatibleHTTPAdapter(ModelAdapter):
                 },
             ],
         }
-        encoded_payload = json.dumps(payload).encode("utf-8")
-
+        # R02/R2: Validate payload meterability & reserve proven byte-level upper bound BEFORE touching network
         ctrl = budget_controller or TaskBudgetController(
             max_steps=task.budget.max_steps,
             timeout_sec=task.budget.timeout_sec,
@@ -783,12 +782,12 @@ class OpenAICompatibleHTTPAdapter(ModelAdapter):
             max_cost_usd=task.budget.max_cost_usd,
             batch_breaker=self.circuit_breaker,
         )
-        # R02: Pre-call conservative reservation BEFORE touching network
         reservation = ctrl.precheck_and_reserve_model_call(
-            prompt_bytes=len(encoded_payload),
+            payload=payload,
             pricing=self.pricing,
             requested_max_output_tokens=self.pricing.max_output_tokens,
         )
+        encoded_payload = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
         call_timeout = max(0.5, min(float(self.timeout_sec), ctrl.remaining_sec()))
 
         req = urllib.request.Request(
@@ -819,8 +818,8 @@ class OpenAICompatibleHTTPAdapter(ModelAdapter):
         c_tok = usage.get("completion_tokens") if isinstance(usage, dict) else None
         settled_tokens, settled_usd = ctrl.reconcile_model_call(
             reservation,
-            actual_prompt_tokens=p_tok if isinstance(p_tok, int) else None,
-            actual_completion_tokens=c_tok if isinstance(c_tok, int) else None,
+            actual_prompt_tokens=p_tok if type(p_tok) is int else None,
+            actual_completion_tokens=c_tok if type(c_tok) is int else None,
             pricing=self.pricing,
         )
 

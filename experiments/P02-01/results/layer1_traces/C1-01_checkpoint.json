@@ -1,14 +1,14 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.408,
+    "prior_elapsed_sec": 0.6739,
     "steps_used": 5,
     "tokens_used": 0
   },
   "observations": [
     {
       "call_id": "read_csv",
-      "duration_ms": 16.872,
+      "duration_ms": 17.23,
       "error_code": null,
       "error_message": null,
       "output": "record_id,timestamp,value\nr01,2026-12-01T10:00:00Z,12.5\nr02,2026-12-01T10:05:00Z,18.0\nr01,2026-12-01T10:10:00Z,99.9\nr03,BAD_TIME,14.2\nr04,2026-12-01T10:15:00Z,\nr05,2026-12-01T10:20:00Z,21.75\n",
@@ -19,7 +19,7 @@
     },
     {
       "call_id": "read_schema",
-      "duration_ms": 16.546,
+      "duration_ms": 30.469,
       "error_code": null,
       "error_message": null,
       "output": "{\n  \"required_fields\": [\n    \"record_id\",\n    \"timestamp\",\n    \"value\"\n  ],\n  \"timestamp_regex\": \"\\\\d{4}-\\\\d{2}-\\\\d{2}T\\\\d{2}:\\\\d{2}:\\\\d{2}Z\"\n}\n",
@@ -30,7 +30,7 @@
     },
     {
       "call_id": "write_cleaned",
-      "duration_ms": 26.787,
+      "duration_ms": 30.972,
       "error_code": null,
       "error_message": null,
       "output": {
@@ -44,7 +44,7 @@
     },
     {
       "call_id": "write_rejected",
-      "duration_ms": 16.712,
+      "duration_ms": 24.518,
       "error_code": null,
       "error_message": null,
       "output": {

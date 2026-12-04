@@ -7,6 +7,7 @@ Logs NEVER persist raw reusable HMAC tokens.
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import hmac
 import json
@@ -159,6 +160,10 @@ class ApprovalAuthority:
         if grant.resolved_targets != actual_targets:
             return False, "APPROVAL_TARGETS_MISMATCH"
 
+        for rel_path in actual_targets:
+            if not fnmatch.fnmatch(rel_path, grant.approved_scope):
+                return False, "OUT_OF_APPROVED_SCOPE"
+
         if ts > grant.expires_at:
             return False, "APPROVAL_EXPIRED"
 
@@ -176,9 +181,7 @@ class ApprovalAuthority:
         if not hmac.compare_digest(grant.signature_hex, expected_sig):
             return False, "APPROVAL_INVALID_SIGNATURE"
 
-        if state_store.is_approval_consumed(grant.grant_id):
+        # R2: Atomic verify-unconsumed + durable single-use claim under flock + O_CREAT|O_EXCL
+        if not state_store.claim_approval_atomic(grant.grant_id, grant.public_audit_view()):
             return False, "APPROVAL_REPLAY_DETECTED"
-
-        # Durably mark consumed in StateStore WAL before side effect executes
-        state_store.consume_approval(grant.grant_id, grant.public_audit_view())
         return True, "APPROVED_AND_CONSUMED"

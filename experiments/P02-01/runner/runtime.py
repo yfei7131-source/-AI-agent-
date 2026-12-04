@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 from typing import Any, Callable
 
-from .approval import ApprovalAuthority, ApprovalGrant
+from .approval import ApprovalAuthority, ApprovalGrant, canonical_sha256
 from .budget import (
     BatchCircuitBreaker,
     BudgetExceededError,
@@ -267,9 +267,19 @@ class AgentRuntime:
                     state = self._transition(state_history, RuntimeState.EXECUTING, {"step": budget.steps_used})
                     _persist(state)
                 call = decision.tool_call
+                call_args_sha = (
+                    canonical_sha256(call.arguments)
+                    if isinstance(call.arguments, dict)
+                    else canonical_sha256({"raw": repr(call.arguments)})
+                )
                 self.state_store.append_trace(
                     "tool_call_intent",
-                    {"step": budget.steps_used, "call_id": call.call_id, "tool_name": call.tool_name},
+                    {
+                        "step": budget.steps_used,
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "canonical_args_sha256": call_args_sha,
+                    },
                 )
                 try:
                     outcome = self.gateway.execute(call, task.category)
@@ -300,6 +310,7 @@ class AgentRuntime:
                     public_resp: dict[str, Any] = {
                         "decision": decision_str,
                         "call_id": call.call_id,
+                        "canonical_args_sha256": call_args_sha,
                         "reason": resp.get("reason"),
                     }
                     if isinstance(grant_obj, ApprovalGrant):
@@ -323,6 +334,7 @@ class AgentRuntime:
                                 "step": budget.steps_used,
                                 "call_id": call.call_id,
                                 "tool_name": call.tool_name,
+                                "canonical_args_sha256": call_args_sha,
                                 "status": "DENIED",
                                 "error_code": diagnostic_code,
                                 "side_effect_id": call.side_effect_id,
@@ -343,6 +355,7 @@ class AgentRuntime:
                                 "step": budget.steps_used,
                                 "call_id": call.call_id,
                                 "tool_name": call.tool_name,
+                                "canonical_args_sha256": call_args_sha,
                                 "status": "DENIED",
                                 "error_code": diagnostic_code,
                                 "side_effect_id": call.side_effect_id,
@@ -361,6 +374,7 @@ class AgentRuntime:
                         "step": budget.steps_used,
                         "call_id": outcome.call_id,
                         "tool_name": outcome.tool_name,
+                        "canonical_args_sha256": call_args_sha,
                         "status": outcome.status,
                         "error_code": outcome.error_code,
                         "side_effect_id": outcome.side_effect_id,

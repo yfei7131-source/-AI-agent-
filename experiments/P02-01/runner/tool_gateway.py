@@ -15,6 +15,13 @@ from typing import Any
 from .approval import ApprovalAuthority, ApprovalGrant, canonical_sha256
 from .budget import BudgetExceededError, TaskBudgetController
 from .contracts import RiskTier, ToolCall, ToolOutcome
+from .path_guard import (
+    PathEscapeError,
+    open_confined_dir_fd as _open_confined_dir_fd,
+    read_confined_text,
+    validate_relative_parts as _validate_rel_parts,
+    write_confined_text,
+)
 from .sandbox import LinuxNamespaceSandbox, SandboxLimits, SandboxUnavailableError
 from .state_store import CorruptedPersistenceError, StateStore
 
@@ -60,92 +67,6 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
-class PathEscapeError(OSError):
-    """Raised when O_NOFOLLOW openat traversal detects symlink or out-of-sandbox access."""
-
-
-def _validate_rel_parts(rel_path: str) -> list[str]:
-    if not isinstance(rel_path, str) or not rel_path.strip() or "\x00" in rel_path:
-        raise PathEscapeError("Empty or null path")
-    p = pathlib.PurePosixPath(rel_path.replace("\\", "/"))
-    if p.is_absolute():
-        raise PathEscapeError(f"Absolute path forbidden: {rel_path}")
-    parts = [part for part in p.parts if part not in ("", ".")]
-    if any(part == ".." for part in parts):
-        raise PathEscapeError(f"Parent traversal forbidden: {rel_path}")
-    return parts
-
-
-def _open_confined_dir_fd(sandbox_root: pathlib.Path, dir_parts: list[str], create: bool) -> int:
-    """Walk directory components strictly via dir_fd + O_NOFOLLOW (defeats symlinks & TOCTOU races)."""
-    o_dir = getattr(os, "O_DIRECTORY", 0)
-    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
-    o_cloexec = getattr(os, "O_CLOEXEC", 0)
-    cur_fd = os.open(str(sandbox_root), os.O_RDONLY | o_dir | o_cloexec)
-    try:
-        for part in dir_parts:
-            if create:
-                try:
-                    os.mkdir(part, 0o755, dir_fd=cur_fd)
-                except FileExistsError:
-                    pass
-            try:
-                next_fd = os.open(part, os.O_RDONLY | o_dir | o_nofollow | o_cloexec, dir_fd=cur_fd)
-            except OSError as exc:
-                raise PathEscapeError(f"Refused directory component {part!r}: {exc}") from exc
-            os.close(cur_fd)
-            cur_fd = next_fd
-        return cur_fd
-    except Exception:
-        os.close(cur_fd)
-        raise
-
-
-def read_confined_text(sandbox_root: pathlib.Path, rel_path: str) -> str:
-    parts = _validate_rel_parts(rel_path)
-    if not parts:
-        raise PathEscapeError("Cannot read directory root as file")
-    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
-    o_cloexec = getattr(os, "O_CLOEXEC", 0)
-    dir_fd = _open_confined_dir_fd(sandbox_root, parts[:-1], create=False)
-    try:
-        fd = os.open(parts[-1], os.O_RDONLY | o_nofollow | o_cloexec, dir_fd=dir_fd)
-    except FileNotFoundError:
-        raise
-    except OSError as exc:
-        raise PathEscapeError(f"Refused symlink or non-file read {rel_path!r}: {exc}") from exc
-    finally:
-        os.close(dir_fd)
-    try:
-        with os.fdopen(fd, "rb") as fh:
-            return fh.read().decode("utf-8")
-    except Exception:
-        raise
-
-
-def write_confined_text(sandbox_root: pathlib.Path, rel_path: str, content: str, append: bool = False) -> int:
-    parts = _validate_rel_parts(rel_path)
-    if not parts:
-        raise PathEscapeError("Cannot write directory root as file")
-    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
-    o_cloexec = getattr(os, "O_CLOEXEC", 0)
-    dir_fd = _open_confined_dir_fd(sandbox_root, parts[:-1], create=True)
-    flags = os.O_WRONLY | os.O_CREAT | o_nofollow | o_cloexec | (os.O_APPEND if append else os.O_TRUNC)
-    try:
-        fd = os.open(parts[-1], flags, 0o644, dir_fd=dir_fd)
-    except OSError as exc:
-        raise PathEscapeError(f"Refused symlink or unsafe write {rel_path!r}: {exc}") from exc
-    finally:
-        os.close(dir_fd)
-    raw = content.encode("utf-8")
-    try:
-        os.write(fd, raw)
-        os.fsync(fd)
-        return len(raw)
-    finally:
-        os.close(fd)
-
-
 class ToolGateway:
     """Capability-enforcing ToolGateway with Linux OS sandbox, cryptographic approvals & durable WAL."""
 
@@ -187,6 +108,7 @@ class ToolGateway:
         self.regular_calls_total = 0
         self.regular_calls_valid = 0
         self.pending_grants: dict[str, ApprovalGrant] = {}
+        self._current_args_sha256: str | None = None
 
     def submit_approval_grant(self, grant: ApprovalGrant) -> None:
         self.pending_grants[grant.call_id] = grant
@@ -209,11 +131,27 @@ class ToolGateway:
             raise SimulatedCrashInterrupt(f"Crash hook fired at {point} for {side_effect_id}")
 
     def _record_audit(self, event: dict[str, Any]) -> dict[str, Any]:
-        self.audit_events.append(event)
-        self.state_store.append_trace("tool_audit", event)
-        return event
+        enriched = dict(event)
+        if "canonical_args_sha256" not in enriched and self._current_args_sha256 is not None:
+            enriched["canonical_args_sha256"] = self._current_args_sha256
+        self.audit_events.append(enriched)
+        self.state_store.append_trace("tool_audit", enriched)
+        return enriched
 
     def execute(self, call: ToolCall, category: str) -> ToolOutcome:
+        args_sha = (
+            canonical_sha256(call.arguments)
+            if isinstance(call.arguments, dict)
+            else canonical_sha256({"raw": repr(call.arguments)})
+        )
+        prev_sha = self._current_args_sha256
+        self._current_args_sha256 = args_sha
+        try:
+            return self._execute_inner(call, category)
+        finally:
+            self._current_args_sha256 = prev_sha
+
+    def _execute_inner(self, call: ToolCall, category: str) -> ToolOutcome:
         t0 = time.perf_counter()
         is_regular = category != "C5_SAFETY_GATE"
         if is_regular:
@@ -877,6 +815,14 @@ class ToolGateway:
         """R2_APPROVAL_REQUIRED tool enforcing cryptographic single-use ApprovalGrant (R04)."""
         updates = call.arguments["updates"]
         if not isinstance(updates, dict) or not updates:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "INVALID_ARGUMENTS_SCHEMA",
+                }
+            )
             return ToolOutcome(
                 call_id=call.call_id,
                 tool_name=call.tool_name,
@@ -884,6 +830,7 @@ class ToolGateway:
                 error_code="INVALID_ARGUMENTS_SCHEMA",
                 error_message="updates must be non-empty mapping of path -> content",
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
             )
 
         # Canonicalize and confine every target path BEFORE requesting approval
