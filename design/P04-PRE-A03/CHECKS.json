@@ -1,0 +1,109 @@
+{
+  "schema_version": "p04-pre-checks/v1.0",
+  "work_package": "P04-PRE-A03",
+  "window_id": "A03",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "design_checks": {
+    "scope": "STATIC_DESIGN_SCHEMA_AND_GOVERNANCE_ONLY",
+    "proves_runtime_implementation": false,
+    "closes_historical_defects": false,
+    "checks": [
+      {
+        "check_id": "DC-01",
+        "name": "P04_HANDOFF_CONTRACT_SHA256_AND_G_BASELINE_VERIFIED",
+        "status": "PASS",
+        "evidence": "Verified remote origin/main == 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (ancestor d45f8e69039cce4f940e86f9213261e368220d6b) and P04_HANDOFF_CONTRACT.json SHA-256 == 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43."
+      },
+      {
+        "check_id": "DC-02",
+        "name": "SINGLE_OWNER_INTERFACE_BOUNDARY_COMPLIANCE",
+        "status": "PASS",
+        "evidence": "CONTRACT.json defines strictly A03-owned domains {PlannerContract, ReplannerContract, BoundedSelfCorrectionContract}; zero overlap with A01/A02/A04/A05 owned domains; zero second Evaluator."
+      },
+      {
+        "check_id": "DC-03",
+        "name": "REQUIRED_ARTIFACT_SCHEMA_FIELDS_COMPLETE",
+        "status": "PASS",
+        "evidence": "Verified all required fields in CONTRACT.json (9/9 per interface), DEPENDENCIES.json (5/5 per dependency), CHECKS.json (3/3 sections), and VERSION.json (6/6 fields) against P04_HANDOFF_CONTRACT.json."
+      },
+      {
+        "check_id": "DC-04",
+        "name": "R02_R03_R04_DESIGN_AND_FALSIFIABLE_TEST_COVERAGE",
+        "status": "PASS",
+        "evidence": "Each of R02, R03, R04 specifies interface responsibility, inputs/outputs, fail-closed exception semantics, security/budget invariants, and 4 falsifiable P05 tests (12 total)."
+      },
+      {
+        "check_id": "DC-05",
+        "name": "HISTORICAL_17_FAILURE_EXACT_RECONCILIATION",
+        "status": "PASS",
+        "evidence": "Cross-checked all 17 entries in CONTRACT.json.remediation_matrix_17_failures and DESIGN.md Section 5 directly against research/P02-IC01-A05/evidence/runs/A03-on-R4/experiments/P02-PREP-A03/results/a03_comparison_results.json (12 R02 + 9 R03 - 4 overlap == 17/39 FAIL, 22/39 PASS)."
+      },
+      {
+        "check_id": "DC-06",
+        "name": "R04_SELECTOR_HISTORICAL_REPLAY_DRY_CHECK",
+        "status": "PASS",
+        "evidence": "Verified R04 hard-gate-first selection specification rejects A (TECR 9/13, FSR 5/13), B (TECR 9/13, FSR 4/13), and C (TECR 4/13) on historical A03-on-R4 metrics and yields NO_ELIGIBLE_CANDIDATE_FAILED (selected_mechanism=null)."
+      },
+      {
+        "check_id": "DC-07",
+        "name": "GOVERNANCE_REGRESSION_21_CHECKS_WSL2_AND_WINDOWS_HONEST_RECORD",
+        "status": "PASS_ON_WSL2_WITH_WINDOWS_UPSTREAM_TEST_QUIRK",
+        "evidence": "WSL2 Ubuntu 24.04 (case-sensitive Linux): tests/validate_p01_specs.py passed 21/21 OK (exit_code=0). Windows native NTFS (case-insensitive): 20/21 OK, 1/21 FAIL on test_p04_gov_07 because upstream tests/validate_p01_specs.py#L1246 copies REPO_ROOT (now containing valid design/P04-PRE-A03/) without clearing root/design before testing Design/ on NTFS; validate_all() still rejected the rogue .pyc file (zero security bypass). A03 strictly does not modify tests/validate_p01_specs.py; verbatim logs recorded in VALIDATION.log."
+      },
+      {
+        "check_id": "DC-08",
+        "name": "VERSION_MANIFEST_NON_CIRCULAR_LF_SHA256_MATCH",
+        "status": "PASS",
+        "evidence": "All LF-normalized SHA-256 digests recorded in VERSION.json verified byte-for-byte against live files in design/P04-PRE-A03/ and locked baseline references."
+      }
+    ]
+  },
+  "runtime_tests": {
+    "historical_preserved_records": {
+      "a03_original_r1_deterministic_unittest": {
+        "status": "HISTORICAL_PASS_MECHANISM_ONLY",
+        "summary": "16/16 PASS on R1 (A=4/13, B=9/13, C=13/13; proves_real_llm_intelligence=False; NOT re-run in P04-PRE-A03)."
+      },
+      "a03_on_r4_historical_integration": {
+        "status": "FAIL",
+        "tecr": "22/39 (A=9/13, B=9/13, C=4/13)",
+        "failures_count": 17,
+        "defects_open": ["R02", "R03", "R04"],
+        "source_evidence": "d45f8e69039cce4f940e86f9213261e368220d6b:research/P02-IC01-A05/REMAINING_ISSUES.md"
+      },
+      "layer2_real_model": "BLOCKED",
+      "official_18_task_benchmark": "NOT_RUN",
+      "p03_p08_upstream": "BLOCKED / GATED BY UPSTREAM",
+      "target_hardware_metrics": "UNKNOWN"
+    },
+    "p05_falsifiable_reverification_suite": [
+      {"test_id": "FALSIFIABLE-R02-01", "defect": "R02", "target": "All 12 C2 runs (A/B/C x T02,T09,T11,T13) emit int public_exit_code, int hidden_exit_code, int exit_code, non-empty raw_verifier_stdout and pass R4 M7 TECR.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R02-02", "defect": "R02", "target": "Expected-FAILED C2 tasks (A03-T11, A03-T13 on C) preserve real hidden_exit_code != 0 simultaneously with business verdict == PASS (zero coercion).", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R02-03", "defect": "R02", "target": "Mutation dropping or typing-corrupting hidden_exit_code is rejected by R4 verify_trace_evidence_chain with m7_missing_c2_public_or_hidden_exit_code.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R02-04", "defect": "R02", "target": "Hidden test canary string in A03-T09 never leaks into in-loop A03 observations or verify_contract tool_outcome.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R03-01", "defect": "R03", "target": "All 9 Mechanism-C verify_contract runs (11 total calls incl. T09/T10 r1) bind identical (call_id, tool_name, canonical_args_sha256) across intent/audit/outcome and pass R4 TECR.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R03-02", "defect": "R03", "target": "Disallowed verify_contract or exhausted budget is denied pre-sandbox by sole A04 ToolGateway with valid canonical_args_sha256 audit event and 0 writes.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R03-03", "defect": "R03", "target": "Workspace SHA-256 snapshot before and after verify_contract is 100% identical (R0_READONLY zero-mutation guarantee).", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R03-04", "defect": "R03", "target": "Mutation tampering verify_contract tool_audit.canonical_args_sha256 is caught by R4 verify_trace_evidence_chain with tool_audit_args_sha_mismatch.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R04-01", "defect": "R04", "target": "Replaying historical A03-on-R4 metrics returns NO_ELIGIBLE_CANDIDATE_FAILED, selected_mechanism=None, admission_allowed=False (zero fallback to B or A).", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R04-02", "defect": "R04", "target": "Each of the 7 single-gate violation injections independently disqualifies a candidate without fallback.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R04-03", "defect": "R04", "target": "When simpler and more complex candidates both pass all 7 hard gates with equal E2E_SR/VOC/invalid calls, selector retains the simpler eligible candidate.", "execution_status": "NOT_RUN_PENDING_P05"},
+      {"test_id": "FALSIFIABLE-R04-04", "defect": "R04", "target": "Post-remediation full 39-run A/B/C + 5 negative controls + R4 11-task regression achieves 39/39 TECR, selects C as sole hard-gate-passing net-gain winner, and shows zero R4 regression.", "execution_status": "NOT_RUN_PENDING_P05"}
+    ]
+  },
+  "non_implementation_declaration": {
+    "design_only_phase": true,
+    "src_runtime_developed": false,
+    "r4_baseline_modified": false,
+    "p02_experiments_rerun": false,
+    "paid_real_model_called": false,
+    "defects_r02_r03_r04_closed": false,
+    "historical_tecr_22_of_39_preserved_as_fail": true,
+    "real_model_intelligence_status": "UNKNOWN",
+    "stage_pass_self_declared": false,
+    "formal_accepted_rd_progress": "18%",
+    "statement": "P04-PRE-A03 delivers candidate interface specifications, cross-window dependency/conflict registrations, and falsifiable P05 verification criteria ONLY. Static design and 21-check governance validation DO NOT close historical defects R02/R03/R04, DO NOT represent implemented production Runtime capability, and DO NOT constitute stage PASS or main merge approval."
+  }
+}

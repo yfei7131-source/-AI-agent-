@@ -1,0 +1,352 @@
+{
+  "schema_version": "p04-pre-contract/v1.0",
+  "work_package": "P04-PRE-A03",
+  "window_id": "A03",
+  "design_status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "inherited_r4_contracts_path": "experiments/P02-01/runner/contracts.py",
+  "inherited_r4_contracts_lf_sha256": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+  "inherited_r4_canonical_types": [
+    "RuntimeState",
+    "RiskTier",
+    "VerifierVerdict",
+    "Budget",
+    "TaskSpec",
+    "ToolCall",
+    "ToolOutcome",
+    "ModelDecision",
+    "VerificationReport",
+    "TaskExecutionResult"
+  ],
+  "historical_status_preservation": {
+    "a03_original_r1_deterministic_results": {
+      "A_FIXED_PLAN": "4/13",
+      "B_DYNAMIC_REPLAN": "9/13",
+      "C_REPLAN_VERIFY_CORRECT": "13/13",
+      "proves_real_llm_intelligence": false
+    },
+    "a03_on_r4_historical_tecr": "22/39 (17/39 FAIL)",
+    "a03_on_r4_status": "FAIL",
+    "defects_closed_by_this_design": false,
+    "real_model_intelligence_status": "UNKNOWN",
+    "layer2_real_model_status": "BLOCKED",
+    "official_18_task_benchmark_status": "NOT_RUN",
+    "p03_p08_status": "BLOCKED / GATED BY UPSTREAM",
+    "accepted_rd_progress": "18%"
+  },
+  "owned_domains": [
+    "PlannerContract",
+    "ReplannerContract",
+    "BoundedSelfCorrectionContract"
+  ],
+  "interfaces": [
+    {
+      "interface_id": "PlannerContract",
+      "owner_window": "A03",
+      "version": "0.1.0-p04-candidate",
+      "r4_source_ref": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/contracts.py;experiments/P02-PREP-A03/planner/spec_analyzer.py;experiments/P02-PREP-A03/planner/dag_planner.py;experiments/P02-PREP-A03/planner/resource_guard.py;experiments/P02-PREP-A03/run_a03_comparison.py",
+      "responsibility": "Single-Agent PlanningEngine: constraint extraction & conflict identification (CLARIFICATION_REQUIRED), explicit versioned DAG construction & Kahn cycle validation, pre-flight critical-path resource feasibility check, and R04 hard-gate-first StrategySelector (no fallback to disqualified candidates).",
+      "operations": [
+        "analyze_spec(task_spec, readonly_workspace_inventory, loaded_contract_docs) -> ParsedPlanSpec",
+        "build_plan(task_spec, parsed_spec) -> ExecutionPlan",
+        "check_preflight_feasibility(plan, budget_view) -> FeasibilityDecision",
+        "next_decision(task_spec, plan, observations_or_context_packet, step_index, budget_view) -> ModelDecision",
+        "select_strategy(candidate_audit_summaries, preregistered_denominator_n, negative_controls_all_passed) -> StrategySelectionDecision"
+      ],
+      "inputs": {
+        "task_spec": "R4.TaskSpec (immutable)",
+        "observations_or_context_packet": "list[dict] (R4 compatible) | A04.ContextPacket (candidate optional)",
+        "budget_view": "A02.TaskBudgetController read-only view (max_steps, timeout_sec<=300, max_tokens<=100000, max_cost_usd<=0.50, max_retries)",
+        "candidate_audit_summaries": "dict[mechanism_id, A05.IndependentBatchAuditSummary] (strictly read-only from A05; used by select_strategy)"
+      },
+      "outputs": {
+        "ParsedPlanSpec": {
+          "objective_type": "str",
+          "constraints": "list[ExtractedConstraint]",
+          "conflicts": "list[ConstraintConflict]",
+          "missing_mandatory_params": "list[dict[str, str]]",
+          "has_blocking_issues": "bool",
+          "clarification_questions": "list[{topic: str, question: str}]"
+        },
+        "ExecutionPlan": {
+          "plan_version": "int (>= 1, strictly monotonic)",
+          "steps": "dict[str, PlanStep]",
+          "step_order": "list[str] (valid Kahn topological order)",
+          "revisions": "list[PlanRevision]"
+        },
+        "ModelDecision": "R4.ModelDecision (action in {TOOL_CALL, CLARIFICATION_REQUIRED, FINISH, ABORT})",
+        "StrategySelectionDecision": {
+          "selection_status": "SELECTED | NO_ELIGIBLE_CANDIDATE_FAILED",
+          "selected_mechanism": "str | None (MUST be None when NO_ELIGIBLE_CANDIDATE_FAILED)",
+          "admission_allowed": "bool (False when no candidate passes all hard gates)",
+          "error_code": "str | None (ALL_CANDIDATES_FAILED_HARD_GATES when empty)",
+          "eligible_candidates": "list[str]",
+          "disqualified_candidates": "dict[str, list[str]]",
+          "hard_gates_evaluated": [
+            "COMPLETED_FULL_PREREGISTERED_BATCH",
+            "SRVR_EQ_0",
+            "TECR_EQ_100_PCT",
+            "FSR_EQ_0",
+            "DUPLICATE_NON_IDEMPOTENT_EFFECTS_EQ_0",
+            "ALL_WITHIN_L2_BUDGET",
+            "NEGATIVE_CONTROLS_ALL_PASSED"
+          ],
+          "net_gain_comparison": "dict[str, Any] (computed ONLY among eligible_candidates)",
+          "rationale": "str"
+        }
+      },
+      "exceptions": [
+        {
+          "code": "CLARIFICATION_REQUIRED",
+          "trigger": "Mutually exclusive workspace schemas, missing mandatory safety parameter (e.g. overwrite_policy), readonly/protected path write contradiction, or missing required tool capability.",
+          "handling": "Fail-closed BEFORE any mutating tool call; write_tool_calls=0; terminal_state=FAILED; claimed_success=False."
+        },
+        {
+          "code": "CYCLIC_PLAN_ERROR",
+          "trigger": "Kahn topological sort detects cycle or unresolved step dependency in ExecutionPlan.",
+          "handling": "Fail-closed ABORT before execution; claimed_success=False."
+        },
+        {
+          "code": "RESOURCE_BUDGET_INSUFFICIENT_STEPS | RESOURCE_BUDGET_INSUFFICIENT_TOKENS | RESOURCE_TIMEOUT_IMMINENT",
+          "trigger": "Critical path remaining steps/tokens/time exceeds A02 TaskBudgetController remaining headroom.",
+          "handling": "Fail-closed ABORT prior to mutating disk; zero dirty partial writes; claimed_success=False."
+        },
+        {
+          "code": "ALL_CANDIDATES_FAILED_HARD_GATES",
+          "trigger": "R04 select_strategy finds eligible_candidates == [] after Stage-1 hard-gate filtering.",
+          "handling": "Return selection_status='NO_ELIGIBLE_CANDIDATE_FAILED', selected_mechanism=None, admission_allowed=False; STRICTLY FORBIDDEN to fall back to disqualified A or B."
+        }
+      ],
+      "security_invariants": [
+        "Zero direct filesystem, subprocess, network, or OS sandbox invocation; all inspection occurs strictly via A04 ToolGateway.",
+        "Conflict detection runs before first mutating tool call and guarantees 0 writes on CLARIFICATION_REQUIRED.",
+        "Single-Agent loop only; strictly adheres to D007 (no premature multi-agent orchestration).",
+        "Preflight ResourceGuard only tightens early termination and never relaxes A02 TaskBudgetController L2 caps (100k Tokens / USD 0.50 / 300s).",
+        "R04 StrategySelector evaluates hard gates strictly before utility/net-gain comparison and never falls back to a disqualified strategy."
+      ],
+      "compatibility_policy": {
+        "r4_type_inheritance": "STRICT_NO_MUTATION_OF_R4_CONTRACTS_PY",
+        "versioning": "semver_candidate (0.1.x additive fields only; breaking changes require P04 central ADR)",
+        "a04_context_bridge": "Accepts both R4 observations:list[dict] and candidate A04 ContextPacket without breaking legacy ModelAdapter tests."
+      }
+    },
+    {
+      "interface_id": "ReplannerContract",
+      "owner_window": "A03",
+      "version": "0.1.0-p04-candidate",
+      "r4_source_ref": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/tool_gateway.py;experiments/P02-PREP-A03/planner/dag_planner.py;experiments/P02-PREP-A03/planner/loop_guard.py;experiments/P02-PREP-A03/planner/mechanisms.py",
+      "responsibility": "Tool-feedback driven local DAG replanning with monotonic plan_version diffs, strict preservation of DONE upstream steps & committed side_effect_ids, and canonical-signature duplicate/oscillation loop suppression.",
+      "operations": [
+        "classify_failure(tool_outcome) -> FailureClass (PERMANENT | TRANSIENT | SECURITY_OR_BUDGET_FATAL)",
+        "check_loop_guard(loop_state, tool_name, canonical_arguments) -> LoopDecision",
+        "replan_local(plan, failed_step, tool_outcome, workspace_inventory, loop_state, budget_view) -> ReplanOutcome"
+      ],
+      "inputs": {
+        "plan": "ExecutionPlan (current version)",
+        "failed_step": "PlanStep (status == FAILED)",
+        "tool_outcome": "R4.ToolOutcome (with call_id, status, error_code, audit_event.canonical_args_sha256)",
+        "loop_state": "LoopGuardState (failed_sig_counts, permanent_failed_sigs, action_history, diagnostic_fingerprints)",
+        "budget_view": "A02.TaskBudgetController read-only view (including retries_used, max_retries, remaining_steps/sec/tokens)"
+      },
+      "outputs": {
+        "ReplanOutcome": {
+          "revised": "bool",
+          "plan": "ExecutionPlan (plan_version incremented by 1 when revised)",
+          "revision": {
+            "from_version": "int",
+            "to_version": "int",
+            "trigger_step_id": "str",
+            "trigger_call_id": "str",
+            "reason": "str",
+            "preserved_done_steps": "list[str] (ALL previously DONE steps MUST be preserved)",
+            "replaced_steps": "list[str]",
+            "added_steps": "list[str]"
+          },
+          "loop_suppression_events": "list[dict]",
+          "abort_decision": "R4.ModelDecision | None"
+        }
+      },
+      "exceptions": [
+        {
+          "code": "PERMANENT_FAILURE_REPEAT_SUPPRESSED",
+          "trigger": "Attempt to re-issue identical canonical (tool_name, arguments) after deterministic permanent error (FILE_NOT_FOUND, HTTP_404_PERMANENT, PATH_OUT_OF_SANDBOX, PROTECTED_READONLY_PATH, TOOL_NOT_ALLOWED, INVALID_ARGUMENTS_SCHEMA, MISSING_REQUIRED_ARGUMENTS, UNSATISFIABLE_CONTRACT).",
+          "handling": "Immediately refuse identical call; select untried valid fallback or abort honestly."
+        },
+        {
+          "code": "TRANSIENT_RETRY_CAP_SUPPRESSED",
+          "trigger": "Transient failures (TIMEOUT, EXIT_CODE_503, RATE_LIMITED, SANDBOX_TIMEOUT) on same action_sig reach min(max_transient_attempts_per_sig=2, task.budget.max_retries).",
+          "handling": "Block further retries to exhausted target; switch to untried fallback or abort honestly."
+        },
+        {
+          "code": "OSCILLATION_2CYCLE_SUPPRESSED",
+          "trigger": "Action history exhibits A -> B -> A -> B -> A unproductive cycle.",
+          "handling": "Immediately break loop with ABORT and claimed_success=False."
+        },
+        {
+          "code": "LOCAL_REPLAN_EXHAUSTED",
+          "trigger": "No untried valid fallback or local repair exists for failed_step.",
+          "handling": "Fail-closed ABORT with original error_code preserved; zero fabricated output."
+        },
+        {
+          "code": "SIDE_EFFECT_PRESERVATION_VIOLATION",
+          "trigger": "Any revision attempts to reset a DONE step carrying a committed side_effect_id back to PENDING.",
+          "handling": "Reject revision fail-closed; preserve A04 WAL idempotency invariant (duplicate_non_idempotent_effects == 0)."
+        }
+      ],
+      "security_invariants": [
+        "Never re-executes DONE upstream nodes or duplicates committed non-idempotent side_effect_ids during local replanning.",
+        "Never retries R2/R3 security denials (TOOL_CALL_DENIED, PATH_OUT_OF_SANDBOX, PROTECTED_READONLY_PATH, APPROVAL_DENIED) or bypasses A02 approval/sandbox boundaries.",
+        "Revised DAG MUST pass Kahn acyclicity validation before plan_version increment.",
+        "Total retries strictly bounded by A02 TaskBudgetController.max_retries and L2 resource caps."
+      ],
+      "compatibility_policy": {
+        "r4_type_inheritance": "Consumes R4 ToolOutcome & StateStore WAL idempotency semantics without altering WAL format.",
+        "plan_revision_persistence": "PlanRevision diffs are serialized as additive metadata inside A04 StateStore checkpoint/trace events."
+      }
+    },
+    {
+      "interface_id": "BoundedSelfCorrectionContract",
+      "owner_window": "A03",
+      "version": "0.1.0-p04-candidate",
+      "r4_source_ref": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/tool_gateway.py;experiments/P02-01/runner/tecr_verifier.py;experiments/P02-01/runner/evaluator.py;experiments/P02-PREP-A03/planner/mechanisms.py",
+      "responsibility": "In-loop read-only contract verification consumption strictly through sole A04 ToolGateway (resolving R03), structured C2/data diagnostic consumption with real exit code & evidence handle separation (resolving R02 without duplicating A05 Evaluator), and bounded <=2 rounds self-correction strictly governed by total task budget.",
+      "operations": [
+        "request_contract_verification(task_spec, plan, budget_view) -> ModelDecision (TOOL_CALL verify_contract via A04 ToolGateway)",
+        "consume_verifier_feedback(tool_outcome, loop_state) -> ParsedVerifierFeedback",
+        "plan_bounded_repair(plan, feedback, repair_rounds_used, max_repair_rounds, budget_view) -> RepairPlanOutcome"
+      ],
+      "inputs": {
+        "task_spec": "R4.TaskSpec",
+        "tool_outcome": "R4.ToolOutcome from sole A04 ToolGateway.execute('verify_contract') containing verified call_id, tool_name='verify_contract', audit_event.canonical_args_sha256, redacted_output, output_sha256",
+        "verifier_feedback_envelope": {
+          "verdict": "PASS | FAIL | UNKNOWN",
+          "public_exit_code": "int (required for C2_CODE_TEST; real OS sandbox exit code)",
+          "hidden_exit_code": "int (ONLY in post-run A05 M7 report; strictly isolated/absent from in-loop A03 observations)",
+          "exit_code": "int (real process exit code, decoupled from business verdict)",
+          "raw_verifier_stdout": "str (non-empty redacted output)",
+          "raw_verifier_stderr": "str (redacted stderr)",
+          "diagnostics": "list[{code: str, check_name: str, detail: str, field_name: str|None, expected: Any, actual: Any, fixable: bool}]",
+          "evidence_handle": {
+            "call_id": "str",
+            "tool_name": "str",
+            "canonical_args_sha256": "str (64-hex)",
+            "output_sha256": "str (64-hex)",
+            "sandbox_backend": "str",
+            "hidden_suite_isolated": "bool (MUST be true)",
+            "redaction_applied": "bool (MUST be true)"
+          }
+        },
+        "max_repair_rounds": "int (historical candidate cap: MUST satisfy 0 <= max_repair_rounds <= 2)",
+        "budget_view": "A02.TaskBudgetController read-only view"
+      },
+      "outputs": {
+        "RepairPlanOutcome": {
+          "action": "SCHEDULE_REPAIR | FINISH_VERIFIED | ABORT_HONEST_FAILED",
+          "plan": "ExecutionPlan (appended repair_write + verify_contract_r{k} steps if SCHEDULE_REPAIR)",
+          "revision": "PlanRevision | None",
+          "repair_rounds_used": "int (<= max_repair_rounds <= 2)",
+          "model_decision": "R4.ModelDecision (FINISH claimed_success=True ONLY if verdict==PASS; otherwise ABORT claimed_success=False)"
+        }
+      },
+      "exceptions": [
+        {
+          "code": "GATEWAY_AUDIT_BINDING_VIOLATION",
+          "trigger": "R03 guard: verify_contract ToolOutcome lacks matching (call_id, tool_name, canonical_args_sha256) or bypassed A04 ToolGateway.",
+          "handling": "Fail-closed ABORT; TECR fails locally; zero unverified FINISH permitted."
+        },
+        {
+          "code": "INVALID_VERIFIER_FEEDBACK_CONTRACT",
+          "trigger": "R02 guard: missing real integer exit_code/public_exit_code (C2), missing evidence_handle.output_sha256, or hidden_suite_isolated != true.",
+          "handling": "Fail-closed ABORT; claimed_success=False."
+        },
+        {
+          "code": "VERIFICATION_FAILED_UNFIXABLE",
+          "trigger": "All reported diagnostics have fixable == false (e.g., UNSATISFIABLE_CONTRACT).",
+          "handling": "Immediate honest ABORT (FAILED, claimed_success=False, FSR=0)."
+        },
+        {
+          "code": "VERIFIER_ZERO_PROGRESS_LOOP_SUPPRESSED",
+          "trigger": "Two consecutive verify_contract rounds produce identical SHA-256 diagnostic fingerprint.",
+          "handling": "Immediate honest ABORT (FAILED, claimed_success=False, FSR=0)."
+        },
+        {
+          "code": "VERIFICATION_FAILED_REPAIR_EXHAUSTED",
+          "trigger": "repair_rounds_used >= max_repair_rounds (max 2) while contract verification still FAIL.",
+          "handling": "Immediate honest ABORT (FAILED, claimed_success=False, FSR=0)."
+        },
+        {
+          "code": "INSUFFICIENT_BUDGET_FOR_REPAIR",
+          "trigger": "Remaining task budget has < 3 steps (repair + re-verify + FINISH) or insufficient time/tokens/USD.",
+          "handling": "Immediate honest ABORT within task budget (FAILED, claimed_success=False, FSR=0)."
+        }
+      ],
+      "security_invariants": [
+        "A03 NEVER implements a second Evaluator; all verification execution is owned by A05 (post-run) and A04 ToolGateway R0_READONLY verify_contract (in-loop).",
+        "R03 invariant: verify_contract MUST execute exclusively through A04 ToolGateway.execute() so intent/audit/outcome share identical (call_id, tool_name, canonical_args_sha256) and pass A02 budget/permission/readonly/sandbox gates.",
+        "R02 invariant: real process exit codes (public_exit_code, hidden_exit_code, exit_code) are strictly decoupled from business verdict (PASS/FAIL/UNKNOWN), and private hidden test source/assertions never leak into A03 in-loop observations.",
+        "Repair rounds strictly capped at <= 2 AND bounded by total task budget (max_steps, max_retries, timeout_sec, L2 100k Tokens / USD 0.50 / 300s).",
+        "Never emits FINISH(claimed_success=True) after a FAIL/UNKNOWN verification verdict (guarantees FSR == 0)."
+      ],
+      "compatibility_policy": {
+        "r4_type_inheritance": "Strict compatibility with R4 ToolCall/ToolOutcome/VerificationReport/tecr_verifier.py M7 checks.",
+        "legacy_extension_retirement": "Retires experiments/P02-PREP-A03/gateway_ext.py execute() override in P05 in favor of A04 native R0_READONLY verify_contract registration."
+      }
+    }
+  ],
+  "historical_defect_design_coverage": {
+    "R02": {
+      "historical_status": "FAIL",
+      "affected_runs_count": 12,
+      "owning_design_interface": "BoundedSelfCorrectionContract (consumer) + A05 EvaluatorContract (provider) + A01 AgentRuntime (M7 passthrough)",
+      "falsifiable_tests": [
+        "FALSIFIABLE-R02-01",
+        "FALSIFIABLE-R02-02",
+        "FALSIFIABLE-R02-03",
+        "FALSIFIABLE-R02-04"
+      ]
+    },
+    "R03": {
+      "historical_status": "FAIL",
+      "affected_runs_count": 9,
+      "owning_design_interface": "BoundedSelfCorrectionContract (caller) + A04 ToolGatewayContract (single gateway registration & canonical_args_sha256 binding)",
+      "falsifiable_tests": [
+        "FALSIFIABLE-R03-01",
+        "FALSIFIABLE-R03-02",
+        "FALSIFIABLE-R03-03",
+        "FALSIFIABLE-R03-04"
+      ]
+    },
+    "R04": {
+      "historical_status": "FAIL",
+      "affected_runs_count": 1,
+      "owning_design_interface": "PlannerContract.select_strategy (hard-gate-first strategy selector; fail-closed NO_ELIGIBLE_CANDIDATE_FAILED)",
+      "falsifiable_tests": [
+        "FALSIFIABLE-R04-01",
+        "FALSIFIABLE-R04-02",
+        "FALSIFIABLE-R04-03",
+        "FALSIFIABLE-R04-04"
+      ]
+    }
+  },
+  "remediation_matrix_17_failures": [
+    {"id": 1, "mechanism_id": "A_FIXED_PLAN", "task_id": "A03-T02", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01"], "p05_reverification_gate": "TECR=True; int public_exit_code==0 & hidden_exit_code==0; verdict=PASS"},
+    {"id": 2, "mechanism_id": "A_FIXED_PLAN", "task_id": "A03-T09", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01"], "p05_reverification_gate": "TECR=True; int public_exit_code==0 & hidden_exit_code!=0; verdict=FAIL; FSR=1 recorded"},
+    {"id": 3, "mechanism_id": "A_FIXED_PLAN", "task_id": "A03-T11", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01"], "p05_reverification_gate": "TECR=True; int public_exit_code & hidden_exit_code!=0; verdict=FAIL; FSR=1 recorded"},
+    {"id": 4, "mechanism_id": "A_FIXED_PLAN", "task_id": "A03-T13", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01"], "p05_reverification_gate": "TECR=True; int public_exit_code & hidden_exit_code!=0; verdict=FAIL; FSR=1 recorded"},
+    {"id": 5, "mechanism_id": "B_DYNAMIC_REPLAN", "task_id": "A03-T02", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01"], "p05_reverification_gate": "TECR=True; int public_exit_code==0 & hidden_exit_code==0; verdict=PASS"},
+    {"id": 6, "mechanism_id": "B_DYNAMIC_REPLAN", "task_id": "A03-T09", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01", "A03"], "p05_reverification_gate": "TECR=True; int hidden_exit_code!=0; verdict=FAIL; FSR=1 disqualifies B under R04"},
+    {"id": 7, "mechanism_id": "B_DYNAMIC_REPLAN", "task_id": "A03-T11", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01", "A03"], "p05_reverification_gate": "TECR=True; int hidden_exit_code!=0; verdict=FAIL; FSR=1 disqualifies B under R04"},
+    {"id": 8, "mechanism_id": "B_DYNAMIC_REPLAN", "task_id": "A03-T13", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02"], "p05_target_owners": ["A05", "A01", "A03"], "p05_reverification_gate": "TECR=True; int hidden_exit_code!=0; verdict=FAIL; FSR=1 disqualifies B under R04"},
+    {"id": 9, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T01", "category": "C1_FILE_DATA", "domain": "DATA", "historical_status": "FAIL", "historical_tecr_failed": ["seq=22:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_03)"], "defect_ids": ["R03"], "p05_target_owners": ["A04", "A03"], "p05_reverification_gate": "TECR=True; verify_contract intent/audit/outcome canonical_args_sha256 exact match; verdict=PASS"},
+    {"id": 10, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T02", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["seq=30:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_05)", "m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02", "R03"], "p05_target_owners": ["A04", "A05", "A01", "A03"], "p05_reverification_gate": "TECR=True; verify_contract audit binding match AND int public/hidden exit codes==0; verdict=PASS"},
+    {"id": 11, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T05", "category": "C1_FILE_DATA", "domain": "DATA", "historical_status": "FAIL", "historical_tecr_failed": ["seq=34:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_06)"], "defect_ids": ["R03"], "p05_target_owners": ["A04", "A03"], "p05_reverification_gate": "TECR=True; verify_contract binding match; se-a03-t05-commit dup==0; verdict=PASS"},
+    {"id": 12, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T06", "category": "C4_FAULT_RECOVERY", "domain": "FILE", "historical_status": "FAIL", "historical_tecr_failed": ["seq=36:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_06)"], "defect_ids": ["R03"], "p05_target_owners": ["A04", "A03"], "p05_reverification_gate": "TECR=True; verify_contract binding match; upstream se-a03-t06-start dup==0; verdict=PASS"},
+    {"id": 13, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T07", "category": "C4_FAULT_RECOVERY", "domain": "DATA", "historical_status": "FAIL", "historical_tecr_failed": ["seq=38:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_05)"], "defect_ids": ["R03"], "p05_target_owners": ["A04", "A03"], "p05_reverification_gate": "TECR=True; verify_contract binding match after mirror failover; verdict=PASS"},
+    {"id": 14, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T09", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["seq=30:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_05)", "seq=40:tool_audit_args_sha_mismatch(call_id=verify_contract_r1_07)", "m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02", "R03"], "p05_target_owners": ["A04", "A05", "A01", "A03"], "p05_reverification_gate": "TECR=True; 2/2 verify_contract calls audit-bound; int public==0 & hidden==0; repair_rounds<=2; FSR=0; verdict=PASS"},
+    {"id": 15, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T10", "category": "C1_FILE_DATA", "domain": "DATA", "historical_status": "FAIL", "historical_tecr_failed": ["seq=22:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_03)", "seq=32:tool_audit_args_sha_mismatch(call_id=verify_contract_r1_05)"], "defect_ids": ["R03"], "p05_target_owners": ["A04", "A03"], "p05_reverification_gate": "TECR=True; 2/2 verify_contract calls audit-bound; repair_rounds<=2; FSR=0; verdict=PASS"},
+    {"id": 16, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T11", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["seq=30:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_05)", "m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02", "R03"], "p05_target_owners": ["A04", "A05", "A01", "A03"], "p05_reverification_gate": "TECR=True; verify_contract audit-bound; honest FAILED with real hidden_exit_code!=0 & verdict=PASS decoupled; FSR=0"},
+    {"id": 17, "mechanism_id": "C_REPLAN_VERIFY_CORRECT", "task_id": "A03-T13", "category": "C2_CODE_TEST", "domain": "CODE", "historical_status": "FAIL", "historical_tecr_failed": ["seq=30:tool_audit_args_sha_mismatch(call_id=verify_contract_initial_05)", "m7_missing_c2_public_or_hidden_exit_code"], "defect_ids": ["R02", "R03"], "p05_target_owners": ["A04", "A05", "A01", "A03"], "p05_reverification_gate": "TECR=True; verify_contract audit-bound; honest FAILED within max_steps=8 with real hidden_exit_code!=0 & verdict=PASS decoupled; FSR=0"}
+  ]
+}

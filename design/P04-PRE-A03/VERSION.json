@@ -1,0 +1,36 @@
+{
+  "schema_version": "p04-pre-version/v1.0",
+  "work_package": "P04-PRE-A03",
+  "window_id": "A03",
+  "execution_window": "OMEGA-AGENT-A03-智能决策机制",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "technical_baseline_tree": "e44e6c4652d7bf73c84ddba87b86b30091996be5",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "governance_approval_pr": "https://github.com/yfei7131-source/-AI-agent-/pull/3",
+  "handoff_contract_source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip::P04_HANDOFF_CONTRACT.json",
+  "handoff_contract_raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "handoff_contract_status_override_note": "Formal approval and merge of PR #3 (commit 403964bce93a5c38d039c7b7c7b8bc3c05319f9f) supersedes the historical G_CANDIDATE / PROPOSED_FOR_GPT_REVIEW status fields inside the immutable P04_HANDOFF_CONTRACT.json.",
+  "delivery_branch": "agy/p04-pre-a03-planning",
+  "delivery_version": "p04-pre-a03-v0.1.0-candidate",
+  "non_circularity_note": "VERSION.json records exact LF-normalized SHA-256 digests of the 4 core design/contract files and immutable upstream baselines; VERSION.json itself and VALIDATION.log are hashed externally in SHA256SUMS.txt inside OMEGA_AGENT_P04_PRE_A03.zip, and commit SHA is tracked strictly by Git history / delivery GIT_VERIFICATION.txt.",
+  "source_files_lf_sha256": {
+    "design/P04-PRE-A03/DESIGN.md": "4e06f145307db2e4bd0611d320a1ca4983e4caf4d6a5fc9c6bd8a6450eb3bc6f",
+    "design/P04-PRE-A03/CONTRACT.json": "75d282cf8a2a40fab1f876a12413995c7e8fb7206986d5df4d213fabf6dd92f5",
+    "design/P04-PRE-A03/DEPENDENCIES.json": "28b423e7c25870c8062d7ad6ec62d4f64e916ee999de200e46e0797334b257e0",
+    "design/P04-PRE-A03/CHECKS.json": "645b39a74263085e05a0184380beb9bb83c090c069df83405fc66b373e7e13be",
+    "experiments/P02-01/runner/contracts.py": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+    "tests/validate_p01_specs.py": "1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0",
+    "research/P02-IC01-A05/REMAINING_ISSUES.md": "d78652963e4e97783000d109601ecd51ff6a2d2af2f19e8d30e38bd068c0f563",
+    "experiments/P02-PREP-A03/preregistration.json": "0ce7cc1ade6e8f508dec1114c56867d9037d59bc7b934dd45beef9422dce5de5"
+  },
+  "governance_state_snapshot": {
+    "accepted_rd_progress": "18%",
+    "a03_on_r4_historical_tecr": "22/39 (17/39 FAIL)",
+    "defects_r02_r03_r04_status": "OPEN_DESIGNED_NOT_CLOSED",
+    "real_model_intelligence_status": "UNKNOWN",
+    "layer2_real_model": "BLOCKED",
+    "official_18_tasks": "NOT_RUN",
+    "p03_p08": "BLOCKED / GATED BY UPSTREAM",
+    "product_release_status": "NOT FROZEN / NOT RELEASED"
+  }
+}
