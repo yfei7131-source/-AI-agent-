@@ -1,0 +1,127 @@
+{
+  "schema_version": "p04-window-checks/v1.0-candidate",
+  "window_id": "A01",
+  "work_package": "P04-PRE-A01",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_ref": {
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "design_checks": [
+    {
+      "check_id": "DC-A01-01",
+      "name": "P04_HANDOFF_CONTRACT schema compliance",
+      "category": "STATIC_DESIGN_CONTRACT_CHECK",
+      "status": "PASS",
+      "description": "Verifies CONTRACT.json (all 9 required fields per interface), DEPENDENCIES.json (all 5 required fields per dependency), CHECKS.json (all 3 required sections), and VERSION.json (all 6 required fields, non-circular) conform strictly to approved P04_HANDOFF_CONTRACT.json.",
+      "verification_method": "Automated check via external scratch verifier verify_p04_pre_a01_design.py (archived in delivery ZIP, not added to Git repo)."
+    },
+    {
+      "check_id": "DC-A01-02",
+      "name": "R4 runner AST and runtime symbol traceability",
+      "category": "STATIC_DESIGN_CONTRACT_CHECK",
+      "status": "PASS",
+      "description": "Verifies all 10 canonical public types in CONTRACT.json (RuntimeState, RiskTier, VerifierVerdict, Budget, TaskSpec, ToolCall, ToolOutcome, ModelDecision, VerificationReport, TaskExecutionResult), their enum values, dataclass fields, defaults, plus AgentRuntime and ModelAdapter symbols exactly match experiments/P02-01/runner/{contracts,runtime,model_adapter}.py at commit d45f8e69039cce4f940e86f9213261e368220d6b.",
+      "verification_method": "Automated AST + dataclass/Enum inspection against technical baseline d45f8e69039cce4f940e86f9213261e368220d6b."
+    },
+    {
+      "check_id": "DC-A01-03",
+      "name": "Single-owner 5-window interface registry & zero overlap",
+      "category": "STATIC_DESIGN_CONTRACT_CHECK",
+      "status": "PASS",
+      "description": "Verifies CONTRACT.json defines ONLY owner_window=='A01' interfaces (4 interfaces), zero A02-A05 interfaces are redefined in CONTRACT.json, all 19 registry entries have unique interface_id and single owner, and every DEPENDENCIES.json entry matches its registered provider_window.",
+      "verification_method": "Automated registry and dependency cross-reference check."
+    },
+    {
+      "check_id": "DC-A01-04",
+      "name": "9-state FSM completeness and bounded termination invariant",
+      "category": "STATIC_DESIGN_CONTRACT_CHECK",
+      "status": "PASS",
+      "description": "Verifies fsm_transition_table covers all 9 RuntimeState values, terminal states {SUCCEEDED, FAILED, CANCELLED} have 0 outgoing transitions, every non-terminal state has explicit progress/failure/termination paths, VERIFYING is mandatory before SUCCEEDED, and PATH_DEPENDENT never appears as a runtime state.",
+      "verification_method": "Automated graph check over CONTRACT.json fsm_transition_table."
+    },
+    {
+      "check_id": "DC-A01-05",
+      "name": "ModelAdapter backward compatibility & A04 context_packet opt-in guard",
+      "category": "STATIC_DESIGN_CONTRACT_CHECK",
+      "status": "PASS",
+      "description": "Verifies ModelAdapter preserves mandatory observations argument, defaults supports_context_packet=False for all R4 adapters, gates context_packet behind supports_context_packet=True, and keeps Layer 2 fail-closed and P03 Omega/Omega-H adapters UNDEFINED/BLOCKED.",
+      "verification_method": "Automated contract inspection against R4 model_adapter.py signature."
+    },
+    {
+      "check_id": "DC-A01-06",
+      "name": "Inherited ADR gates and truthful status preservation",
+      "category": "STATIC_DESIGN_CONTRACT_CHECK",
+      "status": "PASS",
+      "description": "Verifies D007 single-agent-first, L2 budget (100k tokens / USD 0.50 / 300s), SRVR=0%, TECR=100%, FSR=0%, duplicate non-idempotent effects=0, A03 direct-R4 FAIL, A04 CANDIDATE, Layer 2 BLOCKED, official 18 tasks NOT_RUN, P03/P08 BLOCKED, product NOT FROZEN/NOT RELEASED, and 18% accepted progress are consistently preserved.",
+      "verification_method": "Automated check over DESIGN.md, CONTRACT.json, DEPENDENCIES.json, and CHECKS.json."
+    }
+  ],
+  "runtime_tests": [
+    {
+      "test_id": "RT-GOV-WSL2",
+      "name": "Governance validator suite on WSL2 Linux (tests/validate_p01_specs.py)",
+      "category": "EXECUTED_GOVERNANCE_TEST",
+      "status": "PASS_21_OF_21",
+      "command": "python3 -m unittest discover -s tests -p 'validate_p01_specs.py' -v",
+      "scope": "Verifies strict 30-path design/ whitelist, case-variant rejection, locked baseline files untouched, P01/P02 spec integrity, and repo clean boundaries with all 6 design/P04-PRE-A01/ files present.",
+      "evidence_ref": "design/P04-PRE-A01/VALIDATION.log & raw_governance_21tests_wsl2.log in delivery ZIP"
+    },
+    {
+      "test_id": "RT-GOV-WIN",
+      "name": "Governance validator suite on native Windows (tests/validate_p01_specs.py)",
+      "category": "EXECUTED_GOVERNANCE_TEST",
+      "status": "PARTIAL_19_OF_21_PASS_2_FROZEN_FIXTURE_FAILURES",
+      "command": "python -m unittest discover -s tests -p \"validate_p01_specs.py\" -v",
+      "scope": "Live repo governance checks (TestLiveRepositorySpecs 6/6 including test_repo_whitelist_and_locked_baseline_files), TestMutationInterception (8/8), and test_p04_gov_01..05 (5/5) ALL PASS on native Windows NTFS. Two mutation-fixture tests in frozen tests/validate_p01_specs.py fail ONLY because _copy_repo_for_mutation() copies the now-populated design/P04-PRE-A01/ directory without clearing root/design before mutating: (1) test_p04_gov_06:1219 mklink /J fails with 'Cannot create a file when that file already exists' because design/P04-PRE-A01 already exists; (2) test_p04_gov_07:1258 first subtest on case-insensitive NTFS writes into existing lowercase design/P04-PRE-A01/hidden.pyc (which the validator still rejects as 'Unauthorized file found outside repository whitelist' rather than 'Non-canonical case variant'). Per strict P04-PRE-A01 write boundary, tests/validate_p01_specs.py was NOT modified; recommended central governance fix: clear root/'design' inside temp mutation copies in test_p04_gov_06 and test_p04_gov_07.",
+      "evidence_ref": "design/P04-PRE-A01/VALIDATION.log & raw_governance_21tests_windows.log in delivery ZIP"
+    },
+    {
+      "test_id": "RT-PROD-RUNTIME",
+      "name": "Production src/ Runtime execution tests",
+      "category": "UNIMPLEMENTED_RUNTIME_TEST",
+      "status": "NOT_RUN_NOT_IMPLEMENTED",
+      "reason": "P04-PRE-A01 is candidate architecture & interface design only; production src/ Runtime is explicitly prohibited in P04-PRE and deferred to P05 after P04 convergence and approval."
+    },
+    {
+      "test_id": "RT-OFFICIAL-18-TASKS",
+      "name": "Official 18-task benchmark suite (benchmarks/task_suite_v0.json)",
+      "category": "UNEXECUTED_BENCHMARK",
+      "status": "NOT_RUN",
+      "reason": "Formal 18-task evaluation remains NOT_RUN per P02-CLOSE and D015."
+    },
+    {
+      "test_id": "RT-LAYER2-REAL-MODEL",
+      "name": "Layer 2 external real model experiments",
+      "category": "BLOCKED_EXPERIMENT",
+      "status": "BLOCKED",
+      "reason": "No isolated credentials or explicit paid authorization (OMEGA_P02_PAID_AUTHORIZED=1); remains strictly fail-closed BLOCKED (cost_usd == 0.0)."
+    },
+    {
+      "test_id": "RT-A03-DIRECT-R4",
+      "name": "Historical A03 planner direct-to-R4 integration",
+      "category": "HISTORICAL_UPSTREAM_RESULT",
+      "status": "FAIL",
+      "reason": "Inherited factual status from docs/P02-CLOSE.md and research/P02-IC01-A05/CANDIDATE_INTEGRATION.md: TECR 22/39 (17/39 failed); tracked under CONFLICT-A03-01."
+    },
+    {
+      "test_id": "RT-P03-P08-UPSTREAM",
+      "name": "PROJECT Omega / PROJECT Omega-H hardware & upstream integration tests",
+      "category": "BLOCKED_UPSTREAM",
+      "status": "BLOCKED_GATED_BY_UPSTREAM",
+      "reason": "Upstream PROJECT Omega and PROJECT Omega-H interfaces and target hardware metrics remain UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012)."
+    }
+  ],
+  "non_implementation_declaration": {
+    "is_candidate_design_only": true,
+    "represents_implemented_production_runtime": false,
+    "src_production_code_modified": false,
+    "p02_accepted_code_modified": false,
+    "stage_self_declared_pass": false,
+    "product_frozen_or_released": false,
+    "accepted_rd_progress": "18%",
+    "statement": "All design_checks in this file verify static candidate design traceability, schema compliance, FSM structural invariants, and ownership hygiene only. They DO NOT represent implemented src/ production Runtime capabilities, passed P04/P05/P06/P08 runtime gates, or official benchmark results. Formal acceptance requires central GPT audit and user approval."
+  }
+}

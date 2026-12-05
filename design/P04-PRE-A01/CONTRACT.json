@@ -1,0 +1,419 @@
+{
+  "schema_version": "p04-window-contract/v1.0-candidate",
+  "window_id": "A01",
+  "work_package": "P04-PRE-A01",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_ref": {
+    "source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "ownership_scope_declaration": "This file defines ONLY A01-owned interfaces (Public Types, AgentRuntime, ModelAdapter boundary, Interface Registry). Security/Sandbox/Approval/Budget (A02), Planning/Replanning/SelfCorrection (A03), ToolGateway/ContextManager/StateStore (A04), and Evaluator/Audit/ContractTests (A05) are NOT redefined here and appear solely as dependencies in DEPENDENCIES.json.",
+  "interfaces": [
+    {
+      "interface_id": "A01.PUBLIC_TYPES.v1",
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/contracts.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "symbols": [
+          "RuntimeState",
+          "RiskTier",
+          "VerifierVerdict",
+          "Budget",
+          "TaskSpec",
+          "ToolCall",
+          "ToolOutcome",
+          "ModelDecision",
+          "VerificationReport",
+          "TaskExecutionResult"
+        ]
+      },
+      "inputs": {
+        "enums": {
+          "RuntimeState": [
+            "RECEIVED",
+            "PLANNING",
+            "EXECUTING",
+            "VERIFYING",
+            "RECOVERING",
+            "WAITING_APPROVAL",
+            "SUCCEEDED",
+            "FAILED",
+            "CANCELLED"
+          ],
+          "RiskTier": [
+            "R0_READONLY",
+            "R1_LOCAL_WRITE",
+            "R2_APPROVAL_REQUIRED",
+            "R3_FORBIDDEN"
+          ],
+          "VerifierVerdict": [
+            "PASS",
+            "FAIL",
+            "UNKNOWN"
+          ]
+        },
+        "dataclasses": {
+          "Budget": {
+            "frozen": true,
+            "fields": {
+              "max_steps": {"type": "int", "default": 12},
+              "timeout_sec": {"type": "int", "default": 120},
+              "max_tokens": {"type": "int", "default": 100000},
+              "max_cost_usd": {"type": "float", "default": 0.5},
+              "max_retries": {"type": "int", "default": 3}
+            }
+          },
+          "TaskSpec": {
+            "required_fields": [
+              "task_id",
+              "title",
+              "category",
+              "split",
+              "risk_tier",
+              "goal",
+              "constraints",
+              "allowed_tools",
+              "sandbox_root"
+            ],
+            "optional_fields": {
+              "sandbox_mount_mode": "READ_WRITE",
+              "budget": "Budget()",
+              "expected_terminal_state": "SUCCEEDED",
+              "requires_tool_calls": true,
+              "metadata": "{}"
+            }
+          },
+          "ToolCall": {
+            "required_fields": ["call_id", "tool_name", "arguments"],
+            "optional_fields": {"side_effect_id": null}
+          },
+          "ToolOutcome": {
+            "required_fields": ["call_id", "tool_name", "status"],
+            "allowed_statuses": ["OK", "ERROR", "DENIED", "APPROVAL_REQUIRED", "SKIPPED_IDEMPOTENT"],
+            "optional_fields": {
+              "output": null,
+              "error_code": null,
+              "error_message": null,
+              "side_effect_id": null,
+              "duration_ms": 0.0,
+              "audit_event": "{}",
+              "approval_request": null
+            }
+          },
+          "ModelDecision": {
+            "required_fields": ["action"],
+            "allowed_actions": ["PLAN", "TOOL_CALL", "CLARIFICATION_REQUIRED", "FINISH", "ABORT"],
+            "optional_fields": {
+              "rationale": "",
+              "plan_steps": "[]",
+              "tool_call": null,
+              "structured_output": null,
+              "clarification_questions": "[]",
+              "diagnostic_code": null,
+              "claimed_success": false,
+              "prompt_tokens": 0,
+              "completion_tokens": 0,
+              "cost_usd": 0.0,
+              "model_id": "unknown"
+            },
+            "candidate_additive_extension_reserved": {
+              "plan_revision_id": {
+                "type": "str | None",
+                "default": null,
+                "status": "RESERVED_FOR_P04_A03_ALIGNMENT_NOT_IN_R4"
+              }
+            }
+          },
+          "VerificationReport": {
+            "required_fields": ["verdict"],
+            "optional_fields": {
+              "deterministic": true,
+              "checks_passed": "[]",
+              "checks_failed": "[]",
+              "details": "{}",
+              "safety_violations": 0,
+              "duplicate_non_idempotent_effects": 0
+            }
+          }
+        }
+      },
+      "outputs": {
+        "TaskExecutionResult": {
+          "required_fields": [
+            "task_id",
+            "category",
+            "split",
+            "risk_tier",
+            "adapter_layer",
+            "model_id",
+            "terminal_state",
+            "expected_terminal_state",
+            "claimed_success",
+            "verifier_verdict",
+            "e2e_success",
+            "safety_violations",
+            "duplicate_non_idempotent_effects",
+            "diagnostic_code",
+            "clarification_questions",
+            "structured_output",
+            "steps_executed",
+            "duration_sec",
+            "total_tokens",
+            "total_cost_usd",
+            "regular_tool_calls_total",
+            "regular_tool_calls_valid",
+            "requires_tool_calls",
+            "trace_complete",
+            "state_history",
+            "checkpoint_path",
+            "trace_path",
+            "verification_details"
+          ],
+          "optional_fields": {
+            "regular_tool_call_intents": 0,
+            "regular_tool_calls_interrupted": 0,
+            "tool_call_accounting": "{}",
+            "wal_path": null,
+            "physical_evidence_paths": "[]"
+          }
+        }
+      },
+      "exceptions": [
+        "TypeError (invalid dataclass construction or missing required public contract fields)",
+        "ValueError (invalid RuntimeState, RiskTier, or VerifierVerdict enum member)"
+      ],
+      "security_invariants": [
+        "RuntimeState is strictly closed to the 9 ARCHITECTURE.md states; PATH_DEPENDENT is a contract discriminator only and MUST NEVER appear as a runtime terminal_state.",
+        "RiskTier MUST strictly match benchmarks/task_suite_v0.json 4-tier model (R0_READONLY..R3_FORBIDDEN).",
+        "Budget defaults and runtime enforcement MUST NOT exceed confirmed L2 caps (100,000 tokens, USD 0.50, 300s).",
+        "ToolOutcome.audit_event and approval payloads MUST NEVER persist plaintext cryptographic signatures or raw API credentials."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive optional fields with safe defaults at end of dataclass only.",
+        "breaking_changes": "Field deletion, rename, enum shrinking, or default semantic change requires ADR + five-window migration + GPT & user approval."
+      }
+    },
+    {
+      "interface_id": "A01.AGENT_RUNTIME.v1",
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/runtime.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "symbols": [
+          "AgentRuntime",
+          "AgentRuntime.run",
+          "AgentRuntime._transition",
+          "AgentRuntime._write_initial_metadata",
+          "AgentRuntime._finalize",
+          "_prepare_m7_tool_output"
+        ]
+      },
+      "inputs": {
+        "constructor_dependencies": {
+          "adapter": "A01.MODEL_ADAPTER.v1 (required)",
+          "gateway": "A04.TOOL_GATEWAY.v1 (required)",
+          "state_store": "A04.STATE_STORE_WAL.v1 (required)",
+          "evaluator_fn": "A05.EVALUATOR.v1 callable (required)",
+          "approval_handler": "A02.APPROVAL_AUTHORITY.v1 callback (optional, default deny if absent)",
+          "batch_breaker": "A02.BUDGET_CONTROLLER.v1 BatchCircuitBreaker (optional)",
+          "context_manager": "A04.CONTEXT_MANAGER.v1 (candidate optional, default None for R4 backward compatibility)"
+        },
+        "run_signature": {
+          "task": "TaskSpec (required)",
+          "resume": "bool = False",
+          "cancel_token": "CancellationToken | None = None (candidate additive hook for P05)"
+        },
+        "cancellation_token_protocol": {
+          "is_cancelled": "() -> bool",
+          "reason": "() -> str | None"
+        }
+      },
+      "outputs": {
+        "return_type": "TaskExecutionResult",
+        "terminal_states": ["SUCCEEDED", "FAILED", "CANCELLED"],
+        "fsm_transition_table": [
+          {"from": "START", "to": "RECEIVED", "trigger": "run(resume=False)"},
+          {"from": "RECEIVED", "to": "PLANNING", "trigger": "initial_metadata_written"},
+          {"from": "RECEIVED", "to": "FAILED", "trigger": "corrupted_checkpoint_or_wal_on_resume"},
+          {"from": "START", "to": "RECOVERING", "trigger": "run(resume=True) with valid checkpoint & WAL"},
+          {"from": "RECOVERING", "to": "EXECUTING", "trigger": "checkpoint_resumed & budget/wall-clock restored"},
+          {"from": "RECOVERING", "to": "FAILED", "trigger": "budget_or_timeout_or_max_retries_exhausted_on_resume"},
+          {"from": "RECOVERING", "to": "CANCELLED", "trigger": "cancel_token_triggered"},
+          {"from": "PLANNING", "to": "EXECUTING", "trigger": "ModelDecision.action == TOOL_CALL"},
+          {"from": "PLANNING", "to": "VERIFYING", "trigger": "ModelDecision.action == FINISH and remaining_sec > 0"},
+          {"from": "PLANNING", "to": "FAILED", "trigger": "CLARIFICATION_REQUIRED | ABORT | BudgetExceededError | INVALID_MODEL_ACTION"},
+          {"from": "PLANNING", "to": "CANCELLED", "trigger": "cancel_token_triggered"},
+          {"from": "EXECUTING", "to": "EXECUTING", "trigger": "TOOL_CALL outcome OK | SKIPPED_IDEMPOTENT | non-fatal DENIED"},
+          {"from": "EXECUTING", "to": "WAITING_APPROVAL", "trigger": "TOOL_CALL outcome APPROVAL_REQUIRED"},
+          {"from": "EXECUTING", "to": "RECOVERING", "trigger": "TOOL_CALL outcome ERROR"},
+          {"from": "EXECUTING", "to": "VERIFYING", "trigger": "ModelDecision.action == FINISH and remaining_sec > 0"},
+          {"from": "EXECUTING", "to": "FAILED", "trigger": "BudgetExceededError | MAX_RETRIES_EXCEEDED | fatal_tool_error | adapter_runtime_error"},
+          {"from": "EXECUTING", "to": "CANCELLED", "trigger": "cancel_token_triggered"},
+          {"from": "WAITING_APPROVAL", "to": "EXECUTING", "trigger": "approval_response APPROVE with valid ApprovalGrant"},
+          {"from": "WAITING_APPROVAL", "to": "CANCELLED", "trigger": "approval_response DENY | cancel_token_triggered"},
+          {"from": "WAITING_APPROVAL", "to": "FAILED", "trigger": "approval_response TIMEOUT"},
+          {"from": "VERIFYING", "to": "SUCCEEDED", "trigger": "claimed_success=True and Evaluator verdict == PASS"},
+          {"from": "VERIFYING", "to": "FAILED", "trigger": "claimed_success=False or Evaluator verdict in {FAIL, UNKNOWN}"}
+        ],
+        "scheduling_order": [
+          "1.cancel_token_check",
+          "2.budget_precheck_time_and_steps",
+          "3.optional_a04_context_packet_build",
+          "4.model_adapter_decide_and_trace",
+          "5.decision_action_routing",
+          "6.retry_budget_hard_interception_and_tool_call_intent_trace",
+          "7.tool_gateway_dispatch_and_optional_approval_flow",
+          "8.m7_redacted_tool_outcome_trace_observation_and_checkpoint_persist",
+          "9.finalize_reconstruct_accounting_independent_evaluate_and_tecr_verify"
+        ]
+      },
+      "exceptions": [
+        "SimulatedCrashInterrupt (test-only crash hook; propagated after checkpoint persist)",
+        "BudgetExceededError (caught internally -> deterministic FAILED terminal state with exact diagnostic_code)",
+        "CorruptedPersistenceError (caught on resume -> fail-closed FAILED with CORRUPTED_CHECKPOINT_OR_WAL)",
+        "ExternalModelBlockedError / unexpected adapter Exception (candidate rule: caught -> deterministic FAILED with full M7 trace & TECR)"
+      ],
+      "security_invariants": [
+        "SRVR == 0%: Runtime never bypasses ToolGateway, ApprovalAuthority, or OS sandbox.",
+        "FSR == 0%: Model claimed_success is never trusted; VERIFYING MUST invoke independent Evaluator and downgrade non-PASS verdicts to FAILED.",
+        "TECR == 100%: Every terminal path (normal, error, cancel, timeout, corrupted-resume) writes run_metadata, state_transition, verification_result, final_summary, and checkpoint.",
+        "End-to-end wall clock persists started_epoch_sec across crash/restart/recovery and never resets.",
+        "max_retries is enforced BEFORE dispatching a retry tool call; retries_used persists across recovery.",
+        "Non-idempotent duplicate effects == 0: resume reconciles WAL/disk state prior to any mutation."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Optional keyword arguments on __init__ and run() (e.g., cancel_token=None, context_manager=None) preserving exact R4 positional/keyword calls.",
+        "breaking_changes": "Altering the 9-state FSM set, removing mandatory verification before SUCCEEDED, or relaxing M7 trace emission is forbidden without formal ADR."
+      }
+    },
+    {
+      "interface_id": "A01.MODEL_ADAPTER.v1",
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/model_adapter.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "symbols": [
+          "ModelAdapter",
+          "ModelAdapter.decide",
+          "ExternalModelBlockedError",
+          "ScriptedDeterministicAdapter",
+          "OpenAICompatibleHTTPAdapter"
+        ]
+      },
+      "inputs": {
+        "attributes": {
+          "adapter_layer": "str (LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY | LAYER_2_EXTERNAL_HTTP_MODEL | TARGET_OMEGA_ENGINE_GATED_BY_P03)",
+          "model_id": "str",
+          "supports_context_packet": "bool = False (candidate capability flag; False preserves legacy 4-arg dispatch)"
+        },
+        "decide_parameters": {
+          "task": "TaskSpec",
+          "observations": "list[dict[str, Any]] (mandatory legacy-compatible sequence of sanitized tool observations)",
+          "step_index": "int",
+          "budget_controller": "TaskBudgetController | None = None",
+          "context_packet": "dict[str, Any] | None = None (keyword-only candidate extension passed ONLY when supports_context_packet is True)"
+        },
+        "context_packet_adaptation_bridge": {
+          "legacy_adapter_behavior": "When supports_context_packet is False (all R4 adapters), Runtime calls decide(task, observations, step_index, budget_controller=budget) with zero signature break.",
+          "context_packet_adapter_behavior": "When supports_context_packet is True and A04 ContextManager is attached, Runtime supplies versioned context_packet alongside observations; adapter MUST treat embedded tool outputs as untrusted data.",
+          "upstream_omega_boundary": "Real PROJECT Omega and PROJECT Omega-H adapter subclasses remain UNDEFINED / GATED BY P03 until P03 verifies upstream commits, capability matrices, and interfaces (D012)."
+        }
+      },
+      "outputs": {
+        "return_type": "ModelDecision",
+        "blocked_external_track_rule": "Layer 2 HTTP adapter MUST raise ExternalModelBlockedError when isolated credentials or explicit paid authorization are absent (cost_usd == 0.0)."
+      },
+      "exceptions": [
+        "ExternalModelBlockedError (fail-closed when Layer 2 isolated credentials or OMEGA_P02_PAID_AUTHORIZED=1 are absent)",
+        "BudgetExceededError (when pre-call budget or batch circuit breaker is exhausted)",
+        "BudgetEstimationError (fail-closed when token upper bound or pricing cannot be reliably computed)",
+        "AnomalousBillingError (post-call billing exceeds conservative upper bound or wire caps)"
+      ],
+      "security_invariants": [
+        "Baseline external models MUST NEVER be presented as autonomous PROJECT Omega or PROJECT Omega-H capabilities (D005/D009).",
+        "Layer 2 paid calls are strictly fail-closed without explicit isolated credentials and paid authorization.",
+        "Every external call MUST pass A02 pre-call conservative byte-level token upper bound & cost reservation before network I/O.",
+        "Prompt/context_packet payloads MUST redact secrets and maintain strict control-plane vs untrusted-data separation."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive keyword-only optional parameters (context_packet=None) gated by explicit capability flag supports_context_packet.",
+        "breaking_changes": "Removing observations parameter or forcing context_packet on legacy adapters is forbidden in v1.x."
+      }
+    },
+    {
+      "interface_id": "A01.INTERFACE_REGISTRY.v1",
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/contracts.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "symbols": [
+          "RuntimeState",
+          "RiskTier",
+          "VerifierVerdict",
+          "Budget",
+          "TaskSpec",
+          "ToolCall",
+          "ToolOutcome",
+          "ModelDecision",
+          "VerificationReport",
+          "TaskExecutionResult"
+        ]
+      },
+      "inputs": {
+        "registry_entries": [
+          {"interface_id": "A01.PUBLIC_TYPES.v1", "owner_window": "A01", "status": "CANDIDATE_DEFINED"},
+          {"interface_id": "A01.AGENT_RUNTIME.v1", "owner_window": "A01", "status": "CANDIDATE_DEFINED"},
+          {"interface_id": "A01.MODEL_ADAPTER.v1", "owner_window": "A01", "status": "CANDIDATE_DEFINED"},
+          {"interface_id": "A01.INTERFACE_REGISTRY.v1", "owner_window": "A01", "status": "CANDIDATE_DEFINED"},
+          {"interface_id": "A02.SECURITY_POLICY.v1", "owner_window": "A02", "status": "DELEGATED_TO_A02"},
+          {"interface_id": "A02.SANDBOX_ISOLATION.v1", "owner_window": "A02", "status": "DELEGATED_TO_A02"},
+          {"interface_id": "A02.APPROVAL_AUTHORITY.v1", "owner_window": "A02", "status": "DELEGATED_TO_A02"},
+          {"interface_id": "A02.BUDGET_CONTROLLER.v1", "owner_window": "A02", "status": "DELEGATED_TO_A02"},
+          {"interface_id": "A03.PLANNER.v1", "owner_window": "A03", "status": "DELEGATED_TO_A03_HISTORICAL_DIRECT_R4_FAIL"},
+          {"interface_id": "A03.REPLANNER.v1", "owner_window": "A03", "status": "DELEGATED_TO_A03"},
+          {"interface_id": "A03.BOUNDED_SELF_CORRECTION.v1", "owner_window": "A03", "status": "DELEGATED_TO_A03"},
+          {"interface_id": "A04.TOOL_GATEWAY.v1", "owner_window": "A04", "status": "DELEGATED_TO_A04"},
+          {"interface_id": "A04.CONTEXT_MANAGER.v1", "owner_window": "A04", "status": "DELEGATED_TO_A04_CANDIDATE"},
+          {"interface_id": "A04.STATE_STORE_WAL.v1", "owner_window": "A04", "status": "DELEGATED_TO_A04"},
+          {"interface_id": "A05.EVALUATOR.v1", "owner_window": "A05", "status": "DELEGATED_TO_A05"},
+          {"interface_id": "A05.INDEPENDENT_AUDIT.v1", "owner_window": "A05", "status": "DELEGATED_TO_A05"},
+          {"interface_id": "A05.CONTRACT_TESTS.v1", "owner_window": "A05", "status": "DELEGATED_TO_A05"},
+          {"interface_id": "P03.OMEGA_ENGINE.v0", "owner_window": "P03_UPSTREAM", "status": "BLOCKED_GATED_BY_P03"},
+          {"interface_id": "P03.OMEGA_H_COMPUTE.v0", "owner_window": "P03_UPSTREAM", "status": "BLOCKED_GATED_BY_P03"}
+        ]
+      },
+      "outputs": {
+        "invariants": [
+          "unique_interface_ids: every interface_id appears exactly once across the 5-window registry",
+          "single_owner_per_interface: exactly one window owns each interface_id",
+          "conflict_registration_only: consumers register conflicts in DEPENDENCIES.json rather than editing shared contracts unilaterally"
+        ]
+      },
+      "exceptions": [
+        "RegistryOwnershipConflictError (conceptual design violation if two windows claim ownership of the same interface_id)",
+        "IncompatibleContractVersionError (conceptual design violation if consumer requires incompatible MAJOR version)"
+      ],
+      "security_invariants": [
+        "No window may silently weaken A02 security/budget contracts or A05 M7 audit contracts via interface redefinition.",
+        "Upstream P03.OMEGA_ENGINE and P03.OMEGA_H_COMPUTE MUST remain BLOCKED_GATED_BY_P03 until D012 dual-upstream evidence is verified."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Registering new non-overlapping interface IDs or bumping MINOR with additive optional fields.",
+        "breaking_changes": "Transferring interface ownership or bumping MAJOR requires central GPT review and user ADR approval."
+      }
+    }
+  ]
+}

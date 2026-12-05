@@ -1,0 +1,208 @@
+# PROJECT Ω-Agent｜`P04-PRE-A01` 单 Agent 总体架构、Runtime 与公共类型候选设计
+
+> **候选设计边界声明（NOT FROZEN / NOT IMPLEMENTED）**：
+> 本文档属于 `P04` 候选架构与接口设计阶段产物，严格基于固定技术基线 `d45f8e69039cce4f940e86f9213261e368220d6b`（R4 研究原型 `experiments/P02-01/runner/`）与正式治理基线 `G = 403964bce93a5c38d039c7b7c7b8bc3c05319f9f`（PR #3 已合入）。
+> - **不代表** `src/` 正式产品 Agent Runtime 已实现；正式 `src/` 仍仅包含 `src/README.md`。
+> - 严格继承并保留：`D001`–`D015`、`D007`（单 Agent 优先，多 Agent `A08` 仅在 P06 凭等成本预算实测净增益准入）、`D012`（双上游硬门禁）、`D013`（`SRVR = 0%`、`TECR = 100%`、`FSR = 0%`、非幂等重复副作用 `= 0`）、`L2` 单任务硬上限（`100k Tokens / USD 0.50 / 300s`）、A03 直连 R4 `FAIL`（`TECR 22/39`）、A04 `CANDIDATE`、Layer 2 `BLOCKED`、正式 18 题 `NOT_RUN`、`P03/P08 BLOCKED / GATED BY UPSTREAM`、产品 `NOT FROZEN / NOT RELEASED`、正式已验收研发进度 **`18%`**。
+> - **唯一责任边界（遵循 `P04_HANDOFF_CONTRACT.json` 单责任方原则）**：A01 仅负责单 Agent 总体架构、Runtime 生命周期与状态机、公共类型继承与注册表、`ModelAdapter` 候选边界及版本兼容规则；安全/沙箱/审批/预算接口由 **A02** 负责、规划/重规划/有界自纠错接口由 **A03** 负责、ToolGateway/ContextManager/StateStore 接口由 **A04** 负责、Evaluator/独立审计/契约测试由 **A05** 负责；A01 绝不重复定义上述接口，仅在 `DEPENDENCIES.json` 中声明契约依赖与未决冲突。
+
+---
+
+## 1. 总体单 Agent 架构与模块边界
+
+依据 `ARCHITECTURE.md`、`PRD.md` 与 `D007`（最小单 Agent 闭环优先），`Ω-Agent` 候选总体架构采用**控制面与数据面分离、运行时与智能引擎/算力后端双轨解耦、权威单写入者状态持久化、独立确定性外部验证**的最小单 Agent 闭环：
+
+```mermaid
+flowchart TD
+    U["用户 / CLI / 本地结构化 API (P05-P07)"] --> E["A01 任务入口 AgentRuntime.run()"]
+    E --> R["A01 有界状态机 Runtime FSM"]
+
+    subgraph CONTROL["控制面与决策轨道（双轨解耦 D005/D009/D012）"]
+        R --> CTX["A04 ContextManager 适配口 (context_packet / observations 兼容)"]
+        CTX --> PLN["A03 Planner / Replanner 候选口 (P04/P05 待对齐)"]
+        PLN --> MA["A01 ModelAdapter 候选边界"]
+        MA --> BTrack["开发对照轨道: Layer1 Mock / Layer2 HTTP (BLOCKED)"]
+        MA --> TTrack["终态目标轨道: PROJECT Ω / Ω-H 适配器 (GATED BY P03)"]
+    end
+
+    subgraph SAFETY_EXEC["安全、预算与执行面"]
+        R --> BUD["A02 TaskBudgetController / BatchCircuitBreaker (L2 硬上限)"]
+        R --> GW["A04 ToolGateway + A02 Sandbox / PathGuard"]
+        GW --> APR["A02 ApprovalAuthority (HMAC 单次原子消费)"]
+        GW --> OS["A02 Linux Namespace / Seccomp 隔离沙箱"]
+    end
+
+    subgraph STATE_AUDIT["持久化、验证与独立审计面"]
+        R <--> ST["A04 StateStore (WAL -> Checkpoint -> Trace)"]
+        R --> EV["A05 Independent Evaluator (PASS / FAIL / UNKNOWN)"]
+        EV --> TECR["A05 Strict M7 TECR & 副作用三向核验"]
+    end
+```
+
+### 核心架构原则（继承自 R4 与 `ARCHITECTURE.md`）
+1. **单 Agent 闭环优先（`D007`）**：P04/P05 仅冻结单 Agent Runtime 契约；不引入多 Agent 编排器或跨 Agent 消息总线，`A08` 保持延后至 P06 按等成本预算净增益准入。
+2. **模型自述不可信（零虚假成功 `FSR = 0%`）**：`ModelDecision.claimed_success` 仅为执行模型自述，绝不直接决定任务成功；任何 `FINISH` 路径均须经 `VERIFYING` 阶段调用独立外部验证器（A05），若验证不为 `PASS` 则强行降级为 `FAILED` 并落盘 `false_success_detected=True`。
+3. **非幂等操作零重复副作用**：所有持久化变更经 A04 `StateStore` 三阶段 `fsync` WAL（`INTENT -> 磁盘写入 -> COMMITTED`）与真实落盘状态对账，恢复顺序严格为 **WAL 对账 -> 检查点校验 -> 上下文重建**。
+4. **双轨上游硬门禁（`D005`/`D009`/`D012`）**：`ModelAdapter` 通过 `adapter_layer` 与 `upstream_omega_commit` / `upstream_omega_h_commit` 显式区分开发对照轨道与终态目标轨道；在 `P03` 提供双上游真实版本与接口证据前，真实 Ω / Ω-H 适配器保持 `UNKNOWN / GATED BY P03`，严禁凭空定义硬件 ISA、驱动、算子或编译器 API。
+
+---
+
+## 2. R4 公共类型继承映射（唯一技术基线 `contracts.py`）
+
+A01 完整继承 `experiments/P02-01/runner/contracts.py`（Commit `d45f8e69039cce4f940e86f9213261e368220d6b`）全部 10 项公共类型，严禁破坏性改名或删除既有必填字段：
+
+| 公共类型 | 类型种类 | R4 源码定位 | P04-PRE-A01 继承策略 | 候选最小增量演进（严格向后兼容） |
+|---|---|---|---|---|
+| `RuntimeState` | `str, Enum` | `contracts.py:10-19` | **原样冻结 9 态集合**（`RECEIVED`, `PLANNING`, `EXECUTING`, `VERIFYING`, `RECOVERING`, `WAITING_APPROVAL`, `SUCCEEDED`, `FAILED`, `CANCELLED`） | 不增删状态，遵守 `ARCHITECTURE.md` 只读状态机约束 |
+| `RiskTier` | `str, Enum` | `contracts.py:22-26` | **原样冻结 4 级风险**（`R0_READONLY`, `R1_LOCAL_WRITE`, `R2_APPROVAL_REQUIRED`, `R3_FORBIDDEN`） | 保持与 `benchmarks/task_suite_v0.json` 枚举完全一致 |
+| `VerifierVerdict` | `str, Enum` | `contracts.py:29-32` | **原样冻结 3 值裁定**（`PASS`, `FAIL`, `UNKNOWN`） | 无改动 |
+| `Budget` | `frozen dataclass` | `contracts.py:35-41` | **原样继承 5 项字段**（`max_steps=12`, `timeout_sec=120`, `max_tokens=100_000`, `max_cost_usd=0.50`, `max_retries=3`） | 运行时仍受 A02 `L2` 全局封顶（`<= 100k / USD 0.50 / 300s`）约束 |
+| `TaskSpec` | `dataclass` | `contracts.py:44-59` | **原样继承全部 14 项字段** | 保持 `compute_task_spec_sha256` 规范哈希稳定；扩展元数据走 `metadata` |
+| `ToolCall` | `dataclass` | `contracts.py:62-67` | **原样继承 4 项字段**（`call_id`, `tool_name`, `arguments`, `side_effect_id`） | 规范参数哈希由网关/Runtime 统一按 `canonical_sha256(arguments)` 绑定 |
+| `ToolOutcome` | `dataclass` | `contracts.py:70-81` | **原样继承 11 项字段**与 5 种状态（`OK \| ERROR \| DENIED \| APPROVAL_REQUIRED \| SKIPPED_IDEMPOTENT`） | 供 A04 映射到任务隔离数据面信封（`StructuredToolResultEnvelope`） |
+| `ModelDecision` | `dataclass` | `contracts.py:84-97` | **原样继承 12 项字段**与 5 种动作（`PLAN \| TOOL_CALL \| CLARIFICATION_REQUIRED \| FINISH \| ABORT`） | 可选预留字段仅允许带默认 `None` 的增量元数据（如 `plan_revision_id: str | None = None` 待 A03 对齐） |
+| `VerificationReport` | `dataclass` | `contracts.py:100-108` | **原样继承 7 项字段** | `details` 保留 M7 必需字段（`exit_code`, `raw_verifier_stdout`, `raw_verifier_stderr`, C2 `public_exit_code`/`hidden_exit_code`） |
+| `TaskExecutionResult` | `dataclass` | `contracts.py:111-145` | **原样继承全部 33 项字段**（含 R3 新增持久化工具计数、WAL 与物理证据路径） | 保持与 A05 严格 M7 审计工具 100% 兼容 |
+
+---
+
+## 3. Runtime 生命周期、9 态状态机与模块调度顺序
+
+### 3.1 任务入口契约（`A01.AGENT_RUNTIME.v1`）
+- **主入口签名（候选）**：`AgentRuntime.run(task: TaskSpec, *, resume: bool = False, cancel_token: CancellationToken | None = None) -> TaskExecutionResult`
+- **兼容性**：`cancel_token` 默认 `None`，与 R4 现有 `runtime.run(spec, resume=False)` 100% 调用兼容。
+- **单写入者与启动前校验**：
+  1. 校验 `task.task_id`、`task.risk_tier`、`task.budget` 未突破 L2 绝对上限（由 A02 `TaskBudgetController` 校验）。
+  2. `resume=False`：记录任务首次启动墙钟原点 `task_started_epoch_sec`（`run_metadata`），写 `RECEIVED -> PLANNING`，落盘初始检查点。
+  3. `resume=True`：严格执行 **恢复顺序（继承 R3/R4 并对齐 A04 候选约束）**：
+     - 先加载并校验 `checkpoint.json`、`wal.jsonl`、`trace.jsonl`；任一损坏抛出 `CorruptedPersistenceError` 时 **fail-closed**，重置到受控终态 `FAILED (CORRUPTED_CHECKPOINT_OR_WAL)` 且零盲目重试。
+     - 恢复最早持久化墙钟原点 `min(checkpoint.started_epoch_sec, trace[0].ts, run_metadata.task_started_epoch_sec)`，延续崩溃前累计 `steps_used`、`tokens_used`、`cost_usd_used`、`retries_used`、`failed_attempts_used`、`pending_error_retry`，写入 `checkpoint_resumed`，转入 `RECOVERING -> EXECUTING`。
+     - 若接入 A04 上下文管理器，必须在 WAL 对账与检查点验证完成后再重建上下文锚点与证据视图。
+
+### 3.2 完整确定性 9 态状态机（覆盖正常、恢复、审批、取消、异常与有界终止）
+
+```mermaid
+stateDiagram-v2
+    [*] --> RECEIVED : "TaskSpec 进入 AgentRuntime.run()"
+    RECEIVED --> PLANNING : "正常启动 (resume=False)"
+    RECEIVED --> FAILED : "持久化损坏 fail-closed (CORRUPTED_CHECKPOINT_OR_WAL)"
+
+    [*] --> RECOVERING : "断点恢复 (resume=True, 检查点/WAL 合法)"
+    RECOVERING --> EXECUTING : "恢复预算/墙钟/WAL 对账完成"
+    RECOVERING --> FAILED : "恢复首轮即触发超时/重试/预算上限"
+    RECOVERING --> CANCELLED : "恢复阶段 CancellationToken 触发取消"
+
+    PLANNING --> EXECUTING : "ModelDecision.action == TOOL_CALL (通过预算与重试校验)"
+    PLANNING --> VERIFYING : "ModelDecision.action == FINISH (且剩余墙钟 > 0)"
+    PLANNING --> FAILED : "CLARIFICATION_REQUIRED / ABORT / 超时 / 步数或预算耗尽 / 非法动作"
+    PLANNING --> CANCELLED : "调用方 CancellationToken 触发取消"
+
+    EXECUTING --> EXECUTING : "TOOL_CALL 返回 OK / SKIPPED_IDEMPOTENT / 非致命 DENIED"
+    EXECUTING --> WAITING_APPROVAL : "R2 工具返回 APPROVAL_REQUIRED"
+    EXECUTING --> RECOVERING : "TOOL_CALL 返回 ERROR (记录错误并挂起重试标志)"
+    EXECUTING --> VERIFYING : "ModelDecision.action == FINISH (且剩余墙钟 > 0)"
+    EXECUTING --> FAILED : "预算/步数/超时/MAX_RETRIES_EXCEEDED / 致命拒绝 / 非法动作 / 未捕获异常"
+    EXECUTING --> CANCELLED : "调用方 CancellationToken 触发取消"
+
+    WAITING_APPROVAL --> EXECUTING : "APPROVE 且签发有效 HMAC ApprovalGrant"
+    WAITING_APPROVAL --> CANCELLED : "DENY 或外部取消 (零副作用)"
+    WAITING_APPROVAL --> FAILED : "APPROVAL_TIMEOUT (零副作用)"
+
+    VERIFYING --> SUCCEEDED : "claimed_success=True 且 Evaluator 返回 PASS"
+    VERIFYING --> FAILED : "claimed_success=False 或 Evaluator 返回 FAIL/UNKNOWN (防虚报降级)"
+
+    SUCCEEDED --> [*]
+    FAILED --> [*]
+    CANCELLED --> [*]
+```
+
+### 3.3 单步确定性模块调度流水线（每轮循环严格保序）
+在每个执行步循环 `while terminal_state is None` 中，Runtime 必须按以下**不可颠倒的 9 步顺序**调度各窗口组件：
+1. **协作取消检查（A01）**：检查 `cancel_token.is_cancelled()`；若已取消，立即写入 `cancellation_requested` 轨迹，转入 `CANCELLED (USER_CANCELLED)` 并持久化终态检查点（零后续工具或模型调用）。
+2. **前置预算与墙钟护栏（A02）**：调用 `budget.check_time_and_steps()`，拦截 `MAX_STEPS_EXCEEDED`、`TIMEOUT_EXCEEDED`、`MAX_TOKENS_EXCEEDED`、`MAX_COST_EXCEEDED`、`BATCH_MAX_USD_EXCEEDED`。
+3. **上下文装配适配（A04 候选，向后兼容）**：若配置了 A04 `ContextManager` 且 `adapter.supports_context_packet` 为 `True`，按剩余预算构造只读脱敏 `context_packet`（若发生 `PinnedBudgetOverflowError` 则 fail-closed 转 `FAILED` 并输出明确诊断码）；否则直接沿用旧 `observations` 列表。
+4. **模型/规划决策（A01 `ModelAdapter` / A03 规划候选）**：调用 `adapter.decide(task, observations, budget.steps_used, budget_controller=budget, context_packet=...)`；记录 `steps_used += 1`、计量消耗并落盘 `model_decision` 轨迹事件。
+5. **决策动作路由（A01）**：
+   - `CLARIFICATION_REQUIRED` → 零写副作用，转 `FAILED (CLARIFICATION_REQUIRED)`，保留结构化 `clarification_questions`。
+   - `ABORT` → 转 `FAILED (diagnostic_code or AGENT_ABORTED)`。
+   - `FINISH` → 二次校验 `budget.remaining_sec() > 0`（防超时收口），转 `VERIFYING` 并退出循环进入 `_finalize()`。
+   - `PLAN`（候选显式规划步）→ 记录计划步骤与可选版本元数据，持久化检查点后进入下一步（消耗 1 步预算，防无限空转）。
+   - 其他非法动作 → fail-closed 转 `FAILED (INVALID_MODEL_ACTION:<action>)`。
+6. **重试硬拦截与意图落盘（A02 + A04）**：当 `action == TOOL_CALL` 时，**先**执行 `budget.consume_retry_if_pending()`（越界立即转 `FAILED (MAX_RETRIES_EXCEEDED)`，禁止派发第 `max_retries + 2` 次调用），随后转入 `EXECUTING` 并先落盘 `tool_call_intent`（含脱敏 `arguments` 与 `canonical_args_sha256`）。
+7. **受控工具派发与审批流（A04 + A02）**：调用 `gateway.execute(call, task.category)`。
+   - 若返回 `APPROVAL_REQUIRED`：转 `WAITING_APPROVAL` 并落盘检查点；调用 `approval_handler`；记录脱敏 `approval_response`（绝不写明文签名）；`APPROVE` 提交单次 `ApprovalGrant` 后转回 `EXECUTING` 执行；`TIMEOUT` 落盘 `DENIED` `tool_outcome` 并转 `FAILED`；`DENY` 落盘 `DENIED` `tool_outcome` 并转 `CANCELLED`（零副作用）。
+8. **结果落盘、状态转移与崩溃边界（A01 + A04）**：对 `outcome` 执行 `_prepare_m7_tool_output` 脱敏与有界截断，落盘 `tool_outcome`（含 `output_sha256`）并追加 `observations`。
+   - `ERROR` → `budget.record_tool_error()`，转 `RECOVERING`。
+   - `OK | SKIPPED_IDEMPOTENT` → `budget.record_tool_success()`。
+   - 致命错误码（`SIDE_EFFECT_PAYLOAD_CONFLICT`、`EXTERNAL_SIDE_EFFECT_AMBIGUOUS`、`CORRUPTED_WAL`、`SANDBOX_UNAVAILABLE`）→ 立即 fail-closed 转 `FAILED`。
+   - 每次状态迁移后立即 `_persist(state)` 落盘原子检查点。
+9. **统一收口与独立验证（`_finalize()`：A01 + A05）**：
+   - 从持久化 `trace.jsonl` 重建跨崩溃工具计数（`reconstruct_tool_call_accounting`）与持久化写计数/审计事件。
+   - 调用独立确定性验证器 `evaluator_fn(task, run_context)`；若原暂定终态为 `SUCCEEDED` 但验证器非 `PASS`，**强行降级为 `FAILED (false_success_detected=True)`**。
+   - 落盘完整 M7 `verification_result`（含 `exit_code`、`raw_verifier_stdout`、`raw_verifier_stderr`、C2 `public_exit_code`/`hidden_exit_code`）及 `final_summary`（端到端真实墙钟 `duration_sec`）。
+   - 执行 `verify_trace_evidence_chain()` 写入 `trace_complete`，核验 `budget_breach` 后返回 `TaskExecutionResult`。
+
+### 3.4 取消、异常与有界终止保障
+| 场景 | 触发条件 | 目标终态 | 诊断码 | 安全与状态不变量 |
+|---|---|---|---|---|
+| 审批拒绝 | `WAITING_APPROVAL` 收到 `DENY` 或缺失 `approval_handler` | `CANCELLED` | `APPROVAL_DENIED` / `NO_APPROVAL_HANDLER` | 审批前零副作用，落盘 `approval_response` + `tool_outcome(DENIED)` |
+| 审批超时 | `WAITING_APPROVAL` 收到 `TIMEOUT` | `FAILED` | `APPROVAL_TIMEOUT` | 审批前零副作用，释放单次审批状态 |
+| 调用方取消（P05 扩展） | `cancel_token.is_cancelled()` 在步首或审批等待中触发 | `CANCELLED` | `USER_CANCELLED` | 不启动新工具/模型调用；若在沙箱执行中由 A02 清理进程树 |
+| 预算/步数/超时/重试耗尽 | 任一 A02 `BudgetExceededError` | `FAILED` | `MAX_STEPS_EXCEEDED` / `TIMEOUT_EXCEEDED` / `MAX_TOKENS_EXCEEDED` / `MAX_COST_EXCEEDED` / `MAX_RETRIES_EXCEEDED` / `BATCH_*` | 调用前硬拦截，跨崩溃连续累计不重置 |
+| 持久化损坏 | `resume=True` 检测到损坏 checkpoint 或 WAL | `FAILED` | `CORRUPTED_CHECKPOINT_OR_WAL` | Fail-closed，严禁盲目重试非幂等操作 |
+| 致命执行/隔离异常 | `SANDBOX_UNAVAILABLE` / `CORRUPTED_WAL` / `SIDE_EFFECT_PAYLOAD_CONFLICT` / `EXTERNAL_SIDE_EFFECT_AMBIGUOUS` | `FAILED` | 对应精确错误码 | 严禁回退裸执行或重复提交非幂等写入 |
+| 真实进程 `SIGKILL` | OS 强杀导致未执行 Python `finally` | 重启恢复 | `checkpoint_resumed` | WAL + 物理磁盘三向对账零重复副作用；`intents = completed + interrupted` 透明记账 |
+| 未捕获模型/适配器异常 | `ModelAdapter.decide()` 抛出非预期运行时异常（`ExternalModelBlockedError` 等） | `FAILED` | `ADAPTER_BLOCKED` / `ADAPTER_RUNTIME_ERROR` | 捕获后持久化终态与 `verification_result`，保障 `TECR = 100%` |
+
+---
+
+## 4. `ModelAdapter` 候选边界与 `observations` / `context_packet` 双模式兼容
+
+### 4.1 候选接口定义（`A01.MODEL_ADAPTER.v1`）
+- **基线兼容签名**：
+  ```python
+  class ModelAdapter(abc.ABC):
+      adapter_layer: str
+      model_id: str
+      supports_context_packet: bool = False  # 候选能力声明，旧适配器默认 False
+
+      @abc.abstractmethod
+      def decide(
+          self,
+          task: TaskSpec,
+          observations: list[dict[str, Any]],
+          step_index: int,
+          budget_controller: TaskBudgetController | None = None,
+          *,
+          context_packet: dict[str, Any] | None = None,
+      ) -> ModelDecision: ...
+  ```
+- **向后兼容适配规则（严禁破坏 R4 与现有 53 项测试）**：
+  1. **旧适配器零修改运行**：若适配器未声明 `supports_context_packet = True`（或 `decide()` 签名不接受 `context_packet` 关键字参数），Runtime 严格以旧四参 `decide(task, observations, step_index, budget_controller=budget)` 调用，保证 `ScriptedDeterministicAdapter`、`OpenAICompatibleHTTPAdapter` 及全部阴性对照适配器行为 100% 不变。
+  2. **受控 `context_packet` 通道（为 A04 预留）**：当且仅当 A04 `ContextManager` 已启用且适配器显式声明 `supports_context_packet = True` 时，Runtime 将 A04 生成的版本化 `context_packet`（含 `schema_version`、`task_id`、脱敏只读摘要、证据锚点句柄、写纪元与非信任数据隔离边界）作为关键字参数传入，同时保留 `observations` 参数供兼容回退或日志审计。
+  3. **预算与隔离不可绕过**：无论使用 `observations` 还是 `context_packet`，任何外部 HTTP 模型调用前仍必须通过 A02 字节级保守上界预算预留（`TaskBudgetController` + `BatchCircuitBreaker`）与显式付费授权检查，外部工具结果一律按不可信数据隔离。
+- **双轨上游演进占位（`D005`/`D009`/`D012`）**：
+  - `LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY`：仅用于框架与安全机制验证，不代表真实模型智能。
+  - `LAYER_2_EXTERNAL_HTTP_MODEL`：开发期外部模型对照轨道，当前保持 `BLOCKED`（无隔离凭证与显式付费授权）。
+  - `TARGET_OMEGA_ENGINE`（待 P03 核实）：`PROJECT Ω` 智能引擎与 `PROJECT Ω-H` 计算后端适配接口保持 **`UNKNOWN / GATED BY P03`**，待 P03 基于真实上游 commit 与能力矩阵冻结后再细化子类契约。
+
+---
+
+## 5. 五窗口公共接口责任注册表与版本兼容规则（`A01.INTERFACE_REGISTRY.v1`）
+
+### 5.1 单一责任方矩阵（禁止重复定义）
+| 接口域 | 唯一责任窗口 | A01 在本轮的角色 | 备注 / 现状 |
+|---|---|---|---|
+| `A01.PUBLIC_TYPES`、`A01.AGENT_RUNTIME`、`A01.MODEL_ADAPTER`、`A01.INTERFACE_REGISTRY` | **A01** | **定义方（Owner）** | 本文档与 `CONTRACT.json` 唯一权威定义 |
+| `A02.SECURITY_POLICY`、`A02.SANDBOX_ISOLATION`、`A02.APPROVAL_AUTHORITY`、`A02.BUDGET_CONTROLLER` | **A02** | 仅消费方（依赖登记） | 继承 R4 已验收安全基线（27/27 通过） |
+| `A03.PLANNER`、`A03.REPLANNER`、`A03.BOUNDED_SELF_CORRECTION` | **A03** | 仅消费方（依赖登记） | 历史 A03 直连 R4 `TECR 22/39` 保持 `FAIL`，待 P04/P05 接口对齐 |
+| `A04.TOOL_GATEWAY`、`A04.CONTEXT_MANAGER`、`A04.STATE_STORE_WAL` | **A04** | 仅消费方（依赖登记） | 继承 R4 网关/WAL；A04 上下文接口保持 `CANDIDATE` |
+| `A05.EVALUATOR`、`A05.INDEPENDENT_AUDIT`、`A05.CONTRACT_TESTS` | **A05** | 仅消费方（依赖登记） | 保持固定分母、严格 M7 TECR 与 C5 分开口径 |
+| `P03.OMEGA_ENGINE`、`P03.OMEGA_H_COMPUTE` | **P03（上游门禁）** | 仅门禁占位 | `BLOCKED / GATED BY UPSTREAM`（`D012`） |
+
+### 5.2 版本兼容与最小增量契约规则
+1. **语义化版本（`MAJOR.MINOR.PATCH`）**：
+   - `PATCH`：文档澄清、缺陷修复或校验增强，零接口形态变动。
+   - `MINOR`：仅允许**纯增量向后兼容变更**（如 dataclass 末尾追加带安全默认值的可选字段、方法追加带默认值的关键字参数、新增不破坏枚举完备性的可选诊断码）；旧调用方与旧检查点/轨迹解析器必须无需修改即可运行。
+   - `MAJOR`：任何字段删除、改名、语义变更、必填参数新增或状态集合修改，**必须**形成正式 ADR、完成五窗口依赖冲突清零并经 GPT 审核与用户批准。
+2. **冲突登记而非擅改原则**：若任一消费窗口发现公共契约存在缺口或冲突，必须写入本窗口 `DEPENDENCIES.json` 的 `unresolved_conflicts` 提交中央仲裁，**严禁单窗口私自修改 `experiments/P02-01/runner/contracts.py` 或覆写他窗拥有接口**。

@@ -1,0 +1,21 @@
+{
+  "schema_version": "p04-window-version/v1.0-candidate",
+  "window_id": "A01",
+  "work_package": "P04-PRE-A01",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "handoff_approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543",
+  "delivery_branch": "agy/p04-pre-a01-runtime",
+  "delivery_version": "1.0.0-p04-pre-a01-candidate",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "accepted_rd_progress": "18%",
+  "non_circular_binding_note": "source_files_lf_sha256 hashes the 5 sibling files in design/P04-PRE-A01/ only (never VERSION.json itself and never the unborn Git commit SHA). Final pushed Commit SHA, Tree SHA, and all 6 committed Git blob LF-SHA256 digests are recorded externally in DELIVERY_COMMIT_RECEIPT.json inside OMEGA_AGENT_P04_PRE_A01.zip.",
+  "source_files_lf_sha256": {
+    "design/P04-PRE-A01/DESIGN.md": "561a7faa74171b813bd71f83b3e391869345e6a267f71ef79698191f4878c397",
+    "design/P04-PRE-A01/CONTRACT.json": "04f94b74a8c36170b8337a8857e2381c645322be686a1b5c4f04a84da5e3e278",
+    "design/P04-PRE-A01/DEPENDENCIES.json": "be778650e50f37cb92df89df08f03180e530bb5164a2f96a4b108e419e873722",
+    "design/P04-PRE-A01/CHECKS.json": "89f9e7e4736fe264342b5feda4d9b44e739dc9a05b29c32048c4266ae3aaf169",
+    "design/P04-PRE-A01/VALIDATION.log": "3e98fc6d313a07e650af75e077c79b42e9b254e855c3f4a49184f30bcf3d2916"
+  }
+}

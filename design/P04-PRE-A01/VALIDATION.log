@@ -1,0 +1,48 @@
+=== P04-PRE-A01 VALIDATION LOG ===
+Window: OMEGA-AGENT-A01-核心执行引擎 (A01)
+Work Package: P04-PRE-A01
+Technical Baseline Commit: d45f8e69039cce4f940e86f9213261e368220d6b
+Governance Baseline G Commit: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f
+Handoff Contract Source: D:\OMEGA_AGENT_DELIVERY\OMEGA_AGENT_P04_GOV_01_R2.zip::P04_HANDOFF_CONTRACT.json
+Handoff Contract Raw SHA-256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+Handoff Approval Record: https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543
+Delivery Branch: agy/p04-pre-a01-runtime
+Status: CANDIDATE_DESIGN_NOT_IMPLEMENTED (Accepted R&D progress remains 18%)
+
+--- [1] STATIC DESIGN & CONTRACT VERIFICATION (verify_p04_pre_a01_design.py) ---
+Result: 6/6 PASS (pre-VERSION.json); 7/7 PASS (post-VERSION.json with --check-version, verified in design_checks_report.json in delivery ZIP)
+  - DC-A01-01 [PASS]: P04_HANDOFF_CONTRACT schema compliance (all required fields present, handoff SHA-256 verified)
+  - DC-A01-02 [PASS]: R4 runner AST and runtime symbol traceability (10 canonical types, enums, dataclass required/optional fields, runtime.py & model_adapter.py AST symbols match d45f8e6 100%)
+  - DC-A01-03 [PASS]: Single-owner 5-window interface registry & zero overlap (4 A01-owned interfaces defined, 15 external interfaces delegated & registered, 19 unique total)
+  - DC-A01-04 [PASS]: 9-state FSM completeness and bounded termination invariant (9 states reachable, 3 absorbing terminals, 22 transitions verified, VERIFYING strictly guards SUCCEEDED)
+  - DC-A01-05 [PASS]: ModelAdapter backward compatibility & A04 context_packet opt-in guard (['task', 'observations', 'step_index', 'budget_controller'] preserved; context_packet gated by supports_context_packet=False default)
+  - DC-A01-06 [PASS]: Inherited ADR gates and truthful status preservation (D001-D015/D007/L2/SRVR/TECR/FSR/A03-FAIL/A04-CANDIDATE/Layer2-BLOCKED/18-tasks-NOT_RUN/P03-P08-BLOCKED/18%)
+
+--- [2] GOVERNANCE VALIDATOR SUITE ON WSL2 LINUX (tests/validate_p01_specs.py) ---
+Command: python3 -m unittest discover -s tests -p 'validate_p01_specs.py' -v
+Result: Ran 21 tests in 1.314s -> OK (21/21 PASS)
+  - TestLiveRepositorySpecs (6/6): ALL ok (including test_repo_whitelist_and_locked_baseline_files with design/P04-PRE-A01/ files present)
+  - TestMutationInterception (8/8): ALL ok
+  - TestP04Gov01DesignWhitelist (7/7): ALL ok (test_p04_gov_01 .. test_p04_gov_07)
+
+--- [3] GOVERNANCE VALIDATOR SUITE ON NATIVE WINDOWS NTFS (tests/validate_p01_specs.py) ---
+Command: python -m unittest discover -s tests -p "validate_p01_specs.py" -v
+Result: Ran 21 tests in 26.726s -> 19/21 PASS, 2 FROZEN_FIXTURE_FAILURES (0 live-repo violations)
+  - TestLiveRepositorySpecs (6/6): ALL ok (including test_repo_whitelist_and_locked_baseline_files)
+  - TestMutationInterception (8/8): ALL ok
+  - TestP04Gov01DesignWhitelist (5/7 ok, 2 frozen-fixture failures):
+      * test_p04_gov_01..05: ALL ok
+      * FAIL #1: test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection (line 1225):
+        AssertionError: 1 != 0 : mklink /J failed: Cannot create a file when that file already exists.
+        Root cause: Frozen tests/validate_p01_specs.py (at G=403964bc) calls _copy_repo_for_mutation() which now copies existing design/P04-PRE-A01/, and then runs mklink /J <tmp>/design/P04-PRE-A01 <outside> without clearing <tmp>/design first.
+      * FAIL #2: test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (line 1261, subtest Design/P04-PRE-A01/hidden.pyc):
+        AssertionError: "Non-canonical case variant of design/ directory forbidden" does not match "Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc"
+        Root cause: Frozen tests/validate_p01_specs.py copies existing lowercase design/ into the temp repo on case-insensitive Windows NTFS; mkdir("Design/P04-PRE-A01") reuses lowercase design/P04-PRE-A01, so the validator still rejects the file (fail-closed) under the unauthorized-file rule rather than the case-variant rule.
+  - Governance Compliance Note: tests/validate_p01_specs.py is strictly outside A01 write scope (design/P04-PRE-A01/ only) and was NOT modified. Recommended central governance micro-patch: clear root/'design' inside temp mutation copies in test_p04_gov_06 and test_p04_gov_07.
+
+--- [4] UNEXECUTED / BLOCKED RUNTIME SCOPES (TRUTHFUL DISCLOSURE) ---
+  - Production src/ Runtime: NOT_IMPLEMENTED (explicitly deferred to P05)
+  - Official 18-task benchmark suite: NOT_RUN
+  - Layer 2 real model experiments: BLOCKED (cost_usd == 0.0)
+  - Historical A03 direct-to-R4 integration: FAIL (TECR 22/39, tracked in CONFLICT-A03-01)
+  - PROJECT Omega / PROJECT Omega-H & P08 hardware: BLOCKED / GATED BY UPSTREAM / UNKNOWN (tracked in CONFLICT-P03-UPSTREAM-01)

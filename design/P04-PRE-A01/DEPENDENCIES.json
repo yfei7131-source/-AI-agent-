@@ -1,0 +1,255 @@
+{
+  "schema_version": "p04-window-dependencies/v1.0-candidate",
+  "window_id": "A01",
+  "work_package": "P04-PRE-A01",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_ref": {
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "dependencies": [
+    {
+      "dependency_interface_id": "A02.SECURITY_POLICY.v1",
+      "provider_window": "A02",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/tool_gateway.py + path_guard.py + SECURITY_VERIFICATION_REPORT.md (R4 baseline d45f8e6)",
+      "coordination_notes": "A01 Runtime enforces R0..R3 RiskTier dispatch through A04 ToolGateway backed by A02 security policy; A01 never defines or relaxes policy rules.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A02.SANDBOX_ISOLATION.v1",
+      "provider_window": "A02",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/linux_sandbox.py (R4 closed D-A02-01..06: seccomp ABI, nested ro-bind, mount propagation, fd hygiene, capability drop)",
+      "coordination_notes": "A01 Runtime delegates process/filesystem isolation entirely to A02/A04 and relies on deterministic cancellation propagation when CancellationToken fires.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A01-CANCEL-01",
+          "severity": "MEDIUM",
+          "summary": "Cooperative CancellationToken requires joint A01<->A02<->A04 wiring in P05 so active sandbox process groups terminate cleanly without orphan processes or partial WAL states.",
+          "blocking_p04_pre": false,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A02.APPROVAL_AUTHORITY.v1",
+      "provider_window": "A02",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/approval.py (ApprovalAuthority, ApprovalGrant, single-use nonce/expiry, argument digest binding, fail-closed default deny)",
+      "coordination_notes": "A01 Runtime transitions EXECUTING -> WAITING_APPROVAL on APPROVAL_REQUIRED outcome and resumes only with a verified single-use ApprovalGrant.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A02.BUDGET_CONTROLLER.v1",
+      "provider_window": "A02",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/budget.py (TaskBudgetController, BatchCircuitBreaker, persisted started_epoch_sec end-to-end wall clock, L2 100k tokens / USD 0.50 / 300s)",
+      "coordination_notes": "A01 Runtime invokes precheck_time_and_steps, passes TaskBudgetController to ModelAdapter, and persists budget snapshot + started_epoch_sec across crash recovery.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A03.PLANNER.v1",
+      "provider_window": "A03",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-PREP-A03/ + research/P02-IC01-A05/CANDIDATE_INTEGRATION.md + docs/P02-CLOSE.md",
+      "coordination_notes": "A01 reserves optional additive ModelDecision.plan_revision_id for A03 plan lineage; A03 planner MUST emit standard ModelDecision and MUST NOT mutate RuntimeState or bypass ToolGateway.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A03-01",
+          "severity": "HIGH",
+          "summary": "Historical A03 direct-to-R4 integration remains FAIL (TECR 22/39, 17/39 failed) with FSR/exit-code/audit-binding gaps recorded in docs/P02-CLOSE.md and research/P02-IC01-A05/CANDIDATE_INTEGRATION.md. A03 candidate admission is blocked until A03 aligns completely with R4/A01 contracts and passes independent A05 verification.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CROSS_WINDOW_ALIGNMENT_AND_A05_REVERIFY"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A03.REPLANNER.v1",
+      "provider_window": "A03",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-PREP-A03/ (PlanRevision / replan hook)",
+      "coordination_notes": "Replanning runs inside PLANNING/RECOVERING under A01 step and retry bounds and A02 L2 budgets.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A03-01",
+          "severity": "HIGH",
+          "summary": "Blocked from runtime admission pending resolution of historical A03 direct-R4 FAIL (TECR 22/39) and alignment of PlanRevision emission with M7 trace completeness.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CROSS_WINDOW_ALIGNMENT_AND_A05_REVERIFY"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A03.BOUNDED_SELF_CORRECTION.v1",
+      "provider_window": "A03",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-PREP-A03/ (verify_contract & bounded retry policy)",
+      "coordination_notes": "Self-correction verification MUST go through A04 ToolGateway and A05 M7 audit trail and obey A01 max_retries hard interception before dispatch.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A03-01",
+          "severity": "HIGH",
+          "summary": "A03 self-correction exit-code handling and M7 verification audit binding failed direct R4 check (TECR 22/39); requires joint A01<->A03<->A05 alignment before P05 admission.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CROSS_WINDOW_ALIGNMENT_AND_A05_REVERIFY"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.TOOL_GATEWAY.v1",
+      "provider_window": "A04",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/tool_gateway.py (ToolGateway.execute, path_guard, allowlist, idempotency, R4 M7 redaction)",
+      "coordination_notes": "A01 Runtime dispatches all tool calls strictly through ToolGateway and requires cooperative cancellation propagation into long-running tools in P05.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A01-CANCEL-01",
+          "severity": "MEDIUM",
+          "summary": "ToolGateway execute() needs an optional cancel_token propagation contract in P05 to interrupt in-flight tool subprocesses safely.",
+          "blocking_p04_pre": false,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.CONTEXT_MANAGER.v1",
+      "provider_window": "A04",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-PREP-A04/ (context_packet, StructuredToolResultEnvelope, 32 KB cap, PinnedBudgetOverflowError, write-epoch read cache invalidation)",
+      "coordination_notes": "A01 exposes optional context_manager injection and ModelAdapter.supports_context_packet capability flag so legacy observations adapters remain 100% compatible while opt-in adapters receive bounded A04 context_packet.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A04-01",
+          "severity": "MEDIUM",
+          "summary": "A04 context_packet schema, 32 KB envelope cap, PinnedBudgetOverflowError fail-closed mapping, and conservative run_unittest write-epoch invalidation remain CANDIDATE until joint A01<->A04 schema freeze in P04 convergence.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CONVERGENCE_SCHEMA_FREEZE"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.STATE_STORE_WAL.v1",
+      "provider_window": "A04",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/state_store.py (3-phase fsync WAL, atomic checkpoint, hash-chained JSONL trace) + experiments/P02-PREP-A04/ (WAL-first recovery order)",
+      "coordination_notes": "A01 Runtime persists run_metadata, state_transition, tool_call_intent, tool_outcome, checkpoint, verification_result, and final_summary through StateStore; recovery must remain fail-closed on corruption.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A04-01",
+          "severity": "MEDIUM",
+          "summary": "A04 candidate WAL-first -> checkpoint -> evidence-blob recovery order requires joint A01<->A04<->A05 verification against R4 crash-recovery continuity tests before replacing R4 StateStore.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_VERIFY"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A05.EVALUATOR.v1",
+      "provider_window": "A05",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/evaluator.py (evaluate_task, fixed-denominator metrics, VerifierVerdict PASS/FAIL/UNKNOWN)",
+      "coordination_notes": "A01 Runtime invokes Evaluator unconditionally in VERIFYING and downgrades claimed_success=True to FAILED whenever verdict != PASS (FSR == 0%).",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A05.INDEPENDENT_AUDIT.v1",
+      "provider_window": "A05",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "experiments/P02-01/runner/audit.py (verify_trace_evidence_chain, reconstruct_tool_call_accounting) + C5 independent offline audit",
+      "coordination_notes": "A01 Runtime finalization consumes reconstruct_tool_call_accounting and verify_trace_evidence_chain so trace completeness (TECR 100%) and tool-call intent/execution/interruption counts remain auditable.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A05.CONTRACT_TESTS.v1",
+      "provider_window": "A05",
+      "consumer_window": "A01",
+      "version_requirement": "^1.0.0-candidate",
+      "r4_or_p02_reference": "research/P02-IC01-A05/ + design/P04-PRE-A05/ (planned cross-window contract test suite)",
+      "coordination_notes": "A01 submits CONTRACT.json, DEPENDENCIES.json, and CHECKS.json to A05 for independent cross-window contract consistency checking in P04 convergence.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "P03.OMEGA_ENGINE.v0",
+      "provider_window": "P03_UPSTREAM",
+      "consumer_window": "A01",
+      "version_requirement": "BLOCKED_UNTIL_P03_VERIFIED",
+      "r4_or_p02_reference": "DECISIONS.md D012 + STATE.md + ROADMAP.md (PROJECT Omega upstream not yet verified)",
+      "coordination_notes": "A01 defines ModelAdapter capability boundary only; zero real PROJECT Omega API, token framing, or inference protocol is assumed or fabricated.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-P03-UPSTREAM-01",
+          "severity": "BLOCKING_FORMAL_FREEZE",
+          "summary": "Upstream PROJECT Omega model/engine version, capability matrix, and formal API are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012). P04 architecture remains CANDIDATE and cannot formally freeze until P03 delivers verified upstream contracts.",
+          "blocking_p04_pre": false,
+          "blocking_p04_formal_freeze": true,
+          "target_resolution_stage": "P03_UPSTREAM_CAPABILITY_VERIFICATION"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "P03.OMEGA_H_COMPUTE.v0",
+      "provider_window": "P03_UPSTREAM",
+      "consumer_window": "A01",
+      "version_requirement": "BLOCKED_UNTIL_P03_VERIFIED",
+      "r4_or_p02_reference": "DECISIONS.md D012 + STATE.md + ROADMAP.md (PROJECT Omega-H compute/hardware upstream not yet verified)",
+      "coordination_notes": "Target hardware latency, memory, throughput, and deployment topology remain UNKNOWN; P08 hardware co-design remains BLOCKED / GATED BY UPSTREAM.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-P03-UPSTREAM-01",
+          "severity": "BLOCKING_FORMAL_FREEZE",
+          "summary": "Upstream PROJECT Omega-H compute/hardware specifications and runtime telemetry interfaces are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012). P04 formal freeze and P08 hardware integration remain gated.",
+          "blocking_p04_pre": false,
+          "blocking_p04_formal_freeze": true,
+          "target_resolution_stage": "P03_UPSTREAM_CAPABILITY_VERIFICATION_AND_P08"
+        }
+      ]
+    }
+  ],
+  "unresolved_conflicts_summary": [
+    {
+      "conflict_id": "CONFLICT-A03-01",
+      "windows": ["A01", "A03", "A05"],
+      "status": "OPEN",
+      "description": "A03 direct integration against R4 remains FAIL (TECR 22/39, 17/39 failed) with FSR/exit-code/audit-binding gaps; blocks A03 P05 admission until aligned and re-verified."
+    },
+    {
+      "conflict_id": "CONFLICT-A04-01",
+      "windows": ["A01", "A04", "A05"],
+      "status": "OPEN",
+      "description": "A04 context_packet schema, 32 KB envelope cap, PinnedBudgetOverflowError handling, write-epoch cache invalidation, and WAL-first recovery order remain CANDIDATE pending joint P04 schema freeze."
+    },
+    {
+      "conflict_id": "CONFLICT-A01-CANCEL-01",
+      "windows": ["A01", "A02", "A04"],
+      "status": "OPEN",
+      "description": "Cooperative CancellationToken propagation across ToolGateway and LinuxNamespaceSandbox process groups requires joint wiring specification before P05 implementation."
+    },
+    {
+      "conflict_id": "CONFLICT-P03-UPSTREAM-01",
+      "windows": ["A01", "P03_UPSTREAM"],
+      "status": "BLOCKED_BY_UPSTREAM",
+      "description": "Real PROJECT Omega and PROJECT Omega-H versions, capability matrices, and APIs are UNKNOWN / GATED BY UPSTREAM (D012); blocks P04 formal freeze and P08."
+    }
+  ]
+}
