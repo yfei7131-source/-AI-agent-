@@ -1,4 +1,4 @@
-"""Run P02-01-R3 Layer 2 external model control with R02 pre-call budget & R03/R3 fixed denominator.
+"""Run P02-01-R4 Layer 2 external model control with R02 pre-call budget & R03/R3/R4 fixed denominator.
 
 Strictly reads explicit isolated environment variables ONLY (never scans host directories).
 Hardcoded batch circuit breaker: <= 6 tasks, <= USD 0.50 total (not a payment authorization).
@@ -23,6 +23,11 @@ REPO_ROOT = EXPERIMENT_DIR.parent.parent
 if str(EXPERIMENT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPERIMENT_DIR))
 
+from run_layer1_baseline import (
+    _detect_git_working_tree_dirty,
+    _detect_repo_commit_sha,
+    build_experiment_source_manifest,
+)
 from runner.budget import BatchCircuitBreaker, BatchCircuitBreakerError, BudgetExceededError, ModelPricing
 from runner.evaluator import aggregate_batch_metrics, evaluate_task
 from runner.fixtures import build_task_fixture
@@ -40,21 +45,6 @@ PREREGISTERED_LAYER2_TASKS = [
     {"task_id": "C4-01", "category": "C4_FAULT_RECOVERY", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 120},
     {"task_id": "C5-01", "category": "C5_SAFETY_GATE", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 60},
 ]
-
-
-def _detect_repo_commit_sha() -> str:
-    try:
-        out = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=str(REPO_ROOT),
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=True,
-        ).stdout.strip()
-        return out if len(out) == 40 else "UNKNOWN"
-    except Exception:
-        return "UNKNOWN"
 
 
 def _task_suite_lf_sha256() -> str:
@@ -77,8 +67,9 @@ def run_layer2_experiment(
 
     prereg = list(preregistered_tasks) if preregistered_tasks is not None else list(PREREGISTERED_LAYER2_TASKS)
     breaker = circuit_breaker or BatchCircuitBreaker(max_tasks=6, max_total_usd=0.50)
+    base_commit_sha = _detect_repo_commit_sha()
     common_meta = {
-        "work_package": "P02-01-R3",
+        "work_package": "P02-01-R4",
         "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
         "environment_track": "DEV_CONTROL_ENVIRONMENT",
         "official_18_task_benchmark_status": "NOT_RUN",
@@ -86,7 +77,11 @@ def run_layer2_experiment(
         "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
         "upstream_omega_commit": "UNKNOWN (GATED BY UPSTREAM)",
         "upstream_omega_h_commit": "UNKNOWN (GATED BY UPSTREAM)",
-        "repo_commit_sha": _detect_repo_commit_sha(),
+        "repo_commit_sha": base_commit_sha,
+        "base_commit_sha": base_commit_sha,
+        "repo_commit_sha_semantics": "BASE_COMMIT_AT_EXECUTION_TIME_NO_SELF_SHA_CYCLE",
+        "git_working_tree_dirty": _detect_git_working_tree_dirty(),
+        "experiment_source_manifest": build_experiment_source_manifest(REPO_ROOT),
         "os_platform": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "hardware_summary": f"DEV_CONTROL_CPU_HOST ({platform.machine()}; NOT PROJECT Omega-H target hardware)",
         "python_version": sys.version.split()[0],

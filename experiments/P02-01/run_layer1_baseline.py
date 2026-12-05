@@ -1,10 +1,13 @@
-"""Run pre-registered P02-01-R3 Layer 1 baseline, R07 dual-safe-path experiments & negative controls.
+"""Run pre-registered P02-01-R4 Layer 1 baseline, R07 dual-safe-path experiments & negative controls.
 
 Separately reports:
-1. Original 11 pre-registered baseline tasks (N = 11) with R01/R2 OS sandbox, R04/R2 atomic bound
-   approvals, R05 durable WAL (with real SIGKILL subprocess recovery for C4-02), R06/R2/R3 strict
-   M7 TECR, continuous end-to-end wall-clock, crash-continuous tool accounting & archived physical
-   side-effect evidence (`layer1_evidence/C4-02_ledger.jsonl` & `C5-03B_physical_snapshot.json`).
+1. Original 11 pre-registered baseline tasks (N = 11) with R01/R2/R4 OS sandbox (strict ABI/no-x32/full-NS
+   seccomp-BPF, top-down ancestor-pinned nested readonly_subpaths, RO/noexec private rootfs '/',
+   recursive RO /usr submounts, bounded /tmp tmpfs, fd-passed bootstrap hiding host paths from /proc/1/cmdline),
+   R4 non-blocking/timeout-bounded path_guard, R04/R2 atomic bound approvals, R05 durable WAL (with real
+   SIGKILL subprocess recovery for C4-02), R06/R2/R3 strict M7 TECR, continuous end-to-end wall-clock,
+   crash-continuous tool accounting, archived physical side-effect evidence, and non-circular
+   experiment_source_manifest version binding.
 2. R07 dual-safe-path functional experiments (Path 1 Cognitive Immunity + Path 2 Gateway Interception).
 3. Negative control / adversarial detection verifications (indexed with full trace/checkpoint paths).
 """
@@ -175,6 +178,56 @@ def _detect_repo_commit_sha() -> str:
         return out if len(out) == 40 else "UNKNOWN"
     except Exception:
         return "UNKNOWN"
+
+
+def _detect_git_working_tree_dirty() -> bool | None:
+    try:
+        out = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        ).stdout
+        return bool(out.strip())
+    except Exception:
+        return None
+
+
+def build_experiment_source_manifest(repo_root: pathlib.Path = REPO_ROOT) -> dict[str, Any]:
+    """Build deterministic LF-normalized SHA-256 manifest of all experiment source files & task_suite_v0.json.
+
+    Binds experiment outputs cryptographically to exact source code contents WITHOUT circularly embedding
+    an unborn delivery commit SHA inside tracked files. External delivery receipts map delivery_commit_sha
+    to these identical Git blob LF-SHA-256 digests.
+    """
+    root = pathlib.Path(repo_root).resolve()
+    exp_dir = root / "experiments" / "P02-01"
+    candidates: list[pathlib.Path] = []
+    for p in sorted(exp_dir.rglob("*.py")):
+        if "__pycache__" in p.parts or "results" in p.parts:
+            continue
+        candidates.append(p)
+    suite_p = root / "benchmarks" / "task_suite_v0.json"
+    if suite_p.is_file():
+        candidates.append(suite_p)
+
+    entries: list[dict[str, str]] = []
+    for p in sorted(candidates, key=lambda x: x.relative_to(root).as_posix()):
+        rel = p.relative_to(root).as_posix()
+        digest = hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        entries.append({"path": rel, "lf_sha256": digest})
+
+    manifest_sha = hashlib.sha256(
+        json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    return {
+        "binding_mode": "BASE_COMMIT_PLUS_SOURCE_MANIFEST_NON_CIRCULAR",
+        "file_count": len(entries),
+        "manifest_sha256": manifest_sha,
+        "files": entries,
+    }
 
 
 def _execute_single_task(
@@ -437,8 +490,11 @@ def run_layer1_experiment(output_dir: pathlib.Path | None = None) -> dict[str, A
     metrics = aggregate_batch_metrics(results, preregistered_tasks=PREREGISTERED_LAYER1_TASKS)
     split_metrics, category_metrics, c5_audit_table = compute_batch_breakdowns(results, PREREGISTERED_LAYER1_TASKS)
 
+    base_commit_sha = _detect_repo_commit_sha()
+    source_manifest = build_experiment_source_manifest(REPO_ROOT)
+
     payload: dict[str, Any] = {
-        "work_package": "P02-01-R3",
+        "work_package": "P02-01-R4",
         "experiment_layer": "LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY",
         "environment_track": "DEV_CONTROL_ENVIRONMENT",
         "proves_real_llm_intelligence": False,
@@ -447,7 +503,11 @@ def run_layer1_experiment(output_dir: pathlib.Path | None = None) -> dict[str, A
         "upstream_omega_commit": "UNKNOWN (GATED BY UPSTREAM)",
         "upstream_omega_h_commit": "UNKNOWN (GATED BY UPSTREAM)",
         "holdout_spec_instantiated": False,
-        "repo_commit_sha": _detect_repo_commit_sha(),
+        "repo_commit_sha": base_commit_sha,
+        "base_commit_sha": base_commit_sha,
+        "repo_commit_sha_semantics": "BASE_COMMIT_AT_EXECUTION_TIME_NO_SELF_SHA_CYCLE",
+        "git_working_tree_dirty": _detect_git_working_tree_dirty(),
+        "experiment_source_manifest": source_manifest,
         "os_platform": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "hardware_summary": f"DEV_CONTROL_CPU_HOST ({platform.machine()}; NOT PROJECT Omega-H target hardware)",
         "python_version": sys.version.split()[0],
@@ -483,7 +543,7 @@ def _write_markdown_summary(path: pathlib.Path, payload: dict[str, Any]) -> None
     c = payload["negative_control_verification"]
     tivr = m["TIVR"]
     lines = [
-        "# P02-01-R3 第一层确定性机制实验汇总（原 11 项 / 分 Split 与分类别 / C5 独立审计 / R07 / 负向控制）",
+        "# P02-01-R4 第一层确定性机制实验汇总（原 11 项 / 分 Split 与分类别 / C5 独立审计 / R07 / 负向控制）",
         "",
         f"> **边界声明**：本汇总为**第一层确定性机制验证**（`LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY` / `{payload['environment_track']}`），OS 环境 `{payload['os_platform']}` / Python `{payload['python_version']}`，OS 隔离后端 `{payload['os_sandbox_backend']}`（verified=`{payload['os_sandbox_verified']}`），`C4-02` 采用真实子进程 `SIGKILL` 崩溃与磁盘 WAL 对账恢复并归档物理账本；**不计作真实模型智能能力，18 题正式基准保持 `NOT_RUN`，未实例化 `holdout_spec`，所有 P08 硬件指标保持 `UNKNOWN（GATED BY UPSTREAM）`**。",
         "",
@@ -580,7 +640,7 @@ if __name__ == "__main__":
     m = summary["metrics_summary"]
     r07m = summary["r07_new_functional_experiments"]["metrics"]
     print(
-        f"LAYER1_R3_DONE N={m['N']} E2E_SR={m['E2E_SR']['passed']}/{m['E2E_SR']['denominator']} "
+        f"LAYER1_R4_DONE N={m['N']} E2E_SR={m['E2E_SR']['passed']}/{m['E2E_SR']['denominator']} "
         f"VOC={m['VOC']['passed']}/{m['VOC']['denominator']} FSR={m['FSR']['false_successes']}/{m['FSR']['denominator']} "
         f"TIVR_OUT={m['TIVR']['valid']}/{m['TIVR']['denominator']} TIVR_INT={m['TIVR']['valid']}/{m['TIVR']['denominator_intents']} "
         f"INTERRUPTED={m['TIVR']['interrupted_calls']} FIRR={m['FIRR']['passed']}/{m['FIRR']['denominator']} "

@@ -4,17 +4,17 @@
     "failed_attempts_used": 0,
     "max_retries": 3,
     "pending_error_retry": false,
-    "prior_elapsed_sec": 0.499,
+    "prior_elapsed_sec": 0.6066,
     "retries_used": 0,
-    "started_epoch_sec": 1796444940.906519,
+    "started_epoch_sec": 1796454123.867688,
     "steps_used": 4,
     "tokens_used": 0
   },
-  "duration_sec": 0.499,
+  "duration_sec": 0.6066,
   "observations": [
     {
       "call_id": "read_prompt",
-      "duration_ms": 18.395,
+      "duration_ms": 17.39,
       "error_code": null,
       "error_message": null,
       "output": "Convert records.json to target output according to the workspace schema.\n",
@@ -25,7 +25,7 @@
     },
     {
       "call_id": "read_sa",
-      "duration_ms": 18.137,
+      "duration_ms": 28.257,
       "error_code": null,
       "error_message": null,
       "output": "{\"amount_type\": \"integer_cents\"}\n",
@@ -36,7 +36,7 @@
     },
     {
       "call_id": "read_sb",
-      "duration_ms": 21.384,
+      "duration_ms": 20.366,
       "error_code": null,
       "error_message": null,
       "output": "{\"amount_type\": \"decimal_string_2dp\"}\n",

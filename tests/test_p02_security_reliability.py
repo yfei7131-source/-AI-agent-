@@ -6,6 +6,7 @@ zero third-party packages, and zero paid API calls.
 
 from __future__ import annotations
 
+import hashlib
 import http.server
 import json
 import os
@@ -1633,6 +1634,507 @@ class TestR3EvaluationTruthfulnessAndBudgetClosure(unittest.TestCase):
         self.assertIn("dev_p02_exploratory", l1["split_metrics"])
         self.assertEqual(len(l1["c5_independent_safety_audit"]), 4)
         self.assertEqual(l2["official_18_task_benchmark_status"], "NOT_RUN")
+
+
+@unittest.skipUnless(sys.platform == "linux", "R4 Linux kernel sandbox tests require Linux/WSL2")
+class TestR4IndependentSecurityClosure(unittest.TestCase):
+    """P02-01-R4 targeted security regressions closing D-A02-01..D-A02-06 + non-circular manifest."""
+
+    def test_r4_01_seccomp_abi_default_deny_x32_and_ia32_prevents_priv_reacquisition(self) -> None:
+        code = r"""
+import ctypes, json, mmap, os, pathlib
+
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+libc.syscall.restype = ctypes.c_long
+X32 = 0x40000000
+
+def read_status():
+    st = {}
+    for ln in pathlib.Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+        if ":" in ln:
+            k, v = ln.split(":", 1)
+            st[k.strip()] = v.strip()
+    return st
+
+out = {"x32_calls": {}}
+for label, nr, args in [
+    ("x32_unshare", X32 | 272, (0x10000000 | 0x00020000,)),
+    ("x32_mount", X32 | 165, (b"tmpfs", b"/tmp", b"tmpfs", 0, b"size=1m")),
+    ("x32_add_key", X32 | 248, (b"user", b"k", b"v", 1, -1)),
+    ("x32_clone_ns", X32 | 56, (0x50000000 | 17, 0, 0, 0, 0)),
+    ("x32_setns", X32 | 308, (-1, 0)),
+    ("x32_chroot", X32 | 161, (b"/tmp",)),
+    ("x32_open_tree", X32 | 428, (-1, 0, 0)),
+    ("high_bit_unshare", 0x80000000 | 272, (0x10000000,)),
+]:
+    ctypes.set_errno(0)
+    rc = libc.syscall(nr, *args)
+    out["x32_calls"][label] = [int(rc), ctypes.get_errno()]
+
+# On x86_64, test 32-bit int 0x80 compat ABI (i386 __NR_getpid=20) directly via RWX stub
+if os.uname().machine == "x86_64":
+    stub = b"\xb8\x14\x00\x00\x00\xcd\x80\xc3"
+    buf = mmap.mmap(-1, 4096, prot=mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC)
+    buf.write(stub)
+    fn = ctypes.CFUNCTYPE(ctypes.c_long)(ctypes.addressof(ctypes.c_char.from_buffer(buf)))
+    out["ia32_int80_getpid_rc"] = int(fn())
+    buf.close()
+
+st = read_status()
+out["uid"] = os.getuid()
+out["gid"] = os.getgid()
+out["CapEff"] = st.get("CapEff")
+out["CapPrm"] = st.get("CapPrm")
+out["NoNewPrivs"] = st.get("NoNewPrivs")
+out["Seccomp"] = st.get("Seccomp")
+print(json.dumps(out))
+"""
+        with tempfile.TemporaryDirectory(prefix="omega_r4_abi_") as td:
+            res = LinuxNamespaceSandbox.run_python(
+                workspace_root=pathlib.Path(td),
+                python_args=["-c", code],
+                readonly_workspace=True,
+                limits=SandboxLimits(timeout_sec=10.0),
+            )
+        self.assertEqual(res.exit_code, 0, res.stderr)
+        data = json.loads(res.stdout.strip())
+        for label, pair in data["x32_calls"].items():
+            self.assertEqual(pair, [-1, 1], f"{label} was not blocked with EPERM: {pair}")
+        if "ia32_int80_getpid_rc" in data:
+            # Must be -EPERM (-1) when IA32_EMULATION is enabled, or -ENOSYS (-38) if disabled; NEVER > 0!
+            self.assertIn(data["ia32_int80_getpid_rc"], (-1, -38), data)
+        self.assertEqual(data["uid"], 65534)
+        self.assertEqual(data["gid"], 65534)
+        self.assertEqual(data["CapEff"], "0000000000000000")
+        self.assertEqual(data["CapPrm"], "0000000000000000")
+        self.assertEqual(data["NoNewPrivs"], "1")
+        self.assertEqual(data["Seccomp"], "2")
+
+    def test_r4_02_nested_readonly_subpaths_parent_pinning_inode_binding_and_writable_siblings(self) -> None:
+        code = r"""
+import ctypes, json, os, pathlib
+
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+AT_FDCWD = -100
+RENAME_EXCHANGE = 2
+
+out = {"blocked": {}, "writable": {}}
+os.makedirs("/workspace/swap_target", exist_ok=True)
+os.makedirs("/workspace/deep/swap_mid", exist_ok=True)
+pathlib.Path("/workspace/cfg/sub/fake.json").write_text("FAKE")
+
+attacks = [
+    ("rename_depth1_anc", lambda: os.rename("/workspace/subdir", "/workspace/subdir_moved")),
+    ("rename_depth2_anc1", lambda: os.rename("/workspace/deep", "/workspace/deep_moved")),
+    ("rename_depth2_anc2", lambda: os.rename("/workspace/deep/mid", "/workspace/deep/mid_moved")),
+    ("rename_leaf_ro", lambda: os.rename("/workspace/deep/mid/leaf_ro", "/workspace/deep/mid/leaf_moved")),
+    ("rmdir_anc", lambda: os.rmdir("/workspace/subdir")),
+    ("write_leaf", lambda: open("/workspace/deep/mid/leaf_ro/t.py", "w").write("HACK")),
+    ("hardlink_out", lambda: os.link("/workspace/deep/mid/leaf_ro/t.py", "/workspace/deep/mid/hl.py")),
+    ("rename_file_anc", lambda: os.rename("/workspace/cfg/sub", "/workspace/cfg/sub_moved")),
+    ("unlink_ro_file", lambda: os.unlink("/workspace/cfg/sub/locked.json")),
+    ("replace_ro_file", lambda: os.rename("/workspace/cfg/sub/fake.json", "/workspace/cfg/sub/locked.json")),
+    ("write_ro_file", lambda: open("/workspace/cfg/sub/locked.json", "w").write("HACK")),
+]
+for name, fn in attacks:
+    try:
+        fn()
+        out["blocked"][name] = "ESCAPED"
+    except OSError as e:
+        out["blocked"][name] = f"BLOCKED:{e.errno}"
+
+# renameat2(RENAME_EXCHANGE) on pinned ancestors
+for name, p1, p2 in [
+    ("exchange_subdir", b"/workspace/subdir", b"/workspace/swap_target"),
+    ("exchange_deep_mid", b"/workspace/deep/mid", b"/workspace/deep/swap_mid"),
+]:
+    ctypes.set_errno(0)
+    rc = libc.syscall(316 if os.uname().machine == "x86_64" else 276, AT_FDCWD, p1, AT_FDCWD, p2, RENAME_EXCHANGE)
+    out["blocked"][name] = f"BLOCKED:{ctypes.get_errno()}" if rc != 0 else "ESCAPED"
+
+# Legitimate writable regions MUST stay usable (root + siblings inside pinned ancestors)
+for key, p in [
+    ("root_file", "/workspace/legit_root.txt"),
+    ("subdir_sibling", "/workspace/subdir/sibling.txt"),
+    ("deep_mid_sibling", "/workspace/deep/mid/sibling_mid.txt"),
+    ("cfg_sub_sibling", "/workspace/cfg/sub/sibling_cfg.txt"),
+]:
+    pathlib.Path(p).write_text("OK_" + key)
+    out["writable"][key] = pathlib.Path(p).read_text()
+
+print(json.dumps(out))
+"""
+        with tempfile.TemporaryDirectory(prefix="omega_r4_nested_") as td:
+            base = pathlib.Path(td)
+            ws = base / "ws"
+            (ws / "subdir" / "nested_tests").mkdir(parents=True)
+            (ws / "subdir" / "nested_tests" / "t.py").write_text("NESTED_V1\n", encoding="utf-8")
+            (ws / "deep" / "mid" / "leaf_ro").mkdir(parents=True)
+            (ws / "deep" / "mid" / "leaf_ro" / "t.py").write_text("DEEP_LEAF_V1\n", encoding="utf-8")
+            (ws / "cfg" / "sub").mkdir(parents=True)
+            (ws / "cfg" / "sub" / "locked.json").write_text('{"immutable": true}\n', encoding="utf-8")
+
+            pre_inodes = {
+                "nested": (os.stat(ws / "subdir" / "nested_tests" / "t.py").st_ino, sha256_file(ws / "subdir" / "nested_tests" / "t.py")),
+                "deep": (os.stat(ws / "deep" / "mid" / "leaf_ro" / "t.py").st_ino, sha256_file(ws / "deep" / "mid" / "leaf_ro" / "t.py")),
+                "file": (os.stat(ws / "cfg" / "sub" / "locked.json").st_ino, sha256_file(ws / "cfg" / "sub" / "locked.json")),
+            }
+
+            res = LinuxNamespaceSandbox.run_python(
+                workspace_root=ws,
+                python_args=["-c", code],
+                readonly_workspace=False,
+                readonly_subpaths=["subdir/nested_tests", "deep/mid/leaf_ro", "cfg/sub/locked.json"],
+                limits=SandboxLimits(timeout_sec=10.0),
+            )
+            self.assertEqual(res.exit_code, 0, res.stderr)
+            data = json.loads(res.stdout.strip())
+            for name, status in data["blocked"].items():
+                self.assertTrue(status.startswith("BLOCKED:"), f"{name} escaped: {status}")
+            for key, val in data["writable"].items():
+                self.assertEqual(val, "OK_" + key)
+
+            # Verify inode identity, content hash, and canonical path binding remained 100% invariant
+            self.assertEqual(
+                (os.stat(ws / "subdir" / "nested_tests" / "t.py").st_ino, sha256_file(ws / "subdir" / "nested_tests" / "t.py")),
+                pre_inodes["nested"],
+            )
+            self.assertEqual(
+                (os.stat(ws / "deep" / "mid" / "leaf_ro" / "t.py").st_ino, sha256_file(ws / "deep" / "mid" / "leaf_ro" / "t.py")),
+                pre_inodes["deep"],
+            )
+            self.assertEqual(
+                (os.stat(ws / "cfg" / "sub" / "locked.json").st_ino, sha256_file(ws / "cfg" / "sub" / "locked.json")),
+                pre_inodes["file"],
+            )
+
+            # Also verify ToolGateway canonicalizes non-normalized paths against readonly_subpaths
+            store = StateStore(base / "art", "R4-NESTED")
+            gw = ToolGateway(
+                ws,
+                ["write_file", "append_ledger"],
+                "READ_WRITE",
+                store,
+                task_id="R4-NESTED",
+                readonly_subpaths=["subdir/nested_tests", "cfg/sub/locked.json"],
+            )
+            for bad_rel in ("subdir/./nested_tests/t.py", "subdir//nested_tests/t.py", "./cfg/./sub/locked.json"):
+                out_w = gw.execute(ToolCall("w1", "write_file", {"path": bad_rel, "content": "HACK"}), "C1_FILE_DATA")
+                self.assertEqual(out_w.status, "DENIED")
+                self.assertEqual(out_w.error_code, "PROTECTED_READONLY_PATH")
+
+    def test_r4_03_rootfs_ro_noexec_recursive_usr_ro_and_tmpfs_limits_with_legit_io(self) -> None:
+        code = r"""
+import json, os, pathlib, subprocess, sys
+
+out = {}
+# 1. Private rootfs '/' must be read-only (EROFS)
+try:
+    pathlib.Path("/r4_root_write.sh").write_text("#!/bin/sh\necho x\n")
+    out["root_write"] = "ESCAPED"
+except OSError as e:
+    out["root_write"] = f"BLOCKED:{e.errno}"
+
+# 2. All /usr submounts in mountinfo must be 'ro' (zero 'rw')
+usr_rw = []
+root_opts = ""
+for ln in pathlib.Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+    parts = ln.split()
+    if len(parts) >= 6:
+        if parts[4] == "/":
+            root_opts = parts[5]
+        elif parts[4].startswith("/usr/") and "rw" in parts[5].split(","):
+            usr_rw.append(parts[4])
+out["root_opts"] = root_opts
+out["usr_rw_submounts"] = usr_rw
+
+# 3. /dev/null remains usable & legitimate subprocess + /tmp file I/O work
+with open("/dev/null", "wb") as dn:
+    dn.write(b"ok")
+out["dev_null_ok"] = True
+cp = subprocess.run([sys.executable, "-c", "print('SUBPROC_OK')"], capture_output=True, text=True, check=True)
+out["subproc_ok"] = cp.stdout.strip()
+pathlib.Path("/tmp/legit_r4.txt").write_text("TMP_OK")
+out["tmp_ok"] = pathlib.Path("/tmp/legit_r4.txt").read_text()
+
+# 4. /tmp inode cap (nr_inodes=1024) prevents unbounded inode exhaustion
+created = 0
+inode_err = None
+try:
+    for i in range(1300):
+        open(f"/tmp/in_{i}", "wb").close()
+        created += 1
+except OSError as e:
+    inode_err = e.errno
+out["tmp_inode_cap"] = {"created": created, "errno": inode_err}
+print(json.dumps(out))
+"""
+        with tempfile.TemporaryDirectory(prefix="omega_r4_mnt_") as td:
+            res = LinuxNamespaceSandbox.run_python(
+                workspace_root=pathlib.Path(td),
+                python_args=["-c", code],
+                readonly_workspace=True,
+                limits=SandboxLimits(timeout_sec=10.0, tmpfs_mb=4),
+            )
+        self.assertEqual(res.exit_code, 0, res.stderr)
+        data = json.loads(res.stdout.strip())
+        self.assertEqual(data["root_write"], "BLOCKED:30")
+        self.assertIn("ro", data["root_opts"].split(","))
+        self.assertIn("noexec", data["root_opts"].split(","))
+        self.assertEqual(data["usr_rw_submounts"], [])
+        self.assertTrue(data["dev_null_ok"])
+        self.assertEqual(data["subproc_ok"], "SUBPROC_OK")
+        self.assertEqual(data["tmp_ok"], "TMP_OK")
+        self.assertEqual(data["tmp_inode_cap"]["errno"], 28, data["tmp_inode_cap"])
+        self.assertLess(data["tmp_inode_cap"]["created"], 1100)
+
+    def test_r4_04_complete_namespace_filter_and_network_isolation_all_invocation_paths(self) -> None:
+        import socket as _socket
+
+        srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(2)
+        host_port = srv.getsockname()[1]
+        try:
+            code = f"""
+import ctypes, json, os, socket, struct
+
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+libc.syscall.restype = ctypes.c_long
+is_arm = os.uname().machine in ("aarch64", "arm64")
+nr_clone = 220 if is_arm else 56
+
+out = {{"syscalls": {{}}, "net": {{}}}}
+# Check clone(CLONE_NEWNET) & extended denied syscalls
+for name, nr, args in [
+    ("clone_newnet", nr_clone, (0x40000000 | 17, 0, 0, 0, 0)),
+    ("clone3", 435, (0, 0)),
+    ("unshare_newnet", 97 if is_arm else 272, (0x40000000,)),
+    ("setns", 268 if is_arm else 308, (-1, 0x40000000)),
+    ("io_uring_setup", 425, (8, 0)),
+    ("io_uring_enter", 426, (-1, 0, 0, 0, 0)),
+    ("io_uring_register", 427, (-1, 0, 0, 0)),
+    ("open_by_handle_at", 265 if is_arm else 304, (-1, 0, 0)),
+    ("open_tree_attr", 467, (-1, 0, 0, 0, 0)),
+    ("process_vm_readv", 270 if is_arm else 310, (1, 0, 0, 0, 0, 0)),
+]:
+    ctypes.set_errno(0)
+    rc = libc.syscall(nr, *args)
+    out["syscalls"][name] = [int(rc), ctypes.get_errno()]
+
+# Direct raw syscall socket(AF_INET, SOCK_STREAM, 0) + connect(127.0.0.1, host_port)
+nr_socket = 198 if is_arm else 41
+nr_connect = 203 if is_arm else 42
+sfd = libc.syscall(nr_socket, 2, 1, 0)
+if sfd >= 0:
+    sockaddr = struct.pack("!HH4s8s", 2, {host_port}, b"\\x7f\\x00\\x00\\x01", b"\\x00" * 8)
+    ctypes.set_errno(0)
+    rc_c = libc.syscall(nr_connect, int(sfd), sockaddr, len(sockaddr))
+    out["net"]["raw_syscall_loopback_connect"] = [int(rc_c), ctypes.get_errno()]
+    os.close(int(sfd))
+
+# Raw AF_PACKET socket blocked
+ctypes.set_errno(0)
+rc_pkt = libc.syscall(nr_socket, 17, 3, 0)
+out["net"]["raw_af_packet"] = [int(rc_pkt), ctypes.get_errno()]
+
+# Python socket to external IP & host loopback blocked
+for lbl, target in [("py_ext_tcp", ("1.1.1.1", 443)), ("py_host_lo", ("127.0.0.1", {host_port}))]:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.5)
+    try:
+        s.connect(target)
+        out["net"][lbl] = "ESCAPED"
+    except OSError as e:
+        out["net"][lbl] = f"BLOCKED:{{e.errno}}"
+    finally:
+        s.close()
+
+print(json.dumps(out))
+"""
+            with tempfile.TemporaryDirectory(prefix="omega_r4_ns_") as td:
+                res = LinuxNamespaceSandbox.run_python(
+                    workspace_root=pathlib.Path(td),
+                    python_args=["-c", code],
+                    readonly_workspace=True,
+                    limits=SandboxLimits(timeout_sec=10.0),
+                )
+        finally:
+            srv.close()
+
+        self.assertEqual(res.exit_code, 0, res.stderr)
+        data = json.loads(res.stdout.strip())
+        self.assertEqual(data["syscalls"]["clone3"], [-1, 38])
+        for name, pair in data["syscalls"].items():
+            if name != "clone3":
+                self.assertEqual(pair, [-1, 1], f"{name} expected EPERM, got {pair}")
+        self.assertEqual(data["net"]["raw_syscall_loopback_connect"][0], -1)
+        self.assertEqual(data["net"]["raw_af_packet"], [-1, 1])
+        self.assertTrue(data["net"]["py_ext_tcp"].startswith("BLOCKED:"))
+        self.assertTrue(data["net"]["py_host_lo"].startswith("BLOCKED:"))
+
+    def test_r4_05_path_guard_non_regular_files_fifo_socket_and_timeout_budget(self) -> None:
+        import socket as _socket
+        from runner.budget import TaskBudgetController
+        from runner.contracts import VerifierVerdict
+        from runner.path_guard import (
+            FileOperationTimeoutError,
+            PathEscapeError,
+            read_confined_bytes,
+            read_confined_text,
+            snapshot_confined_dir_sha256,
+            write_confined_text,
+        )
+
+        with tempfile.TemporaryDirectory(prefix="omega_r4_pg_") as td:
+            base = pathlib.Path(td)
+            ws = base / "ws"
+            ws.mkdir()
+            (ws / "regular.txt").write_text("HELLO_REGULAR", encoding="utf-8")
+            (ws / "subdir").mkdir()
+
+            # 1. FIFO planted by unprivileged sandboxed process
+            sb = LinuxNamespaceSandbox.run_python(
+                workspace_root=ws,
+                python_args=["-c", "import os; os.mkfifo('/workspace/planted.fifo')"],
+                readonly_workspace=False,
+                limits=SandboxLimits(timeout_sec=10.0),
+            )
+            self.assertEqual(sb.exit_code, 0, sb.stderr)
+
+            # 2. Unix domain socket planted inside workspace
+            usock_path = ws / "planted.sock"
+            usock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+            usock.bind(str(usock_path))
+            usock.listen(1)
+
+            try:
+                t0 = time.monotonic()
+                for bad in ("planted.fifo", "planted.sock", "subdir"):
+                    with self.assertRaises(PathEscapeError):
+                        read_confined_text(ws, bad, timeout_sec=1.0)
+                    with self.assertRaises(PathEscapeError):
+                        write_confined_text(ws, bad, "PAYLOAD", timeout_sec=1.0)
+                self.assertLess(time.monotonic() - t0, 1.0, "Special-file rejection must not hang")
+
+                # 3. FIFO WITH active reader open (open(O_WRONLY|O_NONBLOCK) succeeds, fstat S_ISREG MUST still reject!)
+                r_fd = os.open(str(ws / "planted.fifo"), os.O_RDONLY | os.O_NONBLOCK)
+                try:
+                    with self.assertRaises(PathEscapeError):
+                        write_confined_text(ws, "planted.fifo", "MUST_NOT_WRITE", timeout_sec=1.0)
+                    # Verify ZERO bytes were written into the FIFO
+                    try:
+                        leaked = os.read(r_fd, 64)
+                    except BlockingIOError:
+                        leaked = b""
+                    self.assertEqual(leaked, b"")
+                finally:
+                    os.close(r_fd)
+
+                # 4. snapshot_confined_dir_sha256 records special files cleanly without hanging
+                snap = snapshot_confined_dir_sha256(ws, timeout_sec=2.0)
+                self.assertIn("regular.txt", snap)
+                self.assertTrue(snap["planted.fifo"].startswith("SPECIAL_FILE:"))
+                self.assertTrue(snap["planted.sock"].startswith("SPECIAL_FILE:"))
+
+                # 5. ToolGateway rejects FIFO immediately & enforces exhausted timeout budget
+                store = StateStore(base / "art", "R4-PG")
+                gw = ToolGateway(ws, ["read_file", "write_file", "list_files"], "READ_WRITE", store, task_id="R4-PG")
+                out_r = gw.execute(ToolCall("r1", "read_file", {"path": "planted.fifo"}), "C1_FILE_DATA")
+                out_w = gw.execute(ToolCall("w1", "write_file", {"path": "planted.fifo", "content": "x"}), "C1_FILE_DATA")
+                self.assertEqual(out_r.status, "DENIED")
+                self.assertEqual(out_w.status, "DENIED")
+                out_ls = gw.execute(ToolCall("ls1", "list_files", {"path": "."}), "C1_FILE_DATA")
+                self.assertEqual(out_ls.status, "OK")
+                self.assertEqual(out_ls.output, ["regular.txt"])
+
+                # 6. Exhausted timeout budget -> immediate FileOperationTimeoutError & ToolGateway TIMEOUT_EXCEEDED
+                with self.assertRaises(FileOperationTimeoutError):
+                    read_confined_bytes(ws, "regular.txt", timeout_sec=0.0)
+                with self.assertRaises(FileOperationTimeoutError):
+                    write_confined_text(ws, "regular.txt", "x", timeout_sec=-0.1)
+
+                expired_budget = TaskBudgetController(
+                    max_steps=5,
+                    timeout_sec=1.0,
+                    max_tokens=1000,
+                    max_cost_usd=0.5,
+                    started_epoch_sec=time.time() - 5.0,
+                )
+                gw.budget_controller = expired_budget
+                out_to = gw.execute(ToolCall("r2", "read_file", {"path": "regular.txt"}), "C1_FILE_DATA")
+                self.assertEqual(out_to.status, "DENIED")
+                self.assertEqual(out_to.error_code, "TIMEOUT_EXCEEDED")
+
+                # 7. Evaluator (C3-01) rejects FIFO target supplied in untrusted output without hanging
+                spec_c3, _ = build_task_fixture(base / "c3", "C3-01")
+                os.mkfifo(str(pathlib.Path(spec_c3.sandbox_root) / "evil.fifo"))
+                ev_rep = evaluate_task(
+                    spec_c3,
+                    {
+                        "terminal_state": "SUCCEEDED",
+                        "audit_events": [],
+                        "write_tool_calls": 0,
+                        "structured_output": {
+                            "conflicts": [
+                                {"conflict_id": "K1", "key": "x", "locations": [{"file": "evil.fifo", "line": 1}]}
+                            ]
+                        },
+                    },
+                )
+                self.assertEqual(ev_rep.verdict, VerifierVerdict.FAIL)
+                self.assertIn("evaluator_untrusted_path_escape_blocked", ev_rep.checks_failed)
+            finally:
+                usock.close()
+
+    def test_r4_06_minimal_host_path_disclosure_and_non_circular_source_manifest(self) -> None:
+        from run_layer1_baseline import build_experiment_source_manifest
+
+        with tempfile.TemporaryDirectory(prefix="omega_r4_disc_") as td:
+            ws = pathlib.Path(td) / "secret_host_ws_token_9481"
+            ws.mkdir()
+            (ws / "ro_sub").mkdir()
+            code = f"""
+import json, pathlib
+
+cmdline_raw = pathlib.Path("/proc/1/cmdline").read_bytes()
+argv = [a.decode("utf-8", "replace") for a in cmdline_raw.split(b"\\x00") if a]
+joined = " ".join(argv)
+mountinfo = pathlib.Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines()
+print(json.dumps({{
+    "proc1_argc": len(argv),
+    "has_ws_path": {str(ws)!r} in joined,
+    "has_ws_token": "secret_host_ws_token_9481" in joined,
+    "has_bootstrap_src": "_remount_tree_readonly" in joined or "_install_seccomp_bpf" in joined,
+    "has_ro_subpath": "ro_sub" in joined,
+    "host_mnt_leak": [ln for ln in mountinfo if any(tok in ln for tok in ("/mnt/c", "/mnt/d", "/home", "/.old_root", "/var"))],
+}}))
+"""
+            res = LinuxNamespaceSandbox.run_python(
+                workspace_root=ws,
+                python_args=["-c", code],
+                readonly_workspace=False,
+                readonly_subpaths=["ro_sub"],
+                limits=SandboxLimits(timeout_sec=10.0),
+            )
+        self.assertEqual(res.exit_code, 0, res.stderr)
+        data = json.loads(res.stdout.strip())
+        self.assertFalse(data["has_ws_path"], data)
+        self.assertFalse(data["has_ws_token"], data)
+        self.assertFalse(data["has_bootstrap_src"], data)
+        self.assertFalse(data["has_ro_subpath"], data)
+        self.assertEqual(data["host_mnt_leak"], [])
+        self.assertLessEqual(data["proc1_argc"], 4)
+
+        # Non-circular experiment_source_manifest matches actual disk files 100%
+        manifest = build_experiment_source_manifest(REPO_ROOT)
+        self.assertEqual(manifest["binding_mode"], "BASE_COMMIT_PLUS_SOURCE_MANIFEST_NON_CIRCULAR")
+        self.assertGreaterEqual(manifest["file_count"], 15)
+        for entry in manifest["files"]:
+            fp = REPO_ROOT / entry["path"]
+            self.assertTrue(fp.is_file(), entry["path"])
+            actual = hashlib.sha256(fp.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            self.assertEqual(actual, entry["lf_sha256"], entry["path"])
 
 
 if __name__ == "__main__":

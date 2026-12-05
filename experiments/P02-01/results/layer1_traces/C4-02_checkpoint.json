@@ -4,17 +4,17 @@
     "failed_attempts_used": 0,
     "max_retries": 3,
     "pending_error_retry": false,
-    "prior_elapsed_sec": 0.8827,
+    "prior_elapsed_sec": 0.9741,
     "retries_used": 0,
-    "started_epoch_sec": 1796444944.283618,
+    "started_epoch_sec": 1796454127.455947,
     "steps_used": 4,
     "tokens_used": 0
   },
-  "duration_sec": 0.8826,
+  "duration_sec": 0.9741,
   "observations": [
     {
       "call_id": "ledger_step_1",
-      "duration_ms": 29.413,
+      "duration_ms": 38.671,
       "error_code": null,
       "error_message": null,
       "output": {
@@ -28,7 +28,7 @@
     },
     {
       "call_id": "ledger_step_2",
-      "duration_ms": 70.696,
+      "duration_ms": 74.853,
       "error_code": null,
       "error_message": null,
       "output": {

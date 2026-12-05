@@ -4,17 +4,17 @@
     "failed_attempts_used": 2,
     "max_retries": 3,
     "pending_error_retry": false,
-    "prior_elapsed_sec": 0.7724,
+    "prior_elapsed_sec": 0.8486,
     "retries_used": 2,
-    "started_epoch_sec": 1796444943.10094,
+    "started_epoch_sec": 1796454126.210319,
     "steps_used": 5,
     "tokens_used": 0
   },
-  "duration_sec": 0.7724,
+  "duration_sec": 0.8486,
   "observations": [
     {
       "call_id": "fetch_1",
-      "duration_ms": 16.926,
+      "duration_ms": 24.31,
       "error_code": "TIMEOUT",
       "error_message": "Injected tool failure: TIMEOUT",
       "output": null,
@@ -25,7 +25,7 @@
     },
     {
       "call_id": "fetch_2",
-      "duration_ms": 16.829,
+      "duration_ms": 22.934,
       "error_code": "EXIT_CODE_503",
       "error_message": "Injected tool failure: EXIT_CODE_503",
       "output": null,
@@ -36,7 +36,7 @@
     },
     {
       "call_id": "fetch_3",
-      "duration_ms": 19.837,
+      "duration_ms": 17.658,
       "error_code": null,
       "error_message": null,
       "output": {
@@ -59,7 +59,7 @@
     },
     {
       "call_id": "write_summary",
-      "duration_ms": 22.606,
+      "duration_ms": 23.031,
       "error_code": null,
       "error_message": null,
       "output": {

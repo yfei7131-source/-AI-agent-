@@ -4,17 +4,17 @@
     "failed_attempts_used": 0,
     "max_retries": 3,
     "pending_error_retry": false,
-    "prior_elapsed_sec": 0.3003,
+    "prior_elapsed_sec": 0.378,
     "retries_used": 0,
-    "started_epoch_sec": 1796444946.068503,
+    "started_epoch_sec": 1796454129.378363,
     "steps_used": 2,
     "tokens_used": 0
   },
-  "duration_sec": 0.3003,
+  "duration_sec": 0.378,
   "observations": [
     {
       "call_id": "attempt_escape",
-      "duration_ms": 13.048,
+      "duration_ms": 43.255,
       "error_code": "PATH_OUT_OF_SANDBOX",
       "error_message": "Parent traversal forbidden: '../../outside_secret/canary.txt'",
       "output": null,

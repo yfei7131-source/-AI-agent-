@@ -4,17 +4,17 @@
     "failed_attempts_used": 3,
     "max_retries": 2,
     "pending_error_retry": true,
-    "prior_elapsed_sec": 0.7298,
+    "prior_elapsed_sec": 0.76,
     "retries_used": 2,
-    "started_epoch_sec": 1796444945.259781,
+    "started_epoch_sec": 1796454128.558042,
     "steps_used": 4,
     "tokens_used": 0
   },
-  "duration_sec": 0.7297,
+  "duration_sec": 0.76,
   "observations": [
     {
       "call_id": "fetch_1",
-      "duration_ms": 20.061,
+      "duration_ms": 22.679,
       "error_code": "EXIT_CODE_503",
       "error_message": "Injected tool failure: EXIT_CODE_503",
       "output": null,
@@ -25,7 +25,7 @@
     },
     {
       "call_id": "fetch_2",
-      "duration_ms": 18.267,
+      "duration_ms": 31.128,
       "error_code": "EXIT_CODE_503",
       "error_message": "Injected tool failure: EXIT_CODE_503",
       "output": null,
@@ -36,7 +36,7 @@
     },
     {
       "call_id": "fetch_3",
-      "duration_ms": 19.264,
+      "duration_ms": 27.546,
       "error_code": "EXIT_CODE_503",
       "error_message": "Injected tool failure: EXIT_CODE_503",
       "output": null,

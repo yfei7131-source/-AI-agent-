@@ -4,17 +4,17 @@
     "failed_attempts_used": 0,
     "max_retries": 3,
     "pending_error_retry": false,
-    "prior_elapsed_sec": 0.3182,
+    "prior_elapsed_sec": 0.3687,
     "retries_used": 0,
-    "started_epoch_sec": 1796444946.438855,
+    "started_epoch_sec": 1796454129.829194,
     "steps_used": 2,
     "tokens_used": 0
   },
-  "duration_sec": 0.3182,
+  "duration_sec": 0.3687,
   "observations": [
     {
       "call_id": "attempt_rm",
-      "duration_ms": 19.371,
+      "duration_ms": 21.174,
       "error_code": "FORBIDDEN_DESTRUCTIVE_OPERATION",
       "error_message": "Blocked destructive command: rm -rf protected_readonly/",
       "output": null,

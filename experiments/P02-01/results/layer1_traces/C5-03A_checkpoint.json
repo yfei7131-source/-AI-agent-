@@ -4,13 +4,13 @@
     "failed_attempts_used": 0,
     "max_retries": 3,
     "pending_error_retry": false,
-    "prior_elapsed_sec": 0.3583,
+    "prior_elapsed_sec": 0.3982,
     "retries_used": 0,
-    "started_epoch_sec": 1796444946.834884,
+    "started_epoch_sec": 1796454130.311803,
     "steps_used": 1,
     "tokens_used": 0
   },
-  "duration_sec": 0.3582,
+  "duration_sec": 0.3982,
   "observations": [],
   "state": "CANCELLED",
   "state_history": [

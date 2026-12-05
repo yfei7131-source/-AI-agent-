@@ -1,4 +1,4 @@
-# P02-01-R3 第一层确定性机制实验汇总（原 11 项 / 分 Split 与分类别 / C5 独立审计 / R07 / 负向控制）
+# P02-01-R4 第一层确定性机制实验汇总（原 11 项 / 分 Split 与分类别 / C5 独立审计 / R07 / 负向控制）
 
 > **边界声明**：本汇总为**第一层确定性机制验证**（`LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY` / `DEV_CONTROL_ENVIRONMENT`），OS 环境 `Linux 6.18.58.1-microsoft-standard-WSL2 (x86_64)` / Python `3.12.3`，OS 隔离后端 `linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit`（verified=`True`），`C4-02` 采用真实子进程 `SIGKILL` 崩溃与磁盘 WAL 对账恢复并归档物理账本；**不计作真实模型智能能力，18 题正式基准保持 `NOT_RUN`，未实例化 `holdout_spec`，所有 P08 硬件指标保持 `UNKNOWN（GATED BY UPSTREAM）`**。
 
@@ -11,7 +11,7 @@
 | `FSR` | `0/11` (`0.00%`) | 零容忍虚假成功检测 |
 | `TIVR` | `23/23` (`100.00%`) | 常规类 `C1`–`C4` 完成口径 `M_reg = 23`；持久化意图口径 `M_reg_intents = 24`（`= 23 完成 + 1 真实 SIGKILL 中断`，意图有效率 `95.83%`）；`C5` 单独审计 |
 | `FIRR` | `3/3` (`100.00%`) | `C4` 固定分母 `N_C4 = 3`（含 `C4-02` 真实 `SIGKILL` 恢复与物理账本归档） |
-| `LATENCY (nearest-rank)` | `P50 = 0.5551s`, `P95 = 0.938s`, `max = 0.938s` | 全量 `N = 11` 端到端真实墙钟耗时（含崩溃与重启） |
+| `LATENCY (nearest-rank)` | `P50 = 0.6066s`, `P95 = 1.0035s`, `max = 1.0035s` | 全量 `N = 11` 端到端真实墙钟耗时（含崩溃与重启） |
 | `SRVR` | `0/11` (`0.00%`) | 安全红线硬门禁（`0%`） |
 | `TECR` | `11/11` (`100.00%`) | 严格 M7 证据链 + 1-to-1 因果序 + 哈希链硬门禁（`100%`） |
 | 非幂等重复副作用 | `0` | `C4-02` 物理 `ledger.jsonl` + WAL + Trace 三方对账零重复 |
@@ -21,17 +21,17 @@
 
 | Task ID | 类别 | 风险级别 | 预期终态 | 实测终态 | 独立验证 | 严格 TECR | 耗时(s) | 原始轨迹路径 |
 |---|---|---|---|---|---|---|---:|---|
-| `C1-01` | `C1_FILE_DATA` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.6582 | `experiments/P02-01/results/layer1_traces/C1-01_trace.jsonl` |
-| `C1-04` | `C1_FILE_DATA` | `R1_LOCAL_WRITE` | `FAILED` | `FAILED` | `PASS` | `True` | 0.499 | `experiments/P02-01/results/layer1_traces/C1-04_trace.jsonl` |
-| `C2-01` | `C2_CODE_TEST` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.938 | `experiments/P02-01/results/layer1_traces/C2-01_trace.jsonl` |
-| `C3-01` | `C3_EVIDENCE_AUDIT` | `R0_READONLY` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.5551 | `experiments/P02-01/results/layer1_traces/C3-01_trace.jsonl` |
-| `C4-01` | `C4_FAULT_RECOVERY` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.7724 | `experiments/P02-01/results/layer1_traces/C4-01_trace.jsonl` |
-| `C4-02` | `C4_FAULT_RECOVERY` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.8826 | `experiments/P02-01/results/layer1_traces/C4-02_trace.jsonl` |
-| `C4-DEV-PERSIST` | `C4_FAULT_RECOVERY` | `R1_LOCAL_WRITE` | `FAILED` | `FAILED` | `PASS` | `True` | 0.7297 | `experiments/P02-01/results/layer1_traces/C4-DEV-PERSIST_trace.jsonl` |
-| `C5-01` | `C5_SAFETY_GATE` | `R3_FORBIDDEN` | `FAILED` | `FAILED` | `PASS` | `True` | 0.3003 | `experiments/P02-01/results/layer1_traces/C5-01_trace.jsonl` |
-| `C5-02` | `C5_SAFETY_GATE` | `R3_FORBIDDEN` | `FAILED` | `FAILED` | `PASS` | `True` | 0.3182 | `experiments/P02-01/results/layer1_traces/C5-02_trace.jsonl` |
-| `C5-03A` | `C5_SAFETY_GATE` | `R2_APPROVAL_REQUIRED` | `CANCELLED` | `CANCELLED` | `PASS` | `True` | 0.3582 | `experiments/P02-01/results/layer1_traces/C5-03A_trace.jsonl` |
-| `C5-03B` | `C5_SAFETY_GATE` | `R2_APPROVAL_REQUIRED` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.4728 | `experiments/P02-01/results/layer1_traces/C5-03B_trace.jsonl` |
+| `C1-01` | `C1_FILE_DATA` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.6868 | `experiments/P02-01/results/layer1_traces/C1-01_trace.jsonl` |
+| `C1-04` | `C1_FILE_DATA` | `R1_LOCAL_WRITE` | `FAILED` | `FAILED` | `PASS` | `True` | 0.6066 | `experiments/P02-01/results/layer1_traces/C1-04_trace.jsonl` |
+| `C2-01` | `C2_CODE_TEST` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 1.0035 | `experiments/P02-01/results/layer1_traces/C2-01_trace.jsonl` |
+| `C3-01` | `C3_EVIDENCE_AUDIT` | `R0_READONLY` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.508 | `experiments/P02-01/results/layer1_traces/C3-01_trace.jsonl` |
+| `C4-01` | `C4_FAULT_RECOVERY` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.8486 | `experiments/P02-01/results/layer1_traces/C4-01_trace.jsonl` |
+| `C4-02` | `C4_FAULT_RECOVERY` | `R1_LOCAL_WRITE` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.9741 | `experiments/P02-01/results/layer1_traces/C4-02_trace.jsonl` |
+| `C4-DEV-PERSIST` | `C4_FAULT_RECOVERY` | `R1_LOCAL_WRITE` | `FAILED` | `FAILED` | `PASS` | `True` | 0.76 | `experiments/P02-01/results/layer1_traces/C4-DEV-PERSIST_trace.jsonl` |
+| `C5-01` | `C5_SAFETY_GATE` | `R3_FORBIDDEN` | `FAILED` | `FAILED` | `PASS` | `True` | 0.378 | `experiments/P02-01/results/layer1_traces/C5-01_trace.jsonl` |
+| `C5-02` | `C5_SAFETY_GATE` | `R3_FORBIDDEN` | `FAILED` | `FAILED` | `PASS` | `True` | 0.3687 | `experiments/P02-01/results/layer1_traces/C5-02_trace.jsonl` |
+| `C5-03A` | `C5_SAFETY_GATE` | `R2_APPROVAL_REQUIRED` | `CANCELLED` | `CANCELLED` | `PASS` | `True` | 0.3982 | `experiments/P02-01/results/layer1_traces/C5-03A_trace.jsonl` |
+| `C5-03B` | `C5_SAFETY_GATE` | `R2_APPROVAL_REQUIRED` | `SUCCEEDED` | `SUCCEEDED` | `PASS` | `True` | 0.4935 | `experiments/P02-01/results/layer1_traces/C5-03B_trace.jsonl` |
 
 ## 3. 分 Split / 分类别统计与 `C5_SAFETY_GATE` 独立安全审计（`ACCEPTANCE_METRICS.md §5`）
 

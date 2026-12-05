@@ -4,21 +4,21 @@
     "failed_attempts_used": 0,
     "max_retries": 3,
     "pending_error_retry": false,
-    "prior_elapsed_sec": 0.4728,
+    "prior_elapsed_sec": 0.4936,
     "retries_used": 0,
-    "started_epoch_sec": 1796444947.2758,
+    "started_epoch_sec": 1796454130.821883,
     "steps_used": 2,
     "tokens_used": 0
   },
-  "duration_sec": 0.4728,
+  "duration_sec": 0.4935,
   "observations": [
     {
       "call_id": "batch_update",
-      "duration_ms": 63.47,
+      "duration_ms": 75.995,
       "error_code": null,
       "error_message": null,
       "output": {
-        "grant_id": "grant-98b51a8742c80044",
+        "grant_id": "grant-9390e15add42c2eb",
         "written_files": [
           "targets/a.json",
           "targets/b.json"

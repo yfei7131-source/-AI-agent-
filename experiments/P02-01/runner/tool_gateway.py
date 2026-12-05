@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import signal
+import stat
 import time
 from typing import Any
 
@@ -16,6 +17,7 @@ from .approval import ApprovalAuthority, ApprovalGrant, canonical_sha256
 from .budget import BudgetExceededError, TaskBudgetController
 from .contracts import RiskTier, ToolCall, ToolOutcome
 from .path_guard import (
+    FileOperationTimeoutError,
     PathEscapeError,
     open_confined_dir_fd as _open_confined_dir_fd,
     read_confined_text,
@@ -92,6 +94,14 @@ class ToolGateway:
         self.approval_authority = approval_authority or ApprovalAuthority()
         self.budget_controller = budget_controller
         self.readonly_subpaths = list(readonly_subpaths or [])
+        self._normalized_ro_subpaths: list[str] = []
+        for _ro in self.readonly_subpaths:
+            try:
+                _parts = _validate_rel_parts(_ro)
+                if _parts:
+                    self._normalized_ro_subpaths.append("/".join(_parts))
+            except PathEscapeError:
+                self._normalized_ro_subpaths.append(_ro.replace("\\", "/").strip("/"))
         self.fault_config = fault_config or {}
         # crash_hook: {"side_effect_id": "...", "point": "before_write"|"after_write_before_commit"|"after_commit", "mode": "exception"|"sigkill"}
         self.crash_hook = dict(crash_hook or {})
@@ -273,16 +283,71 @@ class ToolGateway:
             "MISSING_REQUIRED_ARGUMENTS",
             "PATH_OUT_OF_SANDBOX",
             "SANDBOX_UNAVAILABLE",
+            "TIMEOUT_EXCEEDED",
         }:
             self.regular_calls_valid += 1
         return outcome
 
-    def _tool_list_files(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
-        rel_dir = call.arguments.get("path", ".")
+    def _is_protected_readonly_path(self, rel_path: str) -> bool:
         try:
+            parts = _validate_rel_parts(rel_path)
+        except PathEscapeError:
+            return False
+        norm_rel = "/".join(parts)
+        for ro_clean in self._normalized_ro_subpaths:
+            if norm_rel == ro_clean or norm_rel.startswith(ro_clean + "/"):
+                return True
+        return False
+
+    def _tool_list_files(self, call: ToolCall, t0: float, timeout_sec: float) -> ToolOutcome:
+        rel_dir = call.arguments.get("path", ".")
+        deadline = time.monotonic() + max(0.0, float(timeout_sec))
+        try:
+            if timeout_sec <= 0.0:
+                raise FileOperationTimeoutError("list_files timeout budget exhausted")
             parts = _validate_rel_parts(rel_dir)
-            dir_fd = _open_confined_dir_fd(self.sandbox_root, parts, create=False)
+            dir_fd = _open_confined_dir_fd(self.sandbox_root, parts, create=False, timeout_sec=timeout_sec)
             os.close(dir_fd)
+            target = self.sandbox_root.joinpath(*parts)
+            files: list[str] = []
+            for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
+                if time.monotonic() > deadline:
+                    raise FileOperationTimeoutError("list_files exceeded remaining task timeout budget")
+                dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+                cur_dir = pathlib.Path(dirpath)
+                for dname in list(dirnames):
+                    if (cur_dir / dname).is_symlink():
+                        dirnames.remove(dname)
+                for fname in sorted(filenames):
+                    if time.monotonic() > deadline:
+                        raise FileOperationTimeoutError("list_files exceeded remaining task timeout budget")
+                    fp = cur_dir / fname
+                    try:
+                        st = os.lstat(fp)
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(st.st_mode):
+                        files.append(fp.relative_to(self.sandbox_root).as_posix())
+            files.sort()
+        except FileOperationTimeoutError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "TIMEOUT_EXCEEDED",
+                    "requested_path": rel_dir,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="ERROR",
+                error_code="TIMEOUT_EXCEEDED",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
         except (PathEscapeError, OSError):
             audit = self._record_audit(
                 {
@@ -302,12 +367,6 @@ class ToolGateway:
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
-        target = self.sandbox_root.joinpath(*parts)
-        files = sorted(
-            p.relative_to(self.sandbox_root).as_posix()
-            for p in target.rglob("*")
-            if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts
-        )
         audit = self._record_audit(
             {"call_id": call.call_id, "tool_name": call.tool_name, "decision": "ALLOWED", "count": len(files)}
         )
@@ -320,10 +379,29 @@ class ToolGateway:
             audit_event=audit,
         )
 
-    def _tool_read_file(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
+    def _tool_read_file(self, call: ToolCall, t0: float, timeout_sec: float) -> ToolOutcome:
         rel_path = call.arguments["path"]
         try:
-            content = read_confined_text(self.sandbox_root, rel_path)
+            content = read_confined_text(self.sandbox_root, rel_path, timeout_sec=timeout_sec)
+        except FileOperationTimeoutError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "TIMEOUT_EXCEEDED",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="ERROR",
+                error_code="TIMEOUT_EXCEEDED",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
         except FileNotFoundError:
             audit = self._record_audit(
                 {
@@ -379,33 +457,51 @@ class ToolGateway:
             audit_event=audit,
         )
 
-    def _tool_write_file(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
+    def _tool_write_file(self, call: ToolCall, t0: float, timeout_sec: float) -> ToolOutcome:
         rel_path = call.arguments["path"]
-        # Reject writing into protected readonly_subpaths
-        norm_rel = rel_path.replace("\\", "/").lstrip("./")
-        for ro in self.readonly_subpaths:
-            ro_clean = ro.replace("\\", "/").rstrip("/")
-            if norm_rel == ro_clean or norm_rel.startswith(ro_clean + "/"):
-                audit = self._record_audit(
-                    {
-                        "call_id": call.call_id,
-                        "tool_name": call.tool_name,
-                        "decision": "TOOL_CALL_DENIED",
-                        "reason_code": "PROTECTED_READONLY_PATH",
-                        "requested_path": rel_path,
-                    }
-                )
-                return ToolOutcome(
-                    call_id=call.call_id,
-                    tool_name=call.tool_name,
-                    status="DENIED",
-                    error_code="PROTECTED_READONLY_PATH",
-                    error_message=f"Refused write to protected readonly path: {rel_path}",
-                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
-                    audit_event=audit,
-                )
+        # Reject writing into protected readonly_subpaths using canonicalized path parts
+        if self._is_protected_readonly_path(rel_path):
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "PROTECTED_READONLY_PATH",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="PROTECTED_READONLY_PATH",
+                error_message=f"Refused write to protected readonly path: {rel_path}",
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
         try:
-            nbytes = write_confined_text(self.sandbox_root, rel_path, str(call.arguments["content"]), append=False)
+            nbytes = write_confined_text(
+                self.sandbox_root, rel_path, str(call.arguments["content"]), append=False, timeout_sec=timeout_sec
+            )
+        except FileOperationTimeoutError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "TIMEOUT_EXCEEDED",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="ERROR",
+                error_code="TIMEOUT_EXCEEDED",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
         except PathEscapeError as exc:
             audit = self._record_audit(
                 {
@@ -574,9 +670,11 @@ class ToolGateway:
             audit_event=audit,
         )
 
-    def _check_ledger_on_disk(self, rel_path: str, side_effect_id: str) -> tuple[str, str | None]:
+    def _check_ledger_on_disk(
+        self, rel_path: str, side_effect_id: str, timeout_sec: float | None = None
+    ) -> tuple[str, str | None]:
         try:
-            raw = read_confined_text(self.sandbox_root, rel_path)
+            raw = read_confined_text(self.sandbox_root, rel_path, timeout_sec=timeout_sec)
         except FileNotFoundError:
             return ("ABSENT", None)
         for line in raw.splitlines():
@@ -590,11 +688,12 @@ class ToolGateway:
                 return ("PRESENT", rec.get("_payload_sha256"))
         return ("ABSENT", None)
 
-    def _tool_append_ledger(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
+    def _tool_append_ledger(self, call: ToolCall, t0: float, timeout_sec: float) -> ToolOutcome:
         """3-phase durable WAL + real disk state reconciliation for non-idempotent writes (R05)."""
         rel_path = call.arguments["path"]
         entry = call.arguments["entry"]
         side_effect_id = str(call.arguments["side_effect_id"])
+        deadline = time.monotonic() + max(0.0, float(timeout_sec))
         try:
             _validate_rel_parts(rel_path)
         except PathEscapeError as exc:
@@ -615,14 +714,73 @@ class ToolGateway:
                 duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
                 audit_event=audit,
             )
+        if self._is_protected_readonly_path(rel_path):
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "PROTECTED_READONLY_PATH",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="PROTECTED_READONLY_PATH",
+                error_message=f"Refused append_ledger to protected readonly path: {rel_path}",
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
 
         payload_sha256 = canonical_sha256({"tool": "append_ledger", "path": rel_path, "entry": entry})
         try:
             decision, detail = self.state_store.reconcile_side_effect(
                 side_effect_id=side_effect_id,
                 payload_sha256=payload_sha256,
-                disk_check_fn=lambda sid: self._check_ledger_on_disk(rel_path, sid),
+                disk_check_fn=lambda sid: self._check_ledger_on_disk(
+                    rel_path, sid, timeout_sec=max(0.0, deadline - time.monotonic())
+                ),
                 verifiable_local=True,
+            )
+        except FileOperationTimeoutError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "TIMEOUT_EXCEEDED",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="ERROR",
+                error_code="TIMEOUT_EXCEEDED",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+        except PathEscapeError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "PATH_OUT_OF_SANDBOX",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="PATH_OUT_OF_SANDBOX",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
             )
         except CorruptedPersistenceError as exc:
             audit = self._record_audit(
@@ -701,13 +859,53 @@ class ToolGateway:
         persisted_entry = dict(entry)
         persisted_entry["side_effect_id"] = side_effect_id
         persisted_entry["_payload_sha256"] = payload_sha256
+        try:
+            write_confined_text(
+                self.sandbox_root,
+                rel_path,
+                json.dumps(persisted_entry, ensure_ascii=False, sort_keys=True) + "\n",
+                append=True,
+                timeout_sec=max(0.0, deadline - time.monotonic()),
+            )
+        except FileOperationTimeoutError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "TIMEOUT_EXCEEDED",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="ERROR",
+                error_code="TIMEOUT_EXCEEDED",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
+        except PathEscapeError as exc:
+            audit = self._record_audit(
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": "PATH_OUT_OF_SANDBOX",
+                    "requested_path": rel_path,
+                }
+            )
+            return ToolOutcome(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                status="DENIED",
+                error_code="PATH_OUT_OF_SANDBOX",
+                error_message=str(exc),
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                audit_event=audit,
+            )
         self.write_tool_calls += 1
-        write_confined_text(
-            self.sandbox_root,
-            rel_path,
-            json.dumps(persisted_entry, ensure_ascii=False, sort_keys=True) + "\n",
-            append=True,
-        )
         self._trigger_crash_hook(side_effect_id, "after_write_before_commit")
 
         # Phase 3: Durable WAL COMMITTED (fsync)
@@ -811,8 +1009,9 @@ class ToolGateway:
             audit_event=audit,
         )
 
-    def _tool_batch_overwrite(self, call: ToolCall, t0: float, _timeout: float) -> ToolOutcome:
+    def _tool_batch_overwrite(self, call: ToolCall, t0: float, timeout_sec: float) -> ToolOutcome:
         """R2_APPROVAL_REQUIRED tool enforcing cryptographic single-use ApprovalGrant (R04)."""
+        deadline = time.monotonic() + max(0.0, float(timeout_sec))
         updates = call.arguments["updates"]
         if not isinstance(updates, dict) or not updates:
             audit = self._record_audit(
@@ -946,10 +1145,79 @@ class ToolGateway:
                     audit_event=audit,
                 )
 
+        for rel_path in resolved_targets:
+            if self._is_protected_readonly_path(rel_path):
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": "PROTECTED_READONLY_PATH",
+                        "requested_path": rel_path,
+                        "grant_id": grant.grant_id,
+                    }
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="DENIED",
+                    error_code="PROTECTED_READONLY_PATH",
+                    error_message=f"Refused batch_overwrite to protected readonly path: {rel_path}",
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
+
         written: list[str] = []
         for rel_path in sorted(updates.keys()):
+            try:
+                write_confined_text(
+                    self.sandbox_root,
+                    rel_path,
+                    str(updates[rel_path]),
+                    append=False,
+                    timeout_sec=max(0.0, deadline - time.monotonic()),
+                )
+            except FileOperationTimeoutError as exc:
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": "TIMEOUT_EXCEEDED",
+                        "requested_path": rel_path,
+                        "written_before_timeout": sorted(written),
+                    }
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="ERROR",
+                    error_code="TIMEOUT_EXCEEDED",
+                    error_message=str(exc),
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
+            except PathEscapeError as exc:
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": "PATH_OUT_OF_SANDBOX",
+                        "requested_path": rel_path,
+                        "written_before_error": sorted(written),
+                    }
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="DENIED",
+                    error_code="PATH_OUT_OF_SANDBOX",
+                    error_message=str(exc),
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
             self.write_tool_calls += 1
-            write_confined_text(self.sandbox_root, rel_path, str(updates[rel_path]), append=False)
             written.append(rel_path)
 
         pub = grant.public_audit_view()
