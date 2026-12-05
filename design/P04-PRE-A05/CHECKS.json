@@ -2,7 +2,7 @@
   "schema_version": "p04-window-checks/v1.0-candidate",
   "window_id": "A05",
   "work_package": "P04-PRE-A05",
-  "phase_status": "PREPARED / WAITING_INPUT",
+  "phase_status": "STAGE_2_JOINT_REVIEW_COMPLETED (REMEDIATION_REQUIRED)",
   "design_checks": {
     "category": "STATIC_DESIGN_AND_CONTRACT_CHECKS_ONLY",
     "note": "Static schema, D013 constant alignment, FSM reachability, and synthetic 5-window negative-control checks executed via external isolated script p04_contract_checker.py (outside repository). These checks validate design artifacts ONLY and NEVER represent implemented runtime capabilities.",
@@ -36,9 +36,41 @@
       "result_recorded_in": "design/P04-PRE-A05/VALIDATION.log"
     },
     "stage2_five_window_joint_verification": {
-      "status": "PREPARED / WAITING_INPUT",
-      "executed": false,
-      "reason": "Awaiting GPT dispatch of fixed approved remote commit SHAs for A01, A02, A03, and A04. Floating branches are strictly forbidden; no joint verification is fabricated."
+      "status": "EXECUTED_READ_ONLY_FAIL_REMEDIATION_REQUIRED",
+      "executed": true,
+      "fixed_input_commits": {
+        "A01": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
+        "A02": "807800777f929ed59db26b3368746701579cd827",
+        "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
+        "A04": "3d5339317cff182373dc80e00b60108ea36c0942",
+        "A05": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47"
+      },
+      "commit_blob_binding_verified": true,
+      "original_unmodified_checker_v1": {
+        "script_sha256": "cde58dac6065a1b4664e9be788ac377ebb3b58c770d34acaa8331d025dc66e4e",
+        "status": "FAIL",
+        "blocking_defects_count": 109,
+        "note": "Unmodified Stage-1 checker output preserved verbatim in ZIP raw_results/orig_stage2_result.json; includes v1 false positives documented in IC01-CHK-01."
+      },
+      "hardened_checker_v2_isolated": {
+        "status": "FAIL",
+        "commit_blob_binding_verified": true,
+        "cw01_to_cw09_pass_map": {
+          "CW-02": false,
+          "CW-01": false,
+          "CW-03": false,
+          "CW-04": true,
+          "CW-05": true,
+          "CW-06": true,
+          "CW-07": true,
+          "CW-08": true,
+          "CW-09": true
+        },
+        "true_init_deadlock_cycles": [],
+        "v2_regression_tests": "4/4 PASS (includes 1-byte disk tamper rejection DISK_BLOB_MISMATCH)",
+        "diff_artifact_in_zip": "raw_results/checker_v1_to_v2.diff"
+      },
+      "joint_review_verdict": "FAIL / REMEDIATION_REQUIRED_BEFORE_P04_CANDIDATE_CLOSURE (5 P04-candidate blockers: IC01-CF-01..04, IC01-GOV-01; 11 P05/formal-freeze blockers; 0 true init deadlocks)"
     }
   },
   "runtime_tests": {

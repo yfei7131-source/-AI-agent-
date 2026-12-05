@@ -2,17 +2,19 @@
   "schema_version": "p04-window-dependencies/v1.0-candidate",
   "window_id": "A05",
   "work_package": "P04-PRE-A05",
-  "phase_status": "PREPARED / WAITING_INPUT",
+  "phase_status": "STAGE_2_JOINT_REVIEW_COMPLETED (REMEDIATION_REQUIRED)",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
   "joint_verification_input_status": {
-    "stage": "STAGE_1_COMPLETE_WAITING_STAGE_2_FIXED_COMMITS",
+    "stage": "STAGE_2_EXECUTED_READ_ONLY_ON_FIXED_COMMITS",
     "floating_branch_selection_forbidden": true,
+    "commit_blob_binding_verified": true,
     "required_fixed_remote_commits": {
-      "A01": "WAITING_CENTRAL_DISPATCH",
-      "A02": "WAITING_CENTRAL_DISPATCH",
-      "A03": "WAITING_CENTRAL_DISPATCH",
-      "A04": "WAITING_CENTRAL_DISPATCH"
+      "A01": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
+      "A02": "807800777f929ed59db26b3368746701579cd827",
+      "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
+      "A04": "3d5339317cff182373dc80e00b60108ea36c0942",
+      "A05": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47"
     }
   },
   "dependencies": [
@@ -239,6 +241,25 @@
           "summary": "Stage-2 MUST verify crash recovery order is strictly WAL reconciliation -> checkpoint verification -> evidence blob/anchor SHA-256 verification -> context rebuild, with fail-closed behavior on any corrupted artifact."
         }
       ]
+    },
+    {
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "provider_window": "A02",
+      "consumer_window": "A05",
+      "version_requirement": ">=1.0.0-candidate,<2.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.EvaluatorContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Unified O_NOFOLLOW|O_NONBLOCK + S_ISREG + bounded-timeout confined file guard used by Evaluator to inspect sandbox artifacts and untrusted model line anchors safely.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-01",
+          "severity": "P0_CRITICAL",
+          "status": "OPEN_BLOCKS_P04_CANDIDATE_CLOSURE",
+          "summary": "A02 declared A02.ConfinedPathGuard.v1 as a 5th interface (18 total across A01-A05), which is missing from A01.INTERFACE_REGISTRY.v1; register as A02.ConfinedPathGuardContract under A02."
+        }
+      ]
     }
   ],
   "acceptance_matrix_summary": {
@@ -311,5 +332,36 @@
         "CW-09"
       ]
     }
+  },
+  "ic01_deduplicated_conflict_matrix_summary": {
+    "total_deduplicated_conflicts": 14,
+    "summary_by_category": {
+      "NEW_DESIGN_CONFLICT": 8,
+      "KNOWN_HISTORICAL_ISSUE": 2,
+      "GOVERNANCE_TEST_FIXTURE_DEFECT": 1,
+      "CHECKER_DEFECT_AND_FALSE_POSITIVE": 1,
+      "UPSTREAM_BLOCK": 2
+    },
+    "blocking_p04_candidate_closure_ids": [
+      "IC01-CF-01",
+      "IC01-CF-02",
+      "IC01-CF-03",
+      "IC01-CF-04",
+      "IC01-GOV-01"
+    ],
+    "blocking_p05_or_p04_formal_freeze_ids": [
+      "IC01-CF-01",
+      "IC01-CF-02",
+      "IC01-CF-03",
+      "IC01-CF-05",
+      "IC01-CF-06",
+      "IC01-CF-07",
+      "IC01-CF-08",
+      "IC01-HIST-01",
+      "IC01-HIST-02",
+      "IC01-UP-01",
+      "IC01-UP-02"
+    ],
+    "full_matrix_in_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC01_A05.zip::reports/JOINT_CONFLICT_MATRIX.json"
   }
 }

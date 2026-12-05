@@ -1,66 +1,152 @@
-# PROJECT OMEGA-Agent | P04-PRE-A05 Stage-1 Validation Log
-timestamp_utc: 2026-12-05T19:24:42.377883+00:00
+# PROJECT OMEGA-Agent | P04-IC01-A05 Stage-2 Joint Interface Review Validation Log
+timestamp_utc: 2026-12-05T19:57:12.499863+00:00
 host_os_windows: Windows-11-10.0.26200-SP0
 python_version_windows: 3.14.6
 window_id: A05
-work_package: P04-PRE-A05
-phase_status: PREPARED / WAITING_INPUT
+work_package: P04-IC01-A05 (Stage-2 of P04-PRE-A05)
+phase_status: STAGE_2_JOINT_REVIEW_COMPLETED (FAIL / REMEDIATION_REQUIRED_BEFORE_P04_CANDIDATE_CLOSURE)
 technical_baseline_commit: d45f8e69039cce4f940e86f9213261e368220d6b
 governance_baseline_g_commit: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f
 handoff_contract_raw_sha256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
-version_json_lf_sha256: 9d83f6284b11464d83fdbf8d635b4b80f1401f765a1b214ff4f5cccd21106744
-stage2_joint_verification: NOT_EXECUTED (PREPARED / WAITING_INPUT for GPT-approved fixed A01-A04 commits)
-non_implementation_notice: Static design & governance checks ONLY; no src/ Runtime implemented; accepted R&D progress remains 18%.
+version_json_lf_sha256: 30ca019c681e84527d99ecaa308ec481f7e9eef170a622ff8f9770b47765c084
+fixed_input_commits: {"A01": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384", "A02": "807800777f929ed59db26b3368746701579cd827", "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2", "A04": "3d5339317cff182373dc80e00b60108ea36c0942", "A05": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47"}
+prior_stage1_commit: e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47
+prior_stage1_zip_sha256: a8023267c541f92119658e95352ebd2c7ac620776ffa60d05d8c3c8645375e43
+non_implementation_notice: Read-only joint design audit ONLY; A01-A04 untouched; no src/ Runtime; accepted R&D progress remains 18%.
 
-=== [1/4] EXTERNAL STAGE-1 CONTRACT SELF-VERIFICATION (14/14 PASS, exit_code=0) ===
+=== [1/5] FIVE-WINDOW COMMIT/TREE/BLOB BINDING VERIFICATION (5/5 WINDOWS, 30/30 BLOBS PASS) ===
 {
-  "stage": "STAGE_1_SELF_VERIFICATION",
-  "status": "PASS",
-  "phase_delivery_status": "PREPARED / WAITING_INPUT",
-  "handoff_contract_sha256_verified": true,
-  "checks_passed_count": 14,
-  "checks_failed_count": 0,
-  "checks_passed": [
-    "A05:strict_6_file_whitelist",
-    "A05:contract_schema_complete",
-    "A05:dependencies_schema_complete",
-    "A05:checks_schema_and_non_implementation_valid",
-    "A05:version_g_binding_and_lf_sha256_verified",
-    "A05:owned_domains_exact_match",
-    "A05:r4_10_canonical_types_inherited",
-    "A05:hard_gates_immutable",
-    "A05:l2_budget_immutable",
-    "A05:preserved_historical_and_upstream_statuses_exact",
-    "A05:d013_denominators_and_suite_sha256_exact",
-    "A05:canonical_9_state_fsm_reachable_and_closed",
-    "REPO:r4_public_contracts_untouched",
-    "REPO:official_18_task_suite_untouched"
-  ],
-  "checks_failed": []
+  "A01": {
+    "valid": true,
+    "commit": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
+    "tree": "425fd50680a67ff85f8990cf8b4d4dc53d71d911",
+    "diff_vs_g": 6
+  },
+  "A02": {
+    "valid": true,
+    "commit": "807800777f929ed59db26b3368746701579cd827",
+    "tree": "b771a379affb85311beafd855ec3aec41d039005",
+    "diff_vs_g": 6
+  },
+  "A03": {
+    "valid": true,
+    "commit": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
+    "tree": "8cdbdc4dcf882443eaa1989902fe1d4f35cd4ef6",
+    "diff_vs_g": 6
+  },
+  "A04": {
+    "valid": true,
+    "commit": "3d5339317cff182373dc80e00b60108ea36c0942",
+    "tree": "51d524e8a50475e71ca58f1c9516158d7abdab36",
+    "diff_vs_g": 6
+  },
+  "A05": {
+    "valid": true,
+    "commit": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47",
+    "tree": "a9ef8f3881d17270bc586de74aeec0121a0e47a3",
+    "diff_vs_g": 6
+  }
 }
 
-=== [2/4] EXTERNAL CHECKER UNIT & 10-CASE SYNTHETIC NEGATIVE-CONTROL SUITE (14/14 PASS, exit_code=0) ===
-test_01_handoff_contract_hash_verified_and_tamper_rejected (test_p04_contract_checker.TestP04ContractChecker.test_01_handoff_contract_hash_verified_and_tamper_rejected) ... ok
-test_02_live_stage1_a05_self_verification_passes (test_p04_contract_checker.TestP04ContractChecker.test_02_live_stage1_a05_self_verification_passes) ... ok
-test_03_stage2_fails_closed_when_fixed_commits_missing (test_p04_contract_checker.TestP04ContractChecker.test_03_stage2_fails_closed_when_fixed_commits_missing) ... ok
-test_04_synthetic_five_window_positive_passes_all_cw01_to_cw09 (test_p04_contract_checker.TestP04ContractChecker.test_04_synthetic_five_window_positive_passes_all_cw01_to_cw09) ... ok
-test_05_neg01_cw01_interface_collision_detected (test_p04_contract_checker.TestP04ContractChecker.test_05_neg01_cw01_interface_collision_detected) ... ok
-test_06_neg02_cw02_wrong_governance_g_commit_detected (test_p04_contract_checker.TestP04ContractChecker.test_06_neg02_cw02_wrong_governance_g_commit_detected) ... ok
-test_07_neg03_cw03_circular_dependency_detected (test_p04_contract_checker.TestP04ContractChecker.test_07_neg03_cw03_circular_dependency_detected) ... ok
-test_08_neg04_cw04_illegal_path_dependent_fsm_state_detected (test_p04_contract_checker.TestP04ContractChecker.test_08_neg04_cw04_illegal_path_dependent_fsm_state_detected) ... ok
-test_09_neg05_cw05_l2_budget_relaxation_detected (test_p04_contract_checker.TestP04ContractChecker.test_09_neg05_cw05_l2_budget_relaxation_detected) ... ok
-test_10_neg06_cw06_checkpoint_before_wal_recovery_order_detected (test_p04_contract_checker.TestP04ContractChecker.test_10_neg06_cw06_checkpoint_before_wal_recovery_order_detected) ... ok
-test_11_neg07_cw07_a03_missing_c2_exit_codes_detected (test_p04_contract_checker.TestP04ContractChecker.test_11_neg07_cw07_a03_missing_c2_exit_codes_detected) ... ok
-test_12_neg08_cw08_missing_failure_path_detected (test_p04_contract_checker.TestP04ContractChecker.test_12_neg08_cw08_missing_failure_path_detected) ... ok
-test_13_neg09_cw09_tampered_hard_gate_and_false_implementation_claim_detected (test_p04_contract_checker.TestP04ContractChecker.test_13_neg09_cw09_tampered_hard_gate_and_false_implementation_claim_detected) ... ok
-test_14_neg10_version_lf_sha256_tamper_detected (test_p04_contract_checker.TestP04ContractChecker.test_14_neg10_version_lf_sha256_tamper_detected) ... ok
+=== [2/5] ORIGINAL UNMODIFIED STAGE-2 CHECKER v1 SUMMARY (status=FAIL, preserved raw in ZIP) ===
+{
+  "CW-02": {
+    "pass": false,
+    "error_count": 46
+  },
+  "CW-01": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-03": {
+    "pass": false,
+    "error_count": 63
+  },
+  "CW-04": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-05": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-06": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-07": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-08": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-09": {
+    "pass": true,
+    "error_count": 0
+  }
+}
+
+=== [3/5] HARDENED STAGE-2 CHECKER v2 SUMMARY & 4/4 REGRESSION SUITE (status=FAIL on real CW-01/02/03; CW-04..09 PASS) ===
+{
+  "CW-02": {
+    "pass": false,
+    "error_count": 4
+  },
+  "CW-01": {
+    "pass": false,
+    "error_count": 16
+  },
+  "CW-03": {
+    "pass": false,
+    "error_count": 81
+  },
+  "CW-04": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-05": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-06": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-07": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-08": {
+    "pass": true,
+    "error_count": 0
+  },
+  "CW-09": {
+    "pass": true,
+    "error_count": 0
+  }
+}
+
+test_01_real_five_window_commit_blob_binding_passes_and_tamper_rejected (test_p04_contract_checker.TestHardenedCheckerV2.test_01_real_five_window_commit_blob_binding_passes_and_tamper_rejected) ... ok
+
+test_02_real_five_window_stage2_identifies_exact_ic01_defects_without_v1_false_positives (test_p04_contract_checker.TestHardenedCheckerV2.test_02_real_five_window_stage2_identifies_exact_ic01_defects_without_v1_false_positives) ... ok
+
+test_03_semver_caret_bare_and_prose_rejection (test_p04_contract_checker.TestHardenedCheckerV2.test_03_semver_caret_bare_and_prose_rejection) ... ok
+
+test_04_false_non_implementation_claim_still_rejected (test_p04_contract_checker.TestHardenedCheckerV2.test_04_false_non_implementation_claim_still_rejected) ... ok
+
+
 
 ----------------------------------------------------------------------
-Ran 14 tests in 0.900s
+
+Ran 4 tests in 6.560s
+
+
 
 OK
 
-=== [3/4] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WSL2 LINUX EXT4 (21/21 PASS, exit_code=0) ===
+=== [4/5] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WSL2 LINUX EXT4 (21/21 PASS, exit_code=0) ===
 test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
 test_agents_prd_readme_and_delivery_doc (tests.validate_p01_specs.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
 test_decisions_md_confirmed_adrs (tests.validate_p01_specs.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
@@ -87,15 +173,11 @@ test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests
 G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... ok
 
 ----------------------------------------------------------------------
-Ran 21 tests in 1.520s
+Ran 21 tests in 1.190s
 
 OK
 
-=== [4/4] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WINDOWS NTFS (exit_code=1, OBS-GOV-TEST-01 HONEST RECORD) ===
-NOTE (OBS-GOV-TEST-01): On case-insensitive Windows NTFS, once design/P04-PRE-A05/ exists, tests/validate_p01_specs.py
-test_p04_gov_07 copies live design/ then creates Design/ without first removing root/design. NTFS reuses lowercase design/,
-so validate_all() still rejects hidden.pyc (Unauthorized file found outside repository whitelist) rather than matching
-the uppercase-directory regex. tests/validate_p01_specs.py is read-only and intentionally untouched by A05.
+=== [5/5] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WINDOWS NTFS (exit_code=1, IC01-GOV-01 HONEST RECORD) ===
 test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
 test_agents_prd_readme_and_delivery_doc (tests.validate_p01_specs.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
 test_decisions_md_confirmed_adrs (tests.validate_p01_specs.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
@@ -142,6 +224,6 @@ Traceback (most recent call last):
 AssertionError: "Non-canonical case variant of design/ directory forbidden" does not match "Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc"
 
 ----------------------------------------------------------------------
-Ran 21 tests in 24.382s
+Ran 21 tests in 27.292s
 
 FAILED (failures=1)

@@ -1,6 +1,6 @@
 # PROJECT Ω-Agent｜P04-PRE-A05 独立评测契约、接口验收体系及五窗口联合设计验证方案
 
-> **文档状态**：`CANDIDATE / PREPARED / WAITING_INPUT`（第一阶段独立验收体系设计；**非正式产品 Runtime 实现**，不推进已验收研发进度，正式进度维持 **`18%`**，不提前冻结 `P04`，不启动 `P05`）。
+> **文档状态**：`CANDIDATE / STAGE_2_JOINT_REVIEW_COMPLETED (REMEDIATION_REQUIRED)`（已完成第二阶段五窗口只读联合接口评审；**非正式产品 Runtime 实现**，不推进已验收研发进度，正式进度维持 **`18%`**，不提前冻结 `P04`，不启动 `P05`）。
 > - **执行窗口**：`OMEGA-AGENT-A05-独立工程验证`
 > - **唯一授权写入目录**：`design/P04-PRE-A05/`（严格 6 文件白名单：`DESIGN.md`、`CONTRACT.json`、`DEPENDENCIES.json`、`CHECKS.json`、`VERSION.json`、`VALIDATION.log`）
 > - **固定技术基线（`P02-CLOSE`）**：`d45f8e69039cce4f940e86f9213261e368220d6b`（Tree：`e44e6c4652d7bf73c84ddba87b86b30091996be5`；R4 `experiments/P02-01/runner/contracts.py` LF SHA-256：`cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c`）
@@ -117,3 +117,24 @@
 - **不可放宽硬门禁**：`SRVR == 0%`、`TECR == 100%`、`FSR == 0%`、非幂等重复副作用 `== 0`；L2 单任务预算 `<= 100k Tokens`、`<= USD 0.50`、`<= 300 秒`。
 - **历史与上游状态原样保留**：`A03` 直连 R4 保持 `FAIL (TECR 22/39)`；`A04` 保持 `CANDIDATE`；`benchmarks/task_suite_v0.json` 18 题保持 `NOT_RUN`；`Layer2` 真实模型实验保持 `BLOCKED`；`P03` 与 `P08` 保持 `BLOCKED / GATED BY UPSTREAM`；目标硬件指标保持 `UNKNOWN`；产品发布状态保持 `NOT FROZEN / NOT RELEASED`；已验收研发进度严格保持 **`18%`**。
 - **非实现声明**：本目录全部内容均为 P04 候选架构与验收契约设计文档，不代表 `src/` 正式产品 Runtime 已实现，不代替 GPT 独立验收，不自行判定 P04 通过，不启动 P05。
+
+## 6. 第二阶段（P04-IC01-A05）五窗口联合接口独立评审结果
+
+- **评审状态**：`FAIL / REMEDIATION_REQUIRED_BEFORE_P04_CANDIDATE_CLOSURE`（已核实五窗口固定提交 Commit/Tree/Blob 100% 一致，零浮动分支、零跨窗口代改；不自行宣布 P04 验收通过，不启动 P05，正式研发进度严格维持 **`18%`**）。
+- **固定五窗口受测版本**：
+  - `A01`：`276ac50aa6bcde48edb9c89ca2bd9e2b07040384`（Tree `425fd50680a67ff85f8990cf8b4d4dc53d71d911`）
+  - `A02`：`807800777f929ed59db26b3368746701579cd827`（Tree `b771a379affb85311beafd855ec3aec41d039005`）
+  - `A03`：`3a5f4c7aef32dec935e128079fcd08bdb66d0da2`（Tree `8cdbdc4dcf882443eaa1989902fe1d4f35cd4ef6`）
+  - `A04`：`3d5339317cff182373dc80e00b60108ea36c0942`（Tree `51d524e8a50475e71ca58f1c9516158d7abdab36`）
+  - `A05`：`e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47`（Tree `a9ef8f3881d17270bc586de74aeec0121a0e47a3`）
+- **六项专项核查（`IC01-01`–`IC01-06`）摘要**：
+  1. **`IC01-01`（接口 ID 命名分裂）**：五窗口 18 项接口存在 4 套不兼容命名（导致 48 处原名断链），且 A02 独立拆出的 `A02.ConfinedPathGuard.v1` 未纳入 A01 17 项注册表；建议统一采用无版本后缀的 `<WINDOW_ID>.<CanonicalDomainName>`（18 项标准映射表随交付 ZIP `reports/CANONICAL_INTERFACE_ID_MAP.md` 提供）。
+  2. **`IC01-02`（版本与字段兼容性）**：`version_requirement` 混入非机器可解析自然语言且版本号跨 `0.1.0`/`0.4.0`/`1.0.0` 分裂；严禁仅改版本号掩盖 `ModelAdapter.decide(context_packet)`、`RETRIEVE_EVIDENCE`、`32000` vs `32768` 输入上限、R2 `batch_overwrite` 3 阶段 WAL 及 WAL 优先恢复顺序等真实字段对齐点。
+  3. **`IC01-03`（依赖方向、复合 ID 与循环依赖分级）**：A02 混入 4 条提供方约束（含 2 条 `+` 复合 ID），A04 混入 3 条提供方约束；按消费方拉取与接口级分层分析，**零真实初始化死锁**（无环初始化链：`PublicTypesRegistry -> StateStoreWAL -> ApprovalAuthority -> ToolGateway -> AgentRuntime`），运行时验证/纠错回路属合法反馈流，原版 v1 的 6 条窗口级循环属误判。
+  4. **`IC01-04`（Windows/WSL2 治理失败归因）**：5 窗口 `TestLiveRepositorySpecs`（6/6）与 `TestMutationInterception`（8/8）双平台 100% 通过，校验器核心逻辑零缺陷；A01（Win 19/21）、A02/A03/A05（Win 20/21）、A04（Win 20/21 + WSL2 20/21）失败均源于 `tests/validate_p01_specs.py` `test_p04_gov_06/07`（及合并后的 `gov_04`）未在变异前清理拷贝自 live 仓库的 `root/design`（建议独立治理微 PR `P04-GOV-01-R3` 4 行修复，本轮零改动）。
+  5. **`IC01-05`（历史源码引用真实性）**：全部 18 项接口 `CONTRACT.json` Python 符号 100% 存在；实锤定位 `A01/DEPENDENCIES.json` 3 处错误引用：`#L28` 不存在的 `runner/linux_sandbox.py`（实为 `runner/sandbox.py`）、`#L179` 不存在的 `runner/audit.py`（实为 `runner/tecr_verifier.py` + `experiments/P02-PREP-A05/verifier/`）、`#L19` 将 R2 `SECURITY_VERIFICATION_REPORT.md` 误标为 R4（实为 `research/P02-VERIFY-A02-R4/evidence/FINAL_SECURITY_REPORT.md`）。
+  6. **`IC01-06`（A05 检查器加固与对照）**：原版 v1 缺少 Commit/Tree/Blob 真实一致性校验且含误报；已在仓库外隔离副本完成 v2 加固（保留原版结果、`checker_v1_to_v2.diff` 与 4/4 回归测试，含 1 字节磁盘篡改拦截验证）。
+- **去重冲突矩阵汇总（共 14 项，详见交付 ZIP `reports/JOINT_CONFLICT_MATRIX.md` / `.json`）**：
+  - **阻塞 P04 候选收口（5 项）**：`IC01-CF-01`、`IC01-CF-02`、`IC01-CF-03`、`IC01-CF-04`、`IC01-GOV-01`。
+  - **阻塞 P05 准入或 P04 正式冻结（11 项）**：`IC01-CF-01`、`IC01-CF-02`、`IC01-CF-03`、`IC01-CF-05`、`IC01-CF-06`、`IC01-CF-07`、`IC01-CF-08`、`IC01-HIST-01`（A03 历史 `TECR 22/39 FAIL`）、`IC01-HIST-02`（A04 `CANDIDATE`）、`IC01-UP-01`（P03/P08 双上游阻塞）、`IC01-UP-02`（Layer2 `BLOCKED` / 18 题 `NOT_RUN`）。
+  - **隔离副本已闭环（1 项）**：`IC01-CHK-01`（A05 检查器 v1→v2）。

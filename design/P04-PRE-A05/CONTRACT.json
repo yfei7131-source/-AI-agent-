@@ -2,7 +2,7 @@
   "schema_version": "p04-window-contract/v1.0-candidate",
   "window_id": "A05",
   "work_package": "P04-PRE-A05",
-  "status": "CANDIDATE / PREPARED / WAITING_INPUT",
+  "status": "CANDIDATE / STAGE_2_JOINT_REVIEW_COMPLETED (REMEDIATION_REQUIRED)",
   "design_only_non_implementation": true,
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
@@ -346,6 +346,13 @@
         "versioning_scheme": "SemVer 2.0.0 (pre-1.0 candidate)",
         "backward_compatibility": "Strict M7 payload verification is enabled by default for P04/P05+; historical R1 readonly mode remains opt-in only for archival regression.",
         "threshold_immutability": "D013 thresholds and L2 caps are frozen constants; any change requires explicit user-approved ADR superseding D013."
+      },
+      "p05_trace_event_extensions_candidate": {
+        "non_m_reg_context_events": [
+          "evidence_cache_hit",
+          "evidence_retrieval"
+        ],
+        "rule": "Recorded in hash-chained trace.jsonl with byte/latency/evidence_id metadata without incrementing external regular tool denominator M_reg (addresses IC01-CF-07 / CONF-A04-A05-01)."
       }
     },
     {
@@ -438,6 +445,12 @@
         "versioning_scheme": "SemVer 2.0.0 (pre-1.0 candidate)",
         "backward_compatibility": "CW-01..CW-09 check IDs are stable; additional checks in Stage 2 or later revisions must append CW-10+ without relaxing CW-01..CW-09.",
         "stage2_delivery_policy": "When Stage 2 completes, updates OMEGA_AGENT_P04_PRE_A05.zip while retaining Stage-1 version & SHA-256 delivery record."
+      },
+      "ic01_canonical_naming_recommendation": {
+        "standard_format": "<WINDOW_ID>.<CanonicalDomainName>",
+        "total_p04_interfaces": 18,
+        "includes_a02_split_interface": "A02.ConfinedPathGuardContract",
+        "commit_blob_binding_verification": "MANDATORY (v2 hardened checker verifies git commit, ancestry from G, diff scope, and byte-for-byte blob SHA-256 against exported disk files)."
       }
     }
   ]
