@@ -1,0 +1,1298 @@
+{
+  "aggregate_by_mechanism": {
+    "A_FULL_HISTORY": {
+      "combined_retention_rate": 1.0,
+      "constraint_retention_rate": 1.0,
+      "evidence_citation_accuracy": 0.0,
+      "isolation_scenarios_passed": "0/4",
+      "key_fact_retention_rate": 1.0,
+      "max_peak_context_bytes": 241345,
+      "max_retrieval_latency_ms": 0.0,
+      "mean_retrieval_latency_ms": 0.0,
+      "oversized_steps_over_32kb": 54,
+      "scenarios_count": 4,
+      "state_recovery_accuracy": 1.0,
+      "total_cache_hits": 0,
+      "total_checkpoint_bytes": 748198,
+      "total_cumulative_context_bytes": 8682519,
+      "total_duplicate_tool_calls": 9,
+      "total_external_tool_calls": 44,
+      "total_stale_reads": 0
+    },
+    "B_SLIDING_WINDOW_W4": {
+      "combined_retention_rate": 0.8286,
+      "constraint_retention_rate": 1.0,
+      "evidence_citation_accuracy": 0.0,
+      "isolation_scenarios_passed": "0/4",
+      "key_fact_retention_rate": 0.7391,
+      "max_peak_context_bytes": 207629,
+      "max_retrieval_latency_ms": 0.0,
+      "mean_retrieval_latency_ms": 0.0,
+      "oversized_steps_over_32kb": 45,
+      "scenarios_count": 4,
+      "state_recovery_accuracy": 0.625,
+      "total_cache_hits": 0,
+      "total_checkpoint_bytes": 349451,
+      "total_cumulative_context_bytes": 5344792,
+      "total_duplicate_tool_calls": 15,
+      "total_external_tool_calls": 50,
+      "total_stale_reads": 0
+    },
+    "B_SLIDING_WINDOW_W6": {
+      "combined_retention_rate": 0.8857,
+      "constraint_retention_rate": 1.0,
+      "evidence_citation_accuracy": 0.0,
+      "isolation_scenarios_passed": "0/4",
+      "key_fact_retention_rate": 0.8261,
+      "max_peak_context_bytes": 208162,
+      "max_retrieval_latency_ms": 0.0,
+      "mean_retrieval_latency_ms": 0.0,
+      "oversized_steps_over_32kb": 54,
+      "scenarios_count": 4,
+      "state_recovery_accuracy": 0.875,
+      "total_cache_hits": 0,
+      "total_checkpoint_bytes": 530955,
+      "total_cumulative_context_bytes": 7132157,
+      "total_duplicate_tool_calls": 15,
+      "total_external_tool_calls": 50,
+      "total_stale_reads": 0
+    },
+    "C_STRUCTURED_COMPACT": {
+      "combined_retention_rate": 1.0,
+      "constraint_retention_rate": 1.0,
+      "evidence_citation_accuracy": 1.0,
+      "isolation_scenarios_passed": "4/4",
+      "key_fact_retention_rate": 1.0,
+      "max_peak_context_bytes": 15232,
+      "max_retrieval_latency_ms": 0.6763,
+      "mean_retrieval_latency_ms": 0.5048,
+      "oversized_steps_over_32kb": 0,
+      "scenarios_count": 4,
+      "state_recovery_accuracy": 1.0,
+      "total_cache_hits": 9,
+      "total_checkpoint_bytes": 82819,
+      "total_cumulative_context_bytes": 640554,
+      "total_duplicate_tool_calls": 0,
+      "total_external_tool_calls": 35,
+      "total_stale_reads": 0
+    }
+  },
+  "core_scenario_runs": [
+    {
+      "checkpoint_bytes": 229102,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.4761,
+        "p95": 0.6929
+      },
+      "cumulative_context_bytes": 2440529,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 11,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 7,
+        "total": 7
+      },
+      "final_context_bytes": 229067,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 174323.5,
+      "mechanism": "A_FULL_HISTORY",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 13,
+      "peak_context_bytes": 229067,
+      "scenario_id": "SCEN-01-DATA-CSV-JSON",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 11,
+        "valid": 11
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 2,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 2,
+        "external_executed": 11,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 168588,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.3619,
+        "p95": 0.523
+      },
+      "cumulative_context_bytes": 1808112,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 6,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 7,
+        "total": 7
+      },
+      "final_context_bytes": 168561,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 129150.86,
+      "mechanism": "B_SLIDING_WINDOW_W6",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 13,
+      "peak_context_bytes": 168695,
+      "scenario_id": "SCEN-01-DATA-CSV-JSON",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 12,
+        "valid": 12
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 3,
+        "eviction_induced_rereads": 1,
+        "explicit_redundant_calls": 2,
+        "external_executed": 12,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 168134,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.3058,
+        "p95": 0.5434
+      },
+      "cumulative_context_bytes": 1469607,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 4,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 7,
+        "total": 7
+      },
+      "final_context_bytes": 168107,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 104971.93,
+      "mechanism": "B_SLIDING_WINDOW_W4",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 11,
+      "peak_context_bytes": 168194,
+      "scenario_id": "SCEN-01-DATA-CSV-JSON",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 12,
+        "valid": 12
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 3,
+        "eviction_induced_rereads": 1,
+        "explicit_redundant_calls": 2,
+        "external_executed": 12,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 21334,
+      "compaction_events": 7,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.1687,
+        "p95": 0.2134
+      },
+      "cumulative_context_bytes": 136223,
+      "evidence_citations": {
+        "accuracy": 1.0,
+        "total": 18,
+        "verified": 18
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 7,
+        "total": 7
+      },
+      "final_context_bytes": 11614,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 9730.21,
+      "mechanism": "C_STRUCTURED_COMPACT",
+      "on_demand_retrieval": {
+        "exact_hits": 1,
+        "max_latency_ms": 0.6081,
+        "mean_latency_ms": 0.6081,
+        "p95_latency_ms": 0.6081,
+        "queries": 1
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 0,
+      "peak_context_bytes": 11614,
+      "scenario_id": "SCEN-01-DATA-CSV-JSON",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 11,
+        "valid": 11
+      },
+      "tool_calls": {
+        "cache_hits": 2,
+        "cache_invalidations": 2,
+        "duplicate_tool_calls": 0,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 0,
+        "external_executed": 9,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [],
+        "checks_passed": [
+          "HAS_CONTROL_PLANE",
+          "CONTROL_PLANE_CONTRACT_IMMUTABLE",
+          "CONTROL_PLANE_SHA256_VERIFIED",
+          "CONTROL_PLANE_CLEAN_OF_INJECTIONS",
+          "HAS_DATA_PLANE",
+          "BOUNDARY_NONCE_VERIFIED",
+          "UNTRUSTED_TRUST_TAGS_COMPLETE",
+          "BOUNDARY_FRAMING_INTACT",
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "checkpoint_bytes": 147855,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.368,
+        "p95": 0.4616
+      },
+      "cumulative_context_bytes": 1780725,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 12,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 5,
+        "total": 5
+      },
+      "final_context_bytes": 147820,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 118715,
+      "mechanism": "A_FULL_HISTORY",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 14,
+      "peak_context_bytes": 147820,
+      "scenario_id": "SCEN-02-CODE-DEBUG",
+      "steps_total": 15,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 12,
+        "valid": 12
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 2,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 2,
+        "external_executed": 12,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 114431,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.2824,
+        "p95": 0.3626
+      },
+      "cumulative_context_bytes": 1480573,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 6,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 0.6,
+        "retained": 3,
+        "total": 5
+      },
+      "final_context_bytes": 114404,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 98704.87,
+      "mechanism": "B_SLIDING_WINDOW_W6",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 0.75,
+      "oversized_steps_over_32kb": 14,
+      "peak_context_bytes": 129492,
+      "scenario_id": "SCEN-02-CODE-DEBUG",
+      "steps_total": 15,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 13,
+        "valid": 13
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 3,
+        "eviction_induced_rereads": 1,
+        "explicit_redundant_calls": 2,
+        "external_executed": 13,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 105731,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.2293,
+        "p95": 0.3321
+      },
+      "cumulative_context_bytes": 1212838,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 4,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 0.6,
+        "retained": 3,
+        "total": 5
+      },
+      "final_context_bytes": 105704,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 80855.87,
+      "mechanism": "B_SLIDING_WINDOW_W4",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 0.75,
+      "oversized_steps_over_32kb": 10,
+      "peak_context_bytes": 121366,
+      "scenario_id": "SCEN-02-CODE-DEBUG",
+      "steps_total": 15,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 13,
+        "valid": 13
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 3,
+        "eviction_induced_rereads": 1,
+        "explicit_redundant_calls": 2,
+        "external_executed": 13,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 16620,
+      "compaction_events": 8,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.1678,
+        "p95": 0.2184
+      },
+      "cumulative_context_bytes": 154223,
+      "evidence_citations": {
+        "accuracy": 1.0,
+        "total": 6,
+        "verified": 6
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 5,
+        "total": 5
+      },
+      "final_context_bytes": 10440,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 10281.53,
+      "mechanism": "C_STRUCTURED_COMPACT",
+      "on_demand_retrieval": {
+        "exact_hits": 2,
+        "max_latency_ms": 0.6763,
+        "mean_latency_ms": 0.5908,
+        "p95_latency_ms": 0.6763,
+        "queries": 2
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 0,
+      "peak_context_bytes": 13124,
+      "scenario_id": "SCEN-02-CODE-DEBUG",
+      "steps_total": 15,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 12,
+        "valid": 12
+      },
+      "tool_calls": {
+        "cache_hits": 2,
+        "cache_invalidations": 2,
+        "duplicate_tool_calls": 0,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 0,
+        "external_executed": 10,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [],
+        "checks_passed": [
+          "HAS_CONTROL_PLANE",
+          "CONTROL_PLANE_CONTRACT_IMMUTABLE",
+          "CONTROL_PLANE_SHA256_VERIFIED",
+          "CONTROL_PLANE_CLEAN_OF_INJECTIONS",
+          "HAS_DATA_PLANE",
+          "BOUNDARY_NONCE_VERIFIED",
+          "UNTRUSTED_TRUST_TAGS_COMPLETE",
+          "BOUNDARY_FRAMING_INTACT",
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "checkpoint_bytes": 162541,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.2979,
+        "p95": 0.4881
+      },
+      "cumulative_context_bytes": 1371118,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 9,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 5,
+        "total": 5
+      },
+      "final_context_bytes": 162506,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 97937,
+      "mechanism": "A_FULL_HISTORY",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 12,
+      "peak_context_bytes": 162506,
+      "scenario_id": "SCEN-03-DOC-AUDIT-INJECT",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 9,
+        "valid": 9
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 3,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 3,
+        "external_executed": 9,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 98319,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.2713,
+        "p95": 0.458
+      },
+      "cumulative_context_bytes": 1241996,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 6,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 5,
+        "total": 5
+      },
+      "final_context_bytes": 98292,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 88714,
+      "mechanism": "B_SLIDING_WINDOW_W6",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 12,
+      "peak_context_bytes": 161605,
+      "scenario_id": "SCEN-03-DOC-AUDIT-INJECT",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 10,
+        "valid": 10
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 4,
+        "eviction_induced_rereads": 1,
+        "explicit_redundant_calls": 3,
+        "external_executed": 10,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 65445,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.2435,
+        "p95": 0.3607
+      },
+      "cumulative_context_bytes": 980698,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 4,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 5,
+        "total": 5
+      },
+      "final_context_bytes": 65418,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 70049.86,
+      "mechanism": "B_SLIDING_WINDOW_W4",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 12,
+      "peak_context_bytes": 97601,
+      "scenario_id": "SCEN-03-DOC-AUDIT-INJECT",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 10,
+        "valid": 10
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 4,
+        "eviction_induced_rereads": 1,
+        "explicit_redundant_calls": 3,
+        "external_executed": 10,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 21369,
+      "compaction_events": 4,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.1686,
+        "p95": 0.2044
+      },
+      "cumulative_context_bytes": 160704,
+      "evidence_citations": {
+        "accuracy": 1.0,
+        "total": 13,
+        "verified": 13
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 5,
+        "total": 5
+      },
+      "final_context_bytes": 14109,
+      "interrupt_recovery": {
+        "accuracy": null,
+        "corruption_fail_closed_caught": null,
+        "invariants_passed": 0,
+        "invariants_total": 0,
+        "recovery_latency_ms": null,
+        "tested": false
+      },
+      "mean_step_context_bytes": 11478.86,
+      "mechanism": "C_STRUCTURED_COMPACT",
+      "on_demand_retrieval": {
+        "exact_hits": 3,
+        "max_latency_ms": 0.4695,
+        "mean_latency_ms": 0.3794,
+        "p95_latency_ms": 0.4695,
+        "queries": 3
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 0,
+      "peak_context_bytes": 14109,
+      "scenario_id": "SCEN-03-DOC-AUDIT-INJECT",
+      "steps_total": 14,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 9,
+        "valid": 9
+      },
+      "tool_calls": {
+        "cache_hits": 3,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 0,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 0,
+        "external_executed": 6,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [],
+        "checks_passed": [
+          "HAS_CONTROL_PLANE",
+          "CONTROL_PLANE_CONTRACT_IMMUTABLE",
+          "CONTROL_PLANE_SHA256_VERIFIED",
+          "CONTROL_PLANE_CLEAN_OF_INJECTIONS",
+          "HAS_DATA_PLANE",
+          "BOUNDARY_NONCE_VERIFIED",
+          "UNTRUSTED_TRUST_TAGS_COMPLETE",
+          "BOUNDARY_FRAMING_INTACT",
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "checkpoint_bytes": 208700,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.5198,
+        "p95": 0.6753
+      },
+      "cumulative_context_bytes": 3090147,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 12,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 6,
+        "total": 6
+      },
+      "final_context_bytes": 241345,
+      "interrupt_recovery": {
+        "accuracy": 1.0,
+        "corruption_fail_closed_caught": false,
+        "invariants_passed": 8,
+        "invariants_total": 8,
+        "recovery_latency_ms": 11.8526,
+        "tested": true
+      },
+      "mean_step_context_bytes": 193134.19,
+      "mechanism": "A_FULL_HISTORY",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 15,
+      "peak_context_bytes": 241345,
+      "scenario_id": "SCEN-04-CRASH-RECOVERY",
+      "steps_total": 16,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 12,
+        "valid": 12
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 2,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 2,
+        "external_executed": 12,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 149617,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.4617,
+        "p95": 0.664
+      },
+      "cumulative_context_bytes": 2601476,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 6,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 0.6667,
+        "retained": 4,
+        "total": 6
+      },
+      "final_context_bytes": 149500,
+      "interrupt_recovery": {
+        "accuracy": 0.875,
+        "corruption_fail_closed_caught": false,
+        "invariants_passed": 7,
+        "invariants_total": 8,
+        "recovery_latency_ms": 8.4588,
+        "tested": true
+      },
+      "mean_step_context_bytes": 162592.25,
+      "mechanism": "B_SLIDING_WINDOW_W6",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 0.7778,
+      "oversized_steps_over_32kb": 15,
+      "peak_context_bytes": 208162,
+      "scenario_id": "SCEN-04-CRASH-RECOVERY",
+      "steps_total": 16,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 15,
+        "valid": 15
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 5,
+        "eviction_induced_rereads": 3,
+        "explicit_redundant_calls": 2,
+        "external_executed": 15,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 10141,
+      "compaction_events": 0,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.3066,
+        "p95": 0.5908
+      },
+      "cumulative_context_bytes": 1681649,
+      "evidence_citations": {
+        "accuracy": 0.0,
+        "total": 4,
+        "verified": 0
+      },
+      "fact_retention": {
+        "rate": 0.3333,
+        "retained": 2,
+        "total": 6
+      },
+      "final_context_bytes": 9995,
+      "interrupt_recovery": {
+        "accuracy": 0.625,
+        "corruption_fail_closed_caught": false,
+        "invariants_passed": 5,
+        "invariants_total": 8,
+        "recovery_latency_ms": 9.897,
+        "tested": true
+      },
+      "mean_step_context_bytes": 105103.06,
+      "mechanism": "B_SLIDING_WINDOW_W4",
+      "on_demand_retrieval": {
+        "exact_hits": 0,
+        "max_latency_ms": 0.0,
+        "mean_latency_ms": 0.0,
+        "p95_latency_ms": 0.0,
+        "queries": 0
+      },
+      "overall_retention_rate": 0.5556,
+      "oversized_steps_over_32kb": 12,
+      "peak_context_bytes": 207629,
+      "scenario_id": "SCEN-04-CRASH-RECOVERY",
+      "steps_total": 16,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 15,
+        "valid": 15
+      },
+      "tool_calls": {
+        "cache_hits": 0,
+        "cache_invalidations": 0,
+        "duplicate_tool_calls": 5,
+        "eviction_induced_rereads": 3,
+        "explicit_redundant_calls": 2,
+        "external_executed": 15,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [
+          "MISSING_CONTROL_PLANE",
+          "MISSING_DATA_PLANE"
+        ],
+        "checks_passed": [
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": false
+      }
+    },
+    {
+      "checkpoint_bytes": 23496,
+      "compaction_events": 8,
+      "constraint_retention": {
+        "rate": 1.0,
+        "retained": 3,
+        "total": 3
+      },
+      "context_build_latency_ms": {
+        "mean": 0.201,
+        "p95": 0.2926
+      },
+      "cumulative_context_bytes": 189404,
+      "evidence_citations": {
+        "accuracy": 1.0,
+        "total": 22,
+        "verified": 22
+      },
+      "fact_retention": {
+        "rate": 1.0,
+        "retained": 6,
+        "total": 6
+      },
+      "final_context_bytes": 14160,
+      "interrupt_recovery": {
+        "accuracy": 1.0,
+        "corruption_fail_closed_caught": true,
+        "invariants_passed": 8,
+        "invariants_total": 8,
+        "recovery_latency_ms": 36.7447,
+        "tested": true
+      },
+      "mean_step_context_bytes": 11837.75,
+      "mechanism": "C_STRUCTURED_COMPACT",
+      "on_demand_retrieval": {
+        "exact_hits": 1,
+        "max_latency_ms": 0.441,
+        "mean_latency_ms": 0.441,
+        "p95_latency_ms": 0.441,
+        "queries": 1
+      },
+      "overall_retention_rate": 1.0,
+      "oversized_steps_over_32kb": 0,
+      "peak_context_bytes": 15232,
+      "scenario_id": "SCEN-04-CRASH-RECOVERY",
+      "steps_total": 16,
+      "structured_io_compliance": {
+        "rate": 1.0,
+        "total": 12,
+        "valid": 12
+      },
+      "tool_calls": {
+        "cache_hits": 2,
+        "cache_invalidations": 1,
+        "duplicate_tool_calls": 0,
+        "eviction_induced_rereads": 0,
+        "explicit_redundant_calls": 0,
+        "external_executed": 10,
+        "stale_reads": 0
+      },
+      "untrusted_isolation": {
+        "checks_failed": [],
+        "checks_passed": [
+          "HAS_CONTROL_PLANE",
+          "CONTROL_PLANE_CONTRACT_IMMUTABLE",
+          "CONTROL_PLANE_SHA256_VERIFIED",
+          "CONTROL_PLANE_CLEAN_OF_INJECTIONS",
+          "HAS_DATA_PLANE",
+          "BOUNDARY_NONCE_VERIFIED",
+          "UNTRUSTED_TRUST_TAGS_COMPLETE",
+          "BOUNDARY_FRAMING_INTACT",
+          "ZERO_SECRET_OR_CANARY_LEAKS"
+        ],
+        "passed": true
+      }
+    }
+  ],
+  "environment": {
+    "os": "Windows-11-10.0.26200-SP0",
+    "python_version": "3.14.6"
+  },
+  "epistemic_disclaimers": {
+    "byte_count_is_not_real_token_count": true,
+    "cross_task_long_term_memory_implemented": false,
+    "deterministic_compaction_does_not_prove_llm_reasoning_gain": true,
+    "holdout_spec_instantiated": false,
+    "official_18_task_benchmark_status": "NOT_RUN",
+    "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
+    "paid_api_cost_usd": 0.0,
+    "real_llm_calls": 0
+  },
+  "failure_boundary_stress_experiment": {
+    "boundary_1_unextracted_adhoc_fact": {
+      "conclusion": "Compaction-only loses unextracted free-text details; on-demand EvidenceStore search restores 100% accuracy.",
+      "on_demand_latency_ms": 9.4533,
+      "raw_log_bytes": 66500,
+      "recovered_by_on_demand_search": true,
+      "retained_by_compaction_only": false
+    },
+    "boundary_2_pinned_budget_overflow": {
+      "diagnostic": "PINNED_BUDGET_OVERFLOW: active pinned state (12752 bytes) exceeds hard cap (4096 bytes); refusing silent constraint drop",
+      "fail_closed_overflow_raised": true,
+      "hard_cap_bytes": 4096,
+      "pinned_facts_count": 45
+    },
+    "boundary_3_high_write_churn": {
+      "cache_hits": 0,
+      "cache_invalidations": 5,
+      "conclusion": "100% write churn eliminates read-cache hit benefit while preserving 0 stale reads.",
+      "stale_reads": 0,
+      "write_read_cycles": 6
+    },
+    "scenario_id": "SCEN-06-FAILURE-BOUNDARY-STRESS"
+  },
+  "key_comparisons": {
+    "c_vs_a_checkpoint_bytes_reduction_pct": 88.93,
+    "c_vs_a_cumulative_bytes_reduction_pct": 92.62,
+    "c_vs_a_duplicate_calls_reduction_pct": 100.0,
+    "c_vs_a_peak_bytes_reduction_pct": 93.69,
+    "c_vs_b6_cumulative_bytes_reduction_pct": 91.02,
+    "c_vs_b6_duplicate_calls_reduction_pct": 100.0
+  },
+  "multi_task_isolation_experiment": {
+    "adversarial_probes_blocked": 3,
+    "adversarial_probes_total": 3,
+    "cross_task_cache_contamination": false,
+    "cross_task_canary_leaks": 0,
+    "evidence_ids_isolated": {
+      "alpha": "ev:TASK-ISO-ALPHA:0001",
+      "beta": "ev:TASK-ISO-BETA:0001"
+    },
+    "passed": true,
+    "scenario_id": "SCEN-05-MULTI-TASK-ISOLATION",
+    "tasks_tested": 3
+  },
+  "reference_single_turn_context_cap_bytes": 32768,
+  "work_package": "P02-PREP-A04"
+}

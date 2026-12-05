@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/build_evidence.py", line 72, in <module>
+    auto = unittest_log("r4_53_automated_tests_wsl2", 53)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/build_evidence.py", line 64, in unittest_log
+    assert len(tests) == len({test["test"] for test in tests}) == expected
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

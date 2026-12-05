@@ -2,10 +2,10 @@
 
 - 项目：PROJECT Ω-Agent（内部代号 `Ω-Agent`；对外具体商业品牌名称 `PENDING_USER_APPROVAL`）
 - 路线：V1.0 候选
-- 当前阶段：P02 / P02-01-R4
-- 当前状态：REVIEW（P00/P01 已通过 PR #1 正式验收收口；P02-01-R4 独立安全缺陷专项闭环已在独立分支 `agy/p02-01-execution-baseline` 继承 R1/R2/R3 全部有效成果，关闭 A02 独立复验暴露的 6 项安全缺陷：seccomp 架构与 x32/compat ABI 默认拒绝、嵌套只读子路径父目录绑定固定、非阻塞/超时受限统一安全文件访问层、私有根 `/` 只读不可执行与 `/usr` 递归只读及 `/tmp` 资源上限、`clone` 完整命名空间位掩码及网络隔离强化、fd 传递最小化 `/proc/1/cmdline` 宿主路径暴露与非循环实验源码清单版本绑定；已通过原 47 项 + R4 6 项测试、14 项治理校验、A02 27 项独立检查与 A05 严格 M7 只读交叉检查，待 GPT 独立技术复验及用户批准）
+- 当前阶段：P02 / P02-CLOSE
+- 当前状态：PASS（D015 用户批准；P02 技术验收及正式合入收口，P04 候选设计为下一工作阶段，未启动正式 Runtime）
 - 发布状态：NOT FROZEN / NOT RELEASED
-- 已验收研发进度：8%（P00 3% + P01 5% 已通过 PR #1 正式验收；P02 候选权重 10% 尚未验收，待 GPT 独立成果复验及用户批准合入后方可核算）
+- 已验收研发进度：18%（P00 3% + P01 5% 已通过 PR #1 正式验收；P02 10% 依 D015 在本集成 PR 合入 main 后正式生效；候选分支本身不计权）
 - 已实现功能：尚无 `src/` 正式产品 Agent Runtime；`benchmarks/task_suite_v0.json` 全部 18 项正式评测契约保持 NOT_RUN / null。`experiments/P02-01/` 仅包含研究级纯标准库最小单 Agent 对照实验（继承 R1/R2/R3 全部安全、预算、审批、WAL 恢复与评测真实性成果，并在 R4 补齐 strict-ABI/禁 x32/全命名空间 `seccomp-BPF`、顶层至嵌套只读子路径父目录防重命名固定、非阻塞 `O_NONBLOCK` 且遵守任务剩余超时预算的 `path_guard`、私有根 `/` 递归只读与 `/tmp` 容量/inode 限制、经匿名 fd 传递配置消除 `/proc/1/cmdline` 宿主路径披露以及非循环 `experiment_source_manifest` 版本清单；第一层确定性机制验证不计作真实模型智能能力；第二层外部模型对照因隔离终端无 API 凭证与付费授权继续如实标记 BLOCKED）；目标硬件指标保持 UNKNOWN。
 - 上游：PROJECT Ω（最终智能架构）及 PROJECT Ω-H（最终算力硬件）；用户已确认双上游依赖及 `D012` 硬门禁，具体适配 commit、硬件可用性与接口尚未核实，P03 与 P08 在获得双上游真实版本与接口证据前保持 BLOCKED / GATED BY UPSTREAM。
 - 主力研发执行平台：Google Antigravity（用户确认）。
@@ -20,7 +20,7 @@
 仍待后续批准、解锁或实测事项：对外具体商业品牌名称（`PENDING_USER_APPROVAL`）；候选 MVP 交互形态（`PROPOSED / CANDIDATE`：`P05`–`P06` 优先 CLI / 本地结构化 API、`P07` 交付轻量任务会话界面）；`P02-01` 第二层真实外部模型对照评测（当前隔离环境无 API 凭证与付费预算授权，状态 `BLOCKED`）；`P04` 架构选型与正式接口设计冻结；以及双上游 `PROJECT Ω / Ω-H` 真实版本、接口与目标硬件成熟度核实（`UNKNOWN / GATED BY UPSTREAM`）。
 
 ## 下一步
-将 `agy/p02-01-execution-baseline` `P02-01-R4` 增量提交与完整离线工程交付包移交 GPT 执行独立技术复验；未获审核通过与用户批准合入 `main` 前不计入 `P02` 权重（10%），不提前启动 `P02-02` 或编写 `src/` 正式 Agent Runtime 代码；`P03` 与 `P08` 继续保持 `BLOCKED / GATED BY UPSTREAM`。
+P02-CLOSE 后开展 P04 候选架构设计；最终冻结须取得 P03 相关门禁证据。A03 直连 R4 TECR 22/39（17/39 失败）保持 FAIL，A04 接口保持 CANDIDATE，均不得直接进入正式 Runtime；Layer2 保持 BLOCKED，18 题保持 NOT_RUN，P03/P08 保持 BLOCKED / GATED BY UPSTREAM。详见 docs/P02-CLOSE.md。
 
 ## 更新规则
 每个工作包结束更新状态、实际证据路径、测试结果、缺陷、阻塞、决策与下一步。未知值写 UNKNOWN；未运行写 NOT RUN。不得将模型自评视为通过。

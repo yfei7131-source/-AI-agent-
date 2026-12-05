@@ -69,6 +69,7 @@ EXPECTED_CONFIRMED_ADRS = {
     "D012",
     "D013",
     "D014",
+    "D015",
 }
 EXPECTED_SUPERSEDED_ADRS = {"D006", "D010", "D011"}
 
@@ -76,7 +77,7 @@ EXPECTED_SUPERSEDED_ADRS = {"D006", "D010", "D011"}
 # AGENTS.md & ROADMAP.md updated solely for authorized D014 governance sync in P02-01-R2.
 LOCKED_BASELINE_SHA256 = {
     "README.md": "c61f9b39abd856ce0c4d31758ad6866199de88321aafeb5bd9b8881213da6ff4",
-    "ROADMAP.md": "82ce14a5b81132be0ce58d449f24b12ac4bdbc071889f69990197d01d073803f",
+    "ROADMAP.md": "beab85cf48fd59216eaa702c4c06529d308e3a0cd39087a98513c883f7936f2f",
     "ARCHITECTURE.md": "89a51aa985507bc6a1d20ec4c2058f5588980da07dabef9a3f3e0e1e076525fc",
     "AGENTS.md": "ed92eeb4ff08696eb775d74c0b795288c9d115ce2550c46202f7faee6a1aaeb5",
     "benchmarks/README.md": "a20a0204a17f0e04632bcc18ba020a00ce4bd41a4e17c5a375d622e9ed673ba1",
@@ -104,6 +105,7 @@ ALLOWED_BASE_FILES = {
     "benchmarks/task_suite_v0.json",
     "docs/P01-01_DELIVERY.md",
     "docs/P02-01_DELIVERY.md",
+    "docs/P02-CLOSE.md",
     "docs/README.md",
     "experiments/README.md",
     "research/README.md",
@@ -184,6 +186,10 @@ def _strip_md_code_and_bold(text: str) -> str:
 
 def _is_authorized_repo_path(rel: str, suffix: str) -> bool:
     if rel in ALLOWED_BASE_FILES:
+        return True
+    if rel.startswith(("research/P02-PREP-A03/", "research/P02-PREP-A04/", "research/P02-PREP-A05/", "research/P02-VERIFY-A02/", "research/P02-VERIFY-A02-R4/", "research/P02-IC01-A05/")):
+        return suffix not in FORBIDDEN_CODE_EXTENSIONS
+    if rel.startswith(("experiments/P02-PREP-A03/", "experiments/P02-PREP-A04/", "experiments/P02-PREP-A05/", "experiments/P02-VERIFY-A02/", "experiments/P02-VERIFY-A02-R4/", "experiments/P02-IC01-A05/", "tests/p02_prep_a03/", "tests/p02_prep_a04/", "tests/p02_prep_a05/", "tests/p02_verify_a02/")):
         return True
     if rel.startswith("research/P02-01/"):
         # Research directory holds documents/evidence only; no executable code scripts
@@ -614,7 +620,7 @@ def validate_decisions_md(root: pathlib.Path) -> None:
     if "PENDING_USER_APPROVAL" not in d003_desc:
         raise AssertionError("D003 must retain PENDING_USER_APPROVAL for external commercial brand name")
 
-    for adr_id in ("D003", "D004", "D005", "D007", "D012", "D013", "D014"):
+    for adr_id in ("D003", "D004", "D005", "D007", "D012", "D013", "D014", "D015"):
         if not re.search(rf"###\s*{adr_id}｜", text):
             raise AssertionError(f"Missing ADR decision card for {adr_id}")
 
@@ -622,12 +628,15 @@ def validate_decisions_md(root: pathlib.Path) -> None:
 def validate_state_md(root: pathlib.Path) -> None:
     text = _read_text(root, "STATE.md")
     for token in (
-        "当前阶段：P02 / P02-01-R4",
-        "当前状态：REVIEW",
-        "已验收研发进度：8%（P00 3% + P01 5% 已通过 PR #1 正式验收",
+        "当前阶段：P02 / P02-CLOSE",
+        "当前状态：PASS",
+        "已验收研发进度：18%（P00 3% + P01 5% 已通过 PR #1 正式验收",
         "发布状态：NOT FROZEN / NOT RELEASED",
         "D013",
         "D014",
+        "D015",
+        "A03 直连 R4 TECR 22/39（17/39 失败）保持 FAIL",
+        "Layer2 保持 BLOCKED",
         "PR #1",
         "GPT：负责研发管理、任务设计、提示词编制/优化、独立技术成果审核及验收、进度和 GitHub 同步。",
         "已取消 Gemini 强制前置提示词审核",

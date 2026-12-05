@@ -1,0 +1,7 @@
+{
+  "command": "py -3.12 -V",
+  "exit_code": -1610612730,
+  "classification": "SETUP_SELECTOR_MISMATCH",
+  "recovery": "uv python find 3.12",
+  "actual_runtime": "Python 3.12.16"
+}

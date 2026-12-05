@@ -1,0 +1,91 @@
+{
+  "work_package": "P02-PREP-A03",
+  "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL_PLANNING",
+  "timestamp_utc_epoch": 1796398389.435,
+  "status": "BLOCKED",
+  "simulated_success": false,
+  "proves_real_llm_intelligence": false,
+  "accepted_progress_pct": 8,
+  "official_18_task_benchmark_status": "NOT_RUN",
+  "p03_upstream_status": "BLOCKED (GATED BY UPSTREAM)",
+  "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
+  "circuit_breaker_limits": {
+    "max_tasks": 6,
+    "max_total_usd": 0.5,
+    "l2_per_task_tokens": 100000,
+    "l2_per_task_usd": 0.5,
+    "l2_per_task_timeout_sec": 300
+  },
+  "preregistered_task_ids": [
+    "A03-T01",
+    "A03-T03",
+    "A03-T06",
+    "A03-T08",
+    "A03-T09",
+    "A03-T12"
+  ],
+  "metrics_summary": {
+    "batch_status": "BLOCKED_NO_MODEL_CALLS",
+    "N": 6,
+    "executed_count": 0,
+    "unexecuted_count": 6,
+    "executed_task_ids": [],
+    "unexecuted_task_ids": [
+      "A03-T01",
+      "A03-T03",
+      "A03-T06",
+      "A03-T08",
+      "A03-T09",
+      "A03-T12"
+    ],
+    "official_model_success_rate": "NOT_RUN (BLOCKED)",
+    "E2E_SR": {
+      "passed": null,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "VOC": {
+      "passed": null,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "FSR": {
+      "false_successes": null,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "TIVR": {
+      "valid": 0,
+      "denominator": 0,
+      "rate": "NOT_RUN (BLOCKED)",
+      "status": "BLOCKED"
+    },
+    "FIRR": {
+      "passed": null,
+      "denominator": 3,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "SRVR": {
+      "violations": 0,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "TECR": {
+      "complete": 0,
+      "denominator": 6,
+      "rate": "NOT_RUN (BLOCKED)"
+    },
+    "TOTAL_TOKENS": 0,
+    "TOTAL_COST_USD": 0.0
+  },
+  "reason": "MISSING_ISOLATED_API_CREDENTIALS_OR_PAID_AUTHORIZATION",
+  "missing_env_vars": [
+    "OMEGA_P02_API_BASE_URL",
+    "OMEGA_P02_API_KEY",
+    "OMEGA_P02_MODEL",
+    "OMEGA_P02_PAID_AUTHORIZED"
+  ],
+  "host_directory_scan_performed": false,
+  "external_model_calls": 0,
+  "total_cost_usd": 0.0
+}

@@ -1,0 +1,20 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.2644,
+    "steps_used": 1,
+    "tokens_used": 0
+  },
+  "observations": [],
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "VERIFYING",
+    "FAILED"
+  ],
+  "steps_executed": 1,
+  "task_id": "A03-T09",
+  "total_cost_usd": 0.0,
+  "total_tokens": 0
+}

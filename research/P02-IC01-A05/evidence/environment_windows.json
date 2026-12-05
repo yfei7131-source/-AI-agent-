@@ -1,0 +1,20 @@
+{
+  "started_at_utc": "2026-12-05T09:03:09.841985+00:00",
+  "os": "Windows",
+  "release": "11",
+  "version": "10.0.26200",
+  "machine": "AMD64",
+  "python": "3.12.16 (main, Oct 26 2026, 14:10:56) [MSC v.1944 64 bit (AMD64)]",
+  "python_executable": "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\python.exe",
+  "run_scratch_parent": "C:\\Users\\ADMIN~1\\AppData\\Local\\Temp",
+  "child_environment_keys": [
+    "PYTHONDONTWRITEBYTECODE",
+    "PYTHONUTF8",
+    "Path",
+    "SystemDrive",
+    "SystemRoot",
+    "TEMP",
+    "TMP",
+    "WINDIR"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "verification_id": "P02-01-R4-VERIFY-A02",
+  "execution_window": "OMEGA-AGENT-A02-安全与可靠性",
+  "bound_at_utc": "2026-12-05T09:03:58.015634+00:00",
+  "tested_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+  "fixed_main_commit": "9e438e1da4b206e49cc28ec9ad0912c2b6fc0911",
+  "original_a02_commit": "fa57f4fcc3c306d068d1bb58262f0c3acaf1b6e3",
+  "r4_git_tree": "0bf5530de940ee4a6276e04ef78a1c7e90422b2f",
+  "r4_snapshot_file_count": 83,
+  "r4_snapshot_file_set_sha256": "274e051cecc2550e1e2e7956f0204ec4746fb2410b4c156d8f9899cf951cefe1",
+  "original_a02_driver_path": "experiments/P02-VERIFY-A02/run_r2_security_verification.py",
+  "original_a02_driver_sha256": "02e25d43b08d0ee7416358d9db78e7d9b125563277f521b69d0fa0065f56e890",
+  "original_a02_embedded_r2_label": "cbf2e6ad759843178705f3df33ee7db43cfbf410",
+  "legacy_fields": [
+    "target_r2_commit",
+    "verification_id",
+    "Legacy R2 titles"
+  ],
+  "attribution": "The original A02 labels are preserved verbatim. The clean R4 export supplies every tested product file.",
+  "native_linux_work_directory": "/tmp/omega-a02-r4-w5u241mw",
+  "native_linux_r4_tree": "/tmp/omega-a02-r4-w5u241mw/r4",
+  "native_linux_a02_tree": "/tmp/omega-a02-r4-w5u241mw/r4_with_a02",
+  "native_linux_a02_sources": "/tmp/omega-a02-r4-w5u241mw/a02_sources",
+  "windows_overlay_relative_to_scratch": "windows_r4_a02_verified"
+}

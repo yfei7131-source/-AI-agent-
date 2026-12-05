@@ -1,0 +1,21 @@
+{
+  "tested_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+  "command": [
+    "/usr/bin/python3",
+    "-B",
+    "-c",
+    "\nimport json\nfrom pathlib import Path\nimport sys\nsys.path.insert(0, 'experiments/P02-01')\nfrom run_layer1_baseline import run_layer1_experiment\nresult = run_layer1_experiment(output_dir=Path(sys.argv[1]))\nprint(json.dumps(result['metrics_summary'], indent=2, ensure_ascii=False))\n",
+    "/tmp/omega-a02-r4-w5u241mw/layer1_complete"
+  ],
+  "cwd": "/tmp/omega-a02-r4-w5u241mw/r4",
+  "started_at_utc": "2026-12-05T09:13:46.048645+00:00",
+  "finished_at_utc": "2026-12-05T09:13:50.050326+00:00",
+  "wall_seconds": 3.475668,
+  "exit_code": 0,
+  "execution_error": null,
+  "stdout_and_stderr": "raw_logs/r4_layer1_complete_evidence_wsl2.log",
+  "log_sha256": "a607e59b6c6f7dcfdd3c6eb228e003670d302a8132fe3a7e8c840b254b142c74",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python_version": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "environment_policy": "Explicit process environment with no inherited API or GitHub credentials"
+}

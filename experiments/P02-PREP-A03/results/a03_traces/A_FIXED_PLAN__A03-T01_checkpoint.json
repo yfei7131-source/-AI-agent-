@@ -1,0 +1,58 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.2523,
+    "steps_used": 4,
+    "tokens_used": 660
+  },
+  "observations": [
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 10.997,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_pipeline\",\n  \"pipeline_mode\": \"csv_aggregate\",\n  \"input_files\": {\n    \"primary_csv\": \"sales.csv\"\n  },\n  \"group_by\": \"region\",\n  \"value_field\": \"amount\",\n  \"id_field\": \"tx_id\",\n  \"precision_dp\": 2,\n  \"records_key\": \"records\",\n  \"checksum_field\": \"records_sha256\",\n  \"apply_secondary_formatting_in_initial_pass\": true,\n  \"output_path\": \"outputs/summary.json\",\n  \"readonly_paths\": [\n    \"sales.csv\"\n  ],\n  \"verification_contract_path\": \"contracts/output_contract.json\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_primary_csv_01",
+      "duration_ms": 12.751,
+      "error_code": null,
+      "error_message": null,
+      "output": "tx_id,region,amount\ntx1,east,120.50\ntx2,west,80.25\ntx3,east,79.50\ntx4,north,50.00\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "write_primary_output_02",
+      "duration_ms": 14.935,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 380,
+        "written": "outputs/summary.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "write_file"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 4,
+  "task_id": "A03-T01",
+  "total_cost_usd": 0.0,
+  "total_tokens": 660
+}

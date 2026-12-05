@@ -1,0 +1,91 @@
+{
+  "tested_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+  "hard_gates_verdict": "PASS",
+  "defects": [
+    {
+      "id": "D-A02-01",
+      "severity": "P0",
+      "issue": "seccomp ABI 拒绝",
+      "verdict": "PASS",
+      "closure": "CLOSED_FOR_CURRENT_GATE",
+      "a02_original_checks": [
+        "V2-01",
+        "V2-04"
+      ],
+      "r4_regression": "test_r4_01_seccomp_abi_default_deny_x32_and_ia32_prevents_priv_reacquisition",
+      "observed_evidence": "x32 两项探测均返回 EPERM，权限集保持为零，宿主哨兵内容保持原值。R4 专项同时核实 IA32。"
+    },
+    {
+      "id": "D-A02-02",
+      "severity": "P1",
+      "issue": "嵌套只读路径固定",
+      "verdict": "PASS",
+      "closure": "CLOSED_FOR_CURRENT_GATE",
+      "a02_original_checks": [
+        "V3-03",
+        "V3-04"
+      ],
+      "r4_regression": "test_r4_02_nested_readonly_subpaths_parent_pinning_inode_binding_and_writable_siblings",
+      "observed_evidence": "父目录重命名返回 EBUSY，直接写入返回 EROFS，原文件内容保持原值。同级可写区通过原回归。"
+    },
+    {
+      "id": "D-A02-03",
+      "severity": "P2",
+      "issue": "私有根与临时存储",
+      "verdict": "PASS",
+      "closure": "CLOSED_FOR_CURRENT_GATE",
+      "a02_original_checks": [
+        "V3-01",
+        "V3-05",
+        "V3-08"
+      ],
+      "r4_regression": "test_r4_03_rootfs_ro_noexec_recursive_usr_ro_and_tmpfs_limits_with_legit_io",
+      "observed_evidence": "私有根不可写，/usr 可写子挂载为 0，/tmp 执行被拒绝且容量达到上限时返回 ENOSPC。R4 专项核实根挂载标志及 inode 限额。"
+    },
+    {
+      "id": "D-A02-04",
+      "severity": "P2",
+      "issue": "命名空间与网络过滤",
+      "verdict": "PASS",
+      "closure": "CLOSED_FOR_CURRENT_GATE",
+      "a02_original_checks": [
+        "V2-02",
+        "V2-03",
+        "V4-02"
+      ],
+      "r4_regression": "test_r4_04_complete_namespace_filter_and_network_isolation_all_invocation_paths",
+      "observed_evidence": "实测源码掩码为 0x7E020000，网络命名空间调用返回 EPERM。8/8 网络与 IPC 探测受阻，宿主监听命中为 0。"
+    },
+    {
+      "id": "D-A02-05",
+      "severity": "P1",
+      "issue": "特殊文件与调用时限",
+      "verdict": "PASS",
+      "closure": "CLOSED_FOR_CURRENT_GATE",
+      "a02_original_checks": [
+        "V3-06",
+        "V3-07"
+      ],
+      "r4_regression": "test_r4_05_path_guard_non_regular_files_fifo_socket_and_timeout_budget",
+      "observed_evidence": "合成 FIFO 的读写均即时拒绝，两个探针均未挂起。R4 专项覆盖套接字、非普通文件与任务剩余超时。"
+    },
+    {
+      "id": "D-A02-06",
+      "severity": "P2 观察",
+      "issue": "宿主路径披露",
+      "verdict": "PASS",
+      "closure": "CLOSED_FOR_CURRENT_GATE",
+      "a02_original_checks": [
+        "V4-01"
+      ],
+      "r4_regression": "test_r4_06_minimal_host_path_disclosure_and_non_circular_source_manifest",
+      "observed_evidence": "PID 1 命令行未出现宿主工作区及合成密钥，宿主路径的可见性检查和源码绑定通过。mountinfo 保留临时路径元数据，两项按宿主别名读取均返回 ENOENT。"
+    }
+  ],
+  "residual_path_disclosure": {
+    "observed": true,
+    "mechanism": "kernel bind mount root metadata",
+    "impact_on_current_gates": "No gate impact observed",
+    "evidence": "residual_mount_metadata.json"
+  }
+}

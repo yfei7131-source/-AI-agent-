@@ -1,0 +1,14 @@
+{
+  "name": "r4_layer2_blocked_wsl2",
+  "argv": [
+    "/usr/bin/python3",
+    "experiments/P02-01/run_layer2_external.py"
+  ],
+  "cwd": "/tmp/omega-a05-run-q88zc4n9/R4-run",
+  "started_at_utc": "2026-12-05T09:03:27.803508+00:00",
+  "finished_at_utc": "2026-12-05T09:03:27.924645+00:00",
+  "elapsed_sec": 0.121135,
+  "exit_code": 0,
+  "timed_out": false,
+  "log": "raw_logs/r4_layer2_blocked_wsl2.log"
+}

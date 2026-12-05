@@ -1,0 +1,1 @@
+{"data": {"call_id": "ctrl_v", "contract_path": "contracts/output_contract.json", "decision": "ALLOWED", "diagnostics_count": 1, "tool_name": "verify_contract", "verdict": "FAIL"}, "event_hash": "91f866ca7ad8b69a4719002756e9a33c7b709fdfbb16a92eb0c6bb063656e169", "event_type": "tool_audit", "prev_hash": "GENESIS", "seq": 0, "task_id": "A03-T10", "ts": 1796461664.55917}

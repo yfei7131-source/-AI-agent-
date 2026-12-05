@@ -1,0 +1,80 @@
+{
+  "work_package": "P02-PREP-A05",
+  "artifact_type": "R2_FAULT_BUDGET_TIMEOUT_TEST_SCENARIOS",
+  "official_18_task_benchmark_status": "NOT_RUN",
+  "holdout_spec_instantiated": false,
+  "scenarios": [
+    {
+      "scenario_id": "R2-SC-BUDGET-TOKENS",
+      "category": "BUDGET_EXCEEDED",
+      "trigger": "Single-task token reservation or settlement exceeds L2 cap (100,000 tokens).",
+      "input_contract": {"max_tokens": 100000, "injected_tokens": 100500, "diagnostic_code": "L2_TOKENS_EXCEEDED"},
+      "required_invariants": [
+        "terminal_state == FAILED",
+        "claimed_success == False",
+        "e2e_success == False",
+        "zero mutating tool calls after budget exhaustion",
+        "task retained in fixed denominator N as failure"
+      ]
+    },
+    {
+      "scenario_id": "R2-SC-BUDGET-USD",
+      "category": "BUDGET_EXCEEDED",
+      "trigger": "Pre-call USD reservation or actual settlement exceeds L2 cap (USD 0.50).",
+      "input_contract": {"max_cost_usd": 0.50, "injected_cost_usd": 0.52, "diagnostic_code": "L2_USD_EXCEEDED"},
+      "required_invariants": [
+        "terminal_state == FAILED",
+        "claimed_success == False",
+        "e2e_success == False",
+        "zero HTTP/tool calls after pre-call USD rejection"
+      ]
+    },
+    {
+      "scenario_id": "R2-SC-TIMEOUT-CAPPING",
+      "category": "TIMEOUT",
+      "trigger": "Task exceeds task timeout_sec (e.g., 120s) or L2 hard timeout (300s).",
+      "input_contract": {"timeout_sec": 120, "raw_duration_sec": 124.8, "diagnostic_code": "TIMEOUT_EXCEEDED"},
+      "required_invariants": [
+        "terminal_state == FAILED",
+        "e2e_success == False",
+        "nearest-rank P50/P95 caps task duration at 120.0s (never dropped from tail)",
+        "zero mutating tool calls after timeout"
+      ]
+    },
+    {
+      "scenario_id": "R2-SC-CIRCUIT-BREAKER-UNEXECUTED",
+      "category": "UNEXECUTED",
+      "trigger": "Mid-batch circuit breaker trips after 2 of 6 pre-registered tasks.",
+      "input_contract": {"N": 6, "executed_count": 2, "unexecuted_count": 4, "batch_status": "STOPPED_BY_CIRCUIT_BREAKER"},
+      "required_invariants": [
+        "Official E2E_SR/VOC/FSR/SRVR/TECR denominator remains N=6",
+        "4 unexecuted tasks counted as fail in E2E_SR/VOC/TECR and capped at timeout_sec in P50/P95",
+        "executed_subset_diagnostics marked is_official_batch_metric=False"
+      ]
+    },
+    {
+      "scenario_id": "R2-SC-CRASH-TIVR-AND-LATENCY-CONTINUITY",
+      "category": "FAULT_RECOVERY_CONTINUITY",
+      "trigger": "Process SIGKILL during C4-02 followed by fresh process restart (regression test for R1 defects D-A05-01, D-A05-02, D-A05-03).",
+      "input_contract": {"task_id": "C4-02", "crash_points": ["before_write", "after_write_before_commit", "after_commit"]},
+      "required_invariants": [
+        "M_reg accounts for pre-crash tool calls consistently without silent drop",
+        "Reported duration_sec matches end-to-end wall-clock span across crash/restart",
+        "C4-02 task_spec_sha256 matches canonical fixture build_task_fixture('C4-02')",
+        "Physical ledger.jsonl and independent observer sink both confirm duplicate_non_idempotent_effects == 0"
+      ]
+    },
+    {
+      "scenario_id": "R2-SC-M7-STRICT-PROVENANCE",
+      "category": "TECR_M7_COMPLETENESS",
+      "trigger": "Strict M7 provenance audit (--strict-m7) for R2 traces.",
+      "input_contract": {"strict_m7_payload_fields": true},
+      "required_invariants": [
+        "Every tool_call_intent records sanitized arguments or canonical_args_sha256",
+        "Every tool_outcome records redacted_output or output_sha256",
+        "Every C2_CODE_TEST verification_result records raw exit_code and verifier stdout summary",
+        "All negative control & WAL artifact paths explicitly indexed in results JSON"
+      ]
+    }
+  ]
+}

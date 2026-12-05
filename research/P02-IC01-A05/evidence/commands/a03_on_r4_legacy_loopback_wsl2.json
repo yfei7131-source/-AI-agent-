@@ -1,0 +1,21 @@
+{
+  "name": "a03_on_r4_legacy_loopback_wsl2",
+  "argv": [
+    "/usr/bin/python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/p02_prep_a03",
+    "-k",
+    "test_layer2_offline_loopback_http_protocol_and_redaction",
+    "-v"
+  ],
+  "cwd": "/tmp/omega-a05-run-c4qdokov/A03-on-R4",
+  "started_at_utc": "2026-12-05T09:07:44.644433+00:00",
+  "finished_at_utc": "2026-12-05T09:07:45.313840+00:00",
+  "elapsed_sec": 0.669405,
+  "exit_code": 0,
+  "timed_out": false,
+  "log": "raw_logs/a03_on_r4_legacy_loopback_wsl2.log"
+}
