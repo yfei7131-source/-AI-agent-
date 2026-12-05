@@ -781,12 +781,12 @@ def validate_repo_whitelist_and_locked_files(root: pathlib.Path) -> None:
         cur_dir = pathlib.Path(dirpath)
         cur_rel_parts = () if cur_dir == root_resolved else cur_dir.relative_to(root_resolved).parts
         is_root_dir = len(cur_rel_parts) == 0
-        in_design_tree = bool(cur_rel_parts and cur_rel_parts[0] == "design")
+        in_design_tree = bool(cur_rel_parts and cur_rel_parts[0].lower() == "design")
 
         kept_dirs: list[str] = []
         for dname in sorted(dirnames):
-            # Only ignore .git at repository root, and only ignore __pycache__ outside design/.
-            # Inside design/, ZERO ignore rules apply so .git/__pycache__/subdirectories cannot bypass admission.
+            # Only ignore .git at repository root, and only ignore __pycache__ outside design/ (case-insensitive).
+            # Inside design/ (and any case variant), ZERO ignore rules apply so .git/__pycache__/subdirectories cannot bypass admission.
             if is_root_dir and dname == ".git":
                 continue
             if not in_design_tree and dname == "__pycache__":
@@ -800,9 +800,11 @@ def validate_repo_whitelist_and_locked_files(root: pathlib.Path) -> None:
                 raise AssertionError(f"Reparse/junction directory forbidden in repository: {rel_d}")
             if not stat.S_ISDIR(st_d.st_mode):
                 raise AssertionError(f"Non-directory entry encountered during walk: {rel_d}")
+            if is_root_dir and dname.lower() == "design" and dname != "design":
+                raise AssertionError(f"Non-canonical case variant of design/ directory forbidden: {rel_d}")
             if cur_rel_parts == ("design",) and not re.fullmatch(r"P04-PRE-A0[1-5]", dname):
                 raise AssertionError(f"Unauthorized directory inside design/: {rel_d}")
-            if len(cur_rel_parts) >= 2 and cur_rel_parts[0] == "design":
+            if len(cur_rel_parts) >= 2 and cur_rel_parts[0].lower() == "design":
                 raise AssertionError(f"Unauthorized subdirectory inside design/: {rel_d}")
             kept_dirs.append(dname)
         dirnames[:] = kept_dirs
@@ -1237,6 +1239,43 @@ class TestP04Gov01DesignWhitelist(unittest.TestCase):
                         validate_all(root)
                 finally:
                     shutil.rmtree(root / "design", ignore_errors=True)
+
+    def test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses(self) -> None:
+        """G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")
+            case_cases = [
+                ("Design/P04-PRE-A01/hidden.pyc", "Design"),
+                ("DESIGN/P04-PRE-A01/__pycache__/hidden.py", "DESIGN"),
+                ("Design/P04-PRE-A02/.git/hidden.py", "Design"),
+                ("DeSiGn/P04-PRE-A03/DESIGN.md", "DeSiGn"),
+                ("DESIGN/hidden.pyc", "DESIGN"),
+                ("Design/__pycache__/leak.pyc", "Design"),
+            ]
+            for rel, top_dir in case_cases:
+                with self.subTest(case_variant=rel):
+                    fp = root / rel
+                    fp.parent.mkdir(parents=True, exist_ok=True)
+                    fp.write_text("case_bypass_probe\n", encoding="utf-8")
+                    try:
+                        with self.assertRaisesRegex(
+                            AssertionError, r"Non-canonical case variant of design/ directory forbidden"
+                        ):
+                            validate_all(root)
+                    finally:
+                        shutil.rmtree(root / top_dir, ignore_errors=True)
+
+            # Empty non-canonical Design/ and DESIGN/ directories must also be rejected
+            for top_dir in ("Design", "DESIGN"):
+                with self.subTest(empty_case_dir=top_dir):
+                    (root / top_dir).mkdir(parents=True, exist_ok=True)
+                    try:
+                        with self.assertRaisesRegex(
+                            AssertionError, r"Non-canonical case variant of design/ directory forbidden"
+                        ):
+                            validate_all(root)
+                    finally:
+                        shutil.rmtree(root / top_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
