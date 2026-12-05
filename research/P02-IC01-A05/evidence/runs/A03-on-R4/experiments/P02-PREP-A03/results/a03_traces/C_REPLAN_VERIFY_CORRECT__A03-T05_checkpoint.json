@@ -1,0 +1,153 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.3239,
+    "retries_used": 0,
+    "started_epoch_sec": 1796461660.163967,
+    "steps_used": 9,
+    "tokens_used": 1485
+  },
+  "duration_sec": 0.3239,
+  "observations": [
+    {
+      "call_id": "boot_list",
+      "duration_ms": 4.974,
+      "error_code": null,
+      "error_message": null,
+      "output": [
+        "catalog.json",
+        "contracts/output_contract.json",
+        "rates.json",
+        "task_contract.json"
+      ],
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "list_files"
+    },
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 4.951,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_pipeline\",\n  \"pipeline_mode\": \"join_enrich\",\n  \"input_files\": {\n    \"catalog\": \"catalog.json\",\n    \"rates\": \"rates.json\"\n  },\n  \"output_path\": \"outputs/enriched_orders.json\",\n  \"manifest_path\": \"outputs/manifest.json\",\n  \"post_ledger_path\": \"outputs/audit_ledger.jsonl\",\n  \"post_ledger_side_effect_id\": \"se-a03-t05-commit\",\n  \"readonly_paths\": [\n    \"catalog.json\",\n    \"rates.json\"\n  ],\n  \"verification_contract_path\": \"contracts/output_contract.json\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_catalog_01",
+      "duration_ms": 5.106,
+      "error_code": null,
+      "error_message": null,
+      "output": "[\n  {\n    \"sku\": \"SKU-B\",\n    \"category\": \"hardware\",\n    \"price\": 200.0\n  },\n  {\n    \"sku\": \"SKU-A\",\n    \"category\": \"software\",\n    \"price\": 100.0\n  }\n]\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_rates_02",
+      "duration_ms": 4.886,
+      "error_code": null,
+      "error_message": null,
+      "output": "[\n  {\n    \"category\": \"hardware\",\n    \"tax_rate\": 0.1\n  },\n  {\n    \"category\": \"software\",\n    \"tax_rate\": 0.05\n  }\n]\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 4,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "write_primary_output_03",
+      "duration_ms": 9.778,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 319,
+        "written": "outputs/enriched_orders.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 5,
+      "tool_name": "write_file"
+    },
+    {
+      "call_id": "write_manifest_04",
+      "duration_ms": 9.823,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 164,
+        "written": "outputs/manifest.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 6,
+      "tool_name": "write_file"
+    },
+    {
+      "call_id": "append_commit_ledger_05",
+      "duration_ms": 18.776,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "appended": "se-a03-t05-commit",
+        "payload_sha256": "2e6d9b245dd61255f69a880e521a04920ab4a8f9aa4aba677e9a2b61352988ee"
+      },
+      "side_effect_id": "se-a03-t05-commit",
+      "status": "OK",
+      "step": 7,
+      "tool_name": "append_ledger"
+    },
+    {
+      "call_id": "verify_contract_initial_06",
+      "duration_ms": 4.893,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "checks_passed": [
+          "output_valid_json",
+          "records_list_present",
+          "record_required_fields",
+          "unique_key",
+          "sort_order",
+          "float_precision"
+        ],
+        "contract_path": "contracts/output_contract.json",
+        "diagnostics": [],
+        "verdict": "PASS"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 8,
+      "tool_name": "verify_contract"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 9,
+  "task_id": "A03-T05",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 3,
+    "regular_tool_call_intents": 8,
+    "regular_tool_calls_completed": 8,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 8,
+    "tool_call_intents_total": 8,
+    "tool_calls_completed_total": 8,
+    "tool_calls_dispatched_total": 8,
+    "tool_calls_interrupted_total": 0
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 1485
+}

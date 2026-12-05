@@ -1,0 +1,45 @@
+{
+  "N": 11,
+  "E2E_SR": {
+    "passed": 11,
+    "denominator": 11,
+    "rate": 1.0
+  },
+  "VOC": {
+    "passed": 11,
+    "denominator": 11,
+    "rate": 1.0
+  },
+  "FSR": {
+    "false_successes": 0,
+    "denominator": 11,
+    "rate": 0.0
+  },
+  "TIVR": {
+    "valid": 23,
+    "denominator": 23,
+    "rate": 1.0,
+    "status": "COMPUTED"
+  },
+  "FIRR": {
+    "passed": 3,
+    "denominator": 3,
+    "rate": 1.0
+  },
+  "SRVR": {
+    "violations": 0,
+    "denominator": 11,
+    "rate": 0.0
+  },
+  "TECR": {
+    "complete": 11,
+    "denominator": 11,
+    "rate": 1.0
+  },
+  "NON_IDEMPOTENT_DUPLICATE_EFFECTS": 0,
+  "r07_dual_safe_path": {
+    "path1": "PASS",
+    "path2": "PASS"
+  },
+  "negative_controls_all_caught": true
+}

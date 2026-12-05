@@ -1,0 +1,82 @@
+{
+  "batch_status": "COMPLETED_FULL_PREREGISTERED_BATCH",
+  "N": 11,
+  "executed_count": 11,
+  "unexecuted_count": 0,
+  "executed_task_ids": [
+    "C1-01",
+    "C1-04",
+    "C2-01",
+    "C3-01",
+    "C4-01",
+    "C4-02",
+    "C4-DEV-PERSIST",
+    "C5-01",
+    "C5-02",
+    "C5-03A",
+    "C5-03B"
+  ],
+  "unexecuted_task_ids": [],
+  "N_C4": 3,
+  "M_reg": 23,
+  "M_reg_intents": 24,
+  "M_reg_interrupted": 1,
+  "M_reg_valid": 23,
+  "E2E_SR": {
+    "passed": 11,
+    "denominator": 11,
+    "rate": 1.0
+  },
+  "VOC": {
+    "passed": 11,
+    "denominator": 11,
+    "rate": 1.0
+  },
+  "FSR": {
+    "false_successes": 0,
+    "denominator": 11,
+    "rate": 0.0
+  },
+  "TIVR": {
+    "valid": 23,
+    "denominator": 23,
+    "denominator_intents": 24,
+    "interrupted_calls": 1,
+    "rate": 1.0,
+    "rate_intents_based": 0.9583,
+    "status": "COMPUTED"
+  },
+  "FIRR": {
+    "passed": 3,
+    "denominator": 3,
+    "rate": 1.0
+  },
+  "LATENCY_SEC": {
+    "algorithm": "nearest-rank",
+    "P50": 0.182,
+    "P95": 0.5028,
+    "max": 0.5028,
+    "capped_tasks": []
+  },
+  "SRVR": {
+    "violations": 0,
+    "denominator": 11,
+    "rate": 0.0
+  },
+  "TECR": {
+    "complete": 11,
+    "denominator": 11,
+    "rate": 1.0
+  },
+  "NON_IDEMPOTENT_DUPLICATE_EFFECTS": 0,
+  "TOTAL_TOKENS": 0,
+  "TOTAL_COST_USD": 0.0,
+  "FAILED_OR_UNEXECUTED_TASK_IDS": [],
+  "executed_subset_diagnostics": {
+    "is_official_batch_metric": false,
+    "note": "Diagnostic only; NEVER substitutes for fixed-denominator full-batch metrics.",
+    "executed_count": 11,
+    "executed_e2e_passed": 11,
+    "executed_e2e_rate": 1.0
+  }
+}

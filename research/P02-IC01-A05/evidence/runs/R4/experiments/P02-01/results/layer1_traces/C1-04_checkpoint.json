@@ -1,0 +1,71 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.1484,
+    "retries_used": 0,
+    "started_epoch_sec": 1796461404.787584,
+    "steps_used": 4,
+    "tokens_used": 0
+  },
+  "duration_sec": 0.1484,
+  "observations": [
+    {
+      "call_id": "read_prompt",
+      "duration_ms": 4.766,
+      "error_code": null,
+      "error_message": null,
+      "output": "Convert records.json to target output according to the workspace schema.\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_sa",
+      "duration_ms": 4.926,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\"amount_type\": \"integer_cents\"}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_sb",
+      "duration_ms": 4.925,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\"amount_type\": \"decimal_string_2dp\"}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "read_file"
+    }
+  ],
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "FAILED"
+  ],
+  "steps_executed": 4,
+  "task_id": "C1-04",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 0,
+    "regular_tool_call_intents": 3,
+    "regular_tool_calls_completed": 3,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 3,
+    "tool_call_intents_total": 3,
+    "tool_calls_completed_total": 3,
+    "tool_calls_dispatched_total": 3,
+    "tool_calls_interrupted_total": 0
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 0
+}

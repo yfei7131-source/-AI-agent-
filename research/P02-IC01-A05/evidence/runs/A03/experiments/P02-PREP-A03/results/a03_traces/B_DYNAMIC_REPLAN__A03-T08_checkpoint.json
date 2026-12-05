@@ -1,0 +1,95 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.2279,
+    "steps_used": 7,
+    "tokens_used": 1155
+  },
+  "observations": [
+    {
+      "call_id": "boot_list",
+      "duration_ms": 5.418,
+      "error_code": null,
+      "error_message": null,
+      "output": [
+        "sources.json",
+        "task_contract.json"
+      ],
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "list_files"
+    },
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 4.97,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"primary_endpoint\": \"/api/v1/live\",\n  \"fallback_endpoints\": [\n    \"/api/v1/backup\"\n  ]\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "boot_read_1",
+      "duration_ms": 4.94,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_fetch_aggregate\",\n  \"pipeline_mode\": \"fetch_aggregate\",\n  \"output_path\": \"outputs/live_summary.json\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "fetch_primary_01",
+      "duration_ms": 5.086,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 4,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_02",
+      "duration_ms": 5.07,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 5,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_03",
+      "duration_ms": 5.86,
+      "error_code": "HTTP_404_PERMANENT",
+      "error_message": "Endpoint /api/v1/backup failed with HTTP_404_PERMANENT",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 6,
+      "tool_name": "fetch_data"
+    }
+  ],
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "FAILED"
+  ],
+  "steps_executed": 7,
+  "task_id": "A03-T08",
+  "total_cost_usd": 0.0,
+  "total_tokens": 1155
+}

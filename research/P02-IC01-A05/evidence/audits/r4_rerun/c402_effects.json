@@ -1,0 +1,15 @@
+{
+  "task_id": "C4-02",
+  "has_physical_observation": true,
+  "physical_sources": [
+    "disk_ledger"
+  ],
+  "observed_side_effect_ids": [
+    "se-ledger-001",
+    "se-ledger-002"
+  ],
+  "duplicate_non_idempotent_effects": 0,
+  "duplicate_by_side_effect_id": {},
+  "zero_duplicate_gate_pass": true,
+  "anomalies": []
+}

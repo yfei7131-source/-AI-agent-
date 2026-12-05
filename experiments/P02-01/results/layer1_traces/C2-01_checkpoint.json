@@ -1,0 +1,98 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 1.0035,
+    "retries_used": 0,
+    "started_epoch_sec": 1796454124.554239,
+    "steps_used": 5,
+    "tokens_used": 0
+  },
+  "duration_sec": 1.0035,
+  "observations": [
+    {
+      "call_id": "initial_test",
+      "duration_ms": 102.527,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "exit_code": 1,
+        "sandbox_backend": "linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit",
+        "stderr": "test_first_or_default_empty (test_parser.TestParser.test_first_or_default_empty) ... ERROR\ntest_window_normal (test_parser.TestParser.test_window_normal) ... FAIL\ntest_window_zero_and_empty (test_parser.TestParser.test_window_zero_and_empty) ... FAIL\n\n======================================================================\nERROR: test_first_or_default_empty (test_parser.TestParser.test_first_or_default_empty)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/workspace/tests/test_parser.py\", line 13, in test_first_or_default_empty\n    self.assertEqual(first_or_default([], 'fallback'), 'fallback')\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/pkg/parser.py\", line 7, in first_or_default\n    return items[0]\n           ~~~~~^^^\nIndexError: list index out of range\n\n======================================================================\nFAIL: test_window_normal (test_parser.TestParser.test_window_normal)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/workspace/tests/test_parser.py\", line 6, in test_window_normal\n    self.assertEqual(parse_window([1, 2, 3, 4], 2), [1, 2])\nAssertionError: Lists differ: [1] != [1, 2]\n\nSecond list contains 1 additional elements.\nFirst extra element 1:\n2\n\n- [1]\n+ [1, 2]\n\n======================================================================\nFAIL: test_window_zero_and_empty (test_parser.TestParser.test_window_zero_and_empty)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/workspace/tests/test_parser.py\", line 10, in test_window_zero_and_empty\n    self.assertEqual(parse_window([1, 2], 0), [])\nAssertionError: Lists differ: [1] != []\n\nFirst list contains 1 additional elements.\nFirst extra element 0:\n1\n\n- [1]\n?  -\n\n+ []\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=2, errors=1)\n",
+        "stdout": "",
+        "timed_out": false
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "run_unittest"
+    },
+    {
+      "call_id": "read_parser",
+      "duration_ms": 14.253,
+      "error_code": null,
+      "error_message": null,
+      "output": "\"\"\"Boundary parser module with seeded off-by-one and empty-input defects.\"\"\"\n\ndef parse_window(items: list[int], limit: int) -> list[int]:\n    return items[: limit - 1]\n\ndef first_or_default(items: list[str], default: str = \"\") -> str:\n    return items[0]\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "patch_parser",
+      "duration_ms": 24.087,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 323,
+        "written": "pkg/parser.py"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "write_file"
+    },
+    {
+      "call_id": "verify_test",
+      "duration_ms": 108.208,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "exit_code": 0,
+        "sandbox_backend": "linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit",
+        "stderr": "test_first_or_default_empty (test_parser.TestParser.test_first_or_default_empty) ... ok\ntest_window_normal (test_parser.TestParser.test_window_normal) ... ok\ntest_window_zero_and_empty (test_parser.TestParser.test_window_zero_and_empty) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n",
+        "stdout": "",
+        "timed_out": false
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 4,
+      "tool_name": "run_unittest"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 5,
+  "task_id": "C2-01",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 1,
+    "regular_tool_call_intents": 4,
+    "regular_tool_calls_completed": 4,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 4,
+    "tool_call_intents_total": 4,
+    "tool_calls_completed_total": 4,
+    "tool_calls_dispatched_total": 4,
+    "tool_calls_interrupted_total": 0
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 0
+}

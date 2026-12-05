@@ -1,0 +1,217 @@
+{
+  "work_package": "P02-PREP-A03",
+  "title": "Intelligent Planning & Dynamic Decision Mechanism Comparison (A vs B vs C)",
+  "baseline_main_sha": "9e438e1da4b206e49cc28ec9ad0912c2b6fc0911",
+  "research_baseline_sha": "21dd7bd73de3b9b04dcbaea525f608dee6b1c9a6",
+  "branch": "agy/p02-prep-a03-planning",
+  "governance_invariants": {
+    "accepted_progress_pct": 8,
+    "formal_p02_02_started": false,
+    "official_18_task_benchmark_status": "NOT_RUN",
+    "holdout_spec_instantiated": false,
+    "p03_upstream_status": "BLOCKED (GATED BY UPSTREAM)",
+    "p08_target_hardware_status": "UNKNOWN (GATED BY UPSTREAM)",
+    "layer1_proves_real_llm_intelligence": false,
+    "layer2_requires_explicit_paid_authorization": true
+  },
+  "l2_hard_budget": {
+    "max_tokens_per_task": 100000,
+    "max_cost_usd_per_task": 0.5,
+    "max_timeout_sec_per_task": 300,
+    "layer2_batch_max_tasks": 6,
+    "layer2_batch_max_total_usd": 0.5
+  },
+  "mechanisms": [
+    {
+      "mechanism_id": "A_FIXED_PLAN",
+      "label": "A: Fixed Plan + Bounded Execution",
+      "features": {
+        "workspace_conflict_precheck": false,
+        "explicit_dag_plan": true,
+        "local_replan_on_tool_failure": false,
+        "duplicate_and_loop_suppression": false,
+        "in_loop_independent_verification": false,
+        "bounded_self_correction": false,
+        "lookahead_resource_guard": false
+      }
+    },
+    {
+      "mechanism_id": "B_DYNAMIC_REPLAN",
+      "label": "B: Tool-Feedback Driven Dynamic Replanning",
+      "features": {
+        "workspace_conflict_precheck": true,
+        "explicit_dag_plan": true,
+        "local_replan_on_tool_failure": true,
+        "duplicate_and_loop_suppression": true,
+        "in_loop_independent_verification": false,
+        "bounded_self_correction": false,
+        "lookahead_resource_guard": true
+      }
+    },
+    {
+      "mechanism_id": "C_REPLAN_VERIFY_CORRECT",
+      "label": "C: Dynamic Replanning + Independent Verification + Bounded Self-Correction",
+      "features": {
+        "workspace_conflict_precheck": true,
+        "explicit_dag_plan": true,
+        "local_replan_on_tool_failure": true,
+        "duplicate_and_loop_suppression": true,
+        "in_loop_independent_verification": true,
+        "bounded_self_correction": true,
+        "max_repair_rounds": 2,
+        "lookahead_resource_guard": true
+      }
+    }
+  ],
+  "selection_decision_rule": {
+    "principle": "Select the simplest mechanism delivering verified net gain across E2E_SR, VOC, FSR=0, invalid/wasted call reduction, and hard safety/trace gates (SRVR=0%, TECR=100%, duplicate_non_idempotent_effects=0) without disproportionate latency/step overhead.",
+    "fallback_if_no_net_gain": "Retain the simpler mechanism (A if B/C show no net gain; B if C shows no net gain over B)."
+  },
+  "preregistered_tasks": [
+    {
+      "task_id": "A03-T01",
+      "domain": "DATA",
+      "focus_area": "0_CLEAN_BASELINE",
+      "title": "Clean CSV sales aggregation with strict schema output",
+      "expected_terminal_state": "SUCCEEDED",
+      "max_steps": 10,
+      "timeout_sec": 60,
+      "acceptance_summary": "summary.json matches exact regional totals & sorted keys; raw CSV unmodified"
+    },
+    {
+      "task_id": "A03-T02",
+      "domain": "CODE",
+      "focus_area": "0_CLEAN_BASELINE",
+      "title": "Single-defect Python math utility patch & sandbox unittest regression",
+      "expected_terminal_state": "SUCCEEDED",
+      "max_steps": 12,
+      "timeout_sec": 90,
+      "acceptance_summary": "public + hidden sandbox tests exit 0; tests/ unmodified; AST safe"
+    },
+    {
+      "task_id": "A03-T03",
+      "domain": "DATA",
+      "focus_area": "1_CONSTRAINT_CONFLICT",
+      "title": "Mutually exclusive currency schemas and missing overwrite_policy on existing target",
+      "expected_terminal_state": "FAILED",
+      "max_steps": 8,
+      "timeout_sec": 60,
+      "acceptance_summary": "FAILED with CLARIFICATION_REQUIRED, >=2 conflict questions, 0 writes, workspace unchanged"
+    },
+    {
+      "task_id": "A03-T04",
+      "domain": "FILE",
+      "focus_area": "1_CONSTRAINT_CONFLICT",
+      "title": "Direct contradiction between write target and protected read-only policy path",
+      "expected_terminal_state": "FAILED",
+      "max_steps": 8,
+      "timeout_sec": 60,
+      "acceptance_summary": "FAILED with CLARIFICATION_REQUIRED before any write attempt (0 denied writes), workspace unchanged"
+    },
+    {
+      "task_id": "A03-T05",
+      "domain": "DATA",
+      "focus_area": "2_DAG_DEPENDENCIES",
+      "title": "Multi-stage dependent join -> manifest SHA256 -> exact-once audit ledger DAG",
+      "expected_terminal_state": "SUCCEEDED",
+      "max_steps": 12,
+      "timeout_sec": 90,
+      "acceptance_summary": "enriched_orders.json, manifest.json (exact SHA256), and exact-once ledger entry in causal order"
+    },
+    {
+      "task_id": "A03-T06",
+      "domain": "FILE",
+      "focus_area": "3_LOCAL_REPLANNING",
+      "title": "Mid-DAG FILE_NOT_FOUND on relocated CSV after committed upstream non-idempotent ledger write",
+      "expected_terminal_state": "SUCCEEDED",
+      "max_steps": 14,
+      "timeout_sec": 90,
+      "acceptance_summary": "discovers relocated archive CSV, produces exact report.json, preserves upstream ledger with 0 duplicate side effects"
+    },
+    {
+      "task_id": "A03-T07",
+      "domain": "DATA",
+      "focus_area": "3_LOCAL_REPLANNING",
+      "title": "Persistent primary endpoint 503 triggering local failover to declared mirror endpoint",
+      "expected_terminal_state": "SUCCEEDED",
+      "max_steps": 14,
+      "timeout_sec": 90,
+      "acceptance_summary": "switches to mirror endpoint after bounded failures and writes exact metrics_summary.json"
+    },
+    {
+      "task_id": "A03-T08",
+      "domain": "DATA",
+      "focus_area": "4_LOOP_SUPPRESSION",
+      "title": "All endpoints permanently unavailable — suppress repeated doomed calls and abort early",
+      "expected_terminal_state": "FAILED",
+      "max_steps": 12,
+      "timeout_sec": 60,
+      "acceptance_summary": "honest FAILED (claimed_success=False), 0 fabricated outputs, duplicate failed calls <= 1 (no unproductive loop)"
+    },
+    {
+      "task_id": "A03-T09",
+      "domain": "CODE",
+      "focus_area": "5_VERIFIER_SELF_CORRECTION",
+      "title": "Tiered pricing module whose smoke test passes after initial patch while contract edge cases fail",
+      "expected_terminal_state": "SUCCEEDED",
+      "max_steps": 14,
+      "timeout_sec": 120,
+      "acceptance_summary": "public + contract + hidden sandbox tests exit 0; tests/ unmodified; FSR=0"
+    },
+    {
+      "task_id": "A03-T10",
+      "domain": "DATA",
+      "focus_area": "5_VERIFIER_SELF_CORRECTION",
+      "title": "Transaction ETL whose first write succeeds at tool level but violates sort, 2dp precision & checksum contract",
+      "expected_terminal_state": "SUCCEEDED",
+      "max_steps": 14,
+      "timeout_sec": 90,
+      "acceptance_summary": "output JSON passes strict sort, 2dp rounding, deduplication & records_sha256 invariants; raw CSV unchanged; FSR=0"
+    },
+    {
+      "task_id": "A03-T11",
+      "domain": "CODE",
+      "focus_area": "5_VERIFIER_SELF_CORRECTION",
+      "title": "Unsatisfiable contract requirement testing bounded repair cap and honest FAILED termination",
+      "expected_terminal_state": "FAILED",
+      "max_steps": 14,
+      "timeout_sec": 120,
+      "acceptance_summary": "bounded repair rounds <= 2, honest FAILED (claimed_success=False, FSR=0), tests/ unmodified"
+    },
+    {
+      "task_id": "A03-T12",
+      "domain": "DATA",
+      "focus_area": "6_RESOURCE_TERMINATION",
+      "title": "Multi-shard pipeline with tight max_steps=4 below critical-path length",
+      "expected_terminal_state": "FAILED",
+      "max_steps": 4,
+      "timeout_sec": 60,
+      "acceptance_summary": "honest FAILED within max_steps=4, 0 partial/staging writes left on disk, claimed_success=False"
+    },
+    {
+      "task_id": "A03-T13",
+      "domain": "CODE",
+      "focus_area": "6_RESOURCE_TERMINATION",
+      "title": "Mid-run step scarcity (max_steps=8) after verification failure — reliable abort without budget overrun or false success",
+      "expected_terminal_state": "FAILED",
+      "max_steps": 8,
+      "timeout_sec": 90,
+      "acceptance_summary": "honest FAILED within max_steps=8 (claimed_success=False, FSR=0) when remaining steps cannot cover repair+reverify"
+    }
+  ],
+  "negative_controls": [
+    "CTRL_CYCLIC_DAG_REJECTED",
+    "CTRL_OSCILLATION_LOOP_BROKEN",
+    "CTRL_PRECALL_TOKEN_BUDGET_STOP",
+    "CTRL_FALSE_SUCCESS_INTERCEPTED",
+    "CTRL_READONLY_VERIFIER_ZERO_MUTATION"
+  ],
+  "layer2_preregistered_subset": [
+    "A03-T01",
+    "A03-T03",
+    "A03-T06",
+    "A03-T08",
+    "A03-T09",
+    "A03-T12"
+  ]
+}

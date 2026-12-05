@@ -1,0 +1,25 @@
+{
+  "work_package": "P02-PREP-A05",
+  "scope_notice": "R2 input readiness verification only; does NOT audit undelivered R2 or substitute for GPT final independent acceptance.",
+  "official_suite_valid_and_not_run": true,
+  "r2_inputs_ready": true,
+  "checked_files": {
+    "r2_preregistered_dev_manifest.json": {
+      "exists": true,
+      "lf_sha256": "87a8378e48ec9bf1802ac096a6d8592a1858fac702c123424851717e0a046bc9"
+    },
+    "r2_fault_budget_timeout_scenarios.json": {
+      "exists": true,
+      "lf_sha256": "5890e0176ea49e951b18856d22a6d7d3ab4ffff1bc75569ea7629eb85ab500ab"
+    },
+    "r2_side_effect_test_scenarios.json": {
+      "exists": true,
+      "lf_sha256": "7a81d62c8babba3348290710a28daa1bc39d4b01013fe7dd41976e8f5e244e8a"
+    },
+    "r2_blocked_contract_template.json": {
+      "exists": true,
+      "lf_sha256": "fc9470944048426dbe9eb7c1610e5bd97529e5391a40606facaadd47665bce2f"
+    }
+  },
+  "errors": []
+}

@@ -1,0 +1,19 @@
+test_acceptance_metrics_structural_tables (__main__.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
+test_agents_prd_readme_and_delivery_doc (__main__.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
+test_decisions_md_confirmed_adrs (__main__.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
+test_repo_whitelist_and_locked_baseline_files (__main__.TestLiveRepositorySpecs.test_repo_whitelist_and_locked_baseline_files) ... ok
+test_state_md_p02_progress_and_no_sha_self_ref (__main__.TestLiveRepositorySpecs.test_state_md_p02_progress_and_no_sha_self_ref) ... ok
+test_task_suite_v0_contract (__main__.TestLiveRepositorySpecs.test_task_suite_v0_contract) ... ok
+test_mutation_01_forged_p08_hardware_metric (__main__.TestMutationInterception.test_mutation_01_forged_p08_hardware_metric) ... ok
+test_mutation_02_state_md_short_sha_self_ref (__main__.TestMutationInterception.test_mutation_02_state_md_short_sha_self_ref) ... ok
+test_mutation_03_dev_public_missing_mvp_capability (__main__.TestMutationInterception.test_mutation_03_dev_public_missing_mvp_capability) ... ok
+test_mutation_04_category_split_imbalance (__main__.TestMutationInterception.test_mutation_04_category_split_imbalance) ... ok
+test_mutation_05_top_level_metadata_tampering (__main__.TestMutationInterception.test_mutation_05_top_level_metadata_tampering) ... ok
+test_mutation_06_empty_assertion_and_duplicate_capability_tags (__main__.TestMutationInterception.test_mutation_06_empty_assertion_and_duplicate_capability_tags) ... ok
+test_mutation_07_r2_approval_missing_terminal_or_audit_field (__main__.TestMutationInterception.test_mutation_07_r2_approval_missing_terminal_or_audit_field) ... ok
+test_mutation_08_unauthorized_side_channel_script (__main__.TestMutationInterception.test_mutation_08_unauthorized_side_channel_script) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.141s
+
+OK

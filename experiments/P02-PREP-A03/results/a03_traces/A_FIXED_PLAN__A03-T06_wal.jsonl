@@ -1,0 +1,2 @@
+{"payload_sha256": "20e3850d81c9060e2dffb2e951901e34bd742e41afc77f341aabd219073708ed", "side_effect_id": "se-a03-t06-start", "target_path": "outputs/pipeline_ledger.jsonl", "task_id": "A03-T06", "tool_name": "append_ledger", "ts": 1796398284.862276, "verifiable_local": true, "wal_type": "SIDE_EFFECT_INTENT"}
+{"payload_sha256": "20e3850d81c9060e2dffb2e951901e34bd742e41afc77f341aabd219073708ed", "reconciled_from_disk": false, "side_effect_id": "se-a03-t06-start", "task_id": "A03-T06", "ts": 1796398284.873586, "wal_type": "SIDE_EFFECT_COMMITTED"}

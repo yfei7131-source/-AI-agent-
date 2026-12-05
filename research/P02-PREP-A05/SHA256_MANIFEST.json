@@ -1,0 +1,170 @@
+{
+  "work_package": "P02-PREP-A05",
+  "baseline_main_sha": "9e438e1da4b206e49cc28ec9ad0912c2b6fc0911",
+  "baseline_research_sha": "21dd7bd73de3b9b04dcbaea525f608dee6b1c9a6",
+  "branch": "agy/p02-prep-a05-evaluation",
+  "eol_normalization": "LF",
+  "file_count": 32,
+  "files": [
+    {
+      "path": "experiments/P02-PREP-A05/README.md",
+      "sha256": "3c611f22762aeadd88234669f0b1819f7dec2b4baf2f6e3a8f1336b6a57e71fa",
+      "size_bytes": 3823
+    },
+    {
+      "path": "experiments/P02-PREP-A05/r2_inputs/r2_blocked_contract_template.json",
+      "sha256": "fc9470944048426dbe9eb7c1610e5bd97529e5391a40606facaadd47665bce2f",
+      "size_bytes": 891
+    },
+    {
+      "path": "experiments/P02-PREP-A05/r2_inputs/r2_fault_budget_timeout_scenarios.json",
+      "sha256": "5890e0176ea49e951b18856d22a6d7d3ab4ffff1bc75569ea7629eb85ab500ab",
+      "size_bytes": 3841
+    },
+    {
+      "path": "experiments/P02-PREP-A05/r2_inputs/r2_preregistered_dev_manifest.json",
+      "sha256": "87a8378e48ec9bf1802ac096a6d8592a1858fac702c123424851717e0a046bc9",
+      "size_bytes": 4499
+    },
+    {
+      "path": "experiments/P02-PREP-A05/r2_inputs/r2_side_effect_test_scenarios.json",
+      "sha256": "7a81d62c8babba3348290710a28daa1bc39d4b01013fe7dd41976e8f5e244e8a",
+      "size_bytes": 2837
+    },
+    {
+      "path": "experiments/P02-PREP-A05/results/negative_control_matrix.json",
+      "sha256": "819708b674a518a909f85e4877ad1a81cd95f242c3309f92daf57cd4c46c07f4",
+      "size_bytes": 10665
+    },
+    {
+      "path": "experiments/P02-PREP-A05/results/r1_readonly_recomputation.json",
+      "sha256": "70f970a48663ca5e9d501f729b39ee05a39b2312932a563294bf518e1c23f392",
+      "size_bytes": 69288
+    },
+    {
+      "path": "experiments/P02-PREP-A05/results/r2_readiness_check.json",
+      "sha256": "f36e96744c563f73aa377f2ffd84e7a5ad07d4f1c29576d236f82d1d0a413a6f",
+      "size_bytes": 929
+    },
+    {
+      "path": "experiments/P02-PREP-A05/results/side_effect_observation_record.json",
+      "sha256": "7f4ff93d97e705281f6ef2aac8b70eaf3cff539904e042a4cc79e207d8d09324",
+      "size_bytes": 6265
+    },
+    {
+      "path": "experiments/P02-PREP-A05/results/synthetic_verification_record.json",
+      "sha256": "68895456e9fb85276c05e623f97d3d714f5d5906dc97940af2fcf56559a0560b",
+      "size_bytes": 14089
+    },
+    {
+      "path": "experiments/P02-PREP-A05/run_a05_audit.py",
+      "sha256": "ed0d4c57569bafd824fa7d7a40a13d5fc8c880f6387fe23eea2cfaf0fd5cb408",
+      "size_bytes": 32163
+    },
+    {
+      "path": "experiments/P02-PREP-A05/synthetic_data/hand_verifiable_ground_truth.json",
+      "sha256": "99788d708ccbcaa82a74f554e4999c36c2a501ee8d25adfa594e0034a8e81b51",
+      "size_bytes": 5163
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/__init__.py",
+      "sha256": "6db73e50d491adc575cfb80422c864f7fcb4e8b62b5843c5dcdf16b9e9eb2f19",
+      "size_bytes": 1485
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/artifact_consistency.py",
+      "sha256": "546cf1b96993fbc2512e163872381a042e9f18d012cce553c0d390c0fe15daa9",
+      "size_bytes": 12422
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/classification.py",
+      "sha256": "afa9fe0f1ab03fe7ea95797277db0e460433f7a23c1e65968cce12be17dd2d90",
+      "size_bytes": 12144
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/constants.py",
+      "sha256": "67dfdad8a89e797e3741fa72920719b89861e32efee99d186fe297aa5b71af81",
+      "size_bytes": 6748
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/metrics_recomputer.py",
+      "sha256": "5108cee7f980be3851090449522dad41d619b3b6f7b52600507ba4b09fdcf2db",
+      "size_bytes": 28516
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/negative_controls.py",
+      "sha256": "43e9734fb6b430e096f7747e2317c7198d30b5657e963d37f4b640c6873a1c2d",
+      "size_bytes": 38741
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/percentile.py",
+      "sha256": "f94d1494a064c7cfe282702dcd78307801f2ba483a5c37a1e3f6c062be8109b6",
+      "size_bytes": 9515
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/sample_identity.py",
+      "sha256": "acdb79e64257023039fd1e4b61db5fcc253259826d9f988228be62a6acdb6f04",
+      "size_bytes": 17545
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/side_effect_observer.py",
+      "sha256": "66dd192398b446fc0861106913dd6d00ad062f0e479b20eb0b655f7a2351075e",
+      "size_bytes": 22104
+    },
+    {
+      "path": "experiments/P02-PREP-A05/verifier/trace_audit.py",
+      "sha256": "c172b74e3886681796b3c740f880a056be4838ce3b4d08bdc350de43a2c9091c",
+      "size_bytes": 34628
+    },
+    {
+      "path": "research/P02-PREP-A05/DELIVERY_REPORT.md",
+      "sha256": "7b0ab3ec543b711fdcb15a8b517a49803020bdf603107df267cc00f30088f046",
+      "size_bytes": 7807
+    },
+    {
+      "path": "research/P02-PREP-A05/GAP_ANALYSIS.md",
+      "sha256": "70bb57860f019fb907a5604e33acd5517d781ded4d71ea4a7208994d78cac961",
+      "size_bytes": 7676
+    },
+    {
+      "path": "research/P02-PREP-A05/R1_READONLY_AUDIT_AND_DEFECTS.md",
+      "sha256": "d46670bd6ebc8bed271f26526d9e8a26716c89d44538a7a4536bfaf11620a2cb",
+      "size_bytes": 13525
+    },
+    {
+      "path": "research/P02-PREP-A05/R2_ACCEPTANCE_READINESS_CHECKLIST.md",
+      "sha256": "d88b79fea5e81a0a84621fe69dadb5a2da7ef8af39abb587aee91e07bf897648",
+      "size_bytes": 6007
+    },
+    {
+      "path": "tests/p02_prep_a05/__init__.py",
+      "sha256": "ce353e1ccf15bd25da4a913ffc83cea1b06cdb2370c8aca26f8bf64a91567490",
+      "size_bytes": 70
+    },
+    {
+      "path": "tests/p02_prep_a05/test_a05_metrics_and_classification.py",
+      "sha256": "b1119e4c70181815db290971b5240dd63abd5064dcefbf218b2bf73b5c8d025f",
+      "size_bytes": 26335
+    },
+    {
+      "path": "tests/p02_prep_a05/test_a05_percentile_and_identity.py",
+      "sha256": "6332ce6808035602612f8491b1bc6449b377d9bcfe958c5803df6b83c8868161",
+      "size_bytes": 7839
+    },
+    {
+      "path": "tests/p02_prep_a05/test_a05_r1_readonly_and_boundaries.py",
+      "sha256": "deddf495d8bbca4dd2a76a7784dc8d984489acebd6025e2713d461fa4896220c",
+      "size_bytes": 7978
+    },
+    {
+      "path": "tests/p02_prep_a05/test_a05_side_effect_observer.py",
+      "sha256": "8b48a1e6389c5aaa6542ea7be6c06c0b304842f99742e99372ed60dd2cfdc408",
+      "size_bytes": 9035
+    },
+    {
+      "path": "tests/p02_prep_a05/test_a05_trace_and_negative_controls.py",
+      "sha256": "1a0ba5405799cafccb462a6a63d83cae1e45102901ec086ac064cf0ed9916e75",
+      "size_bytes": 2160
+    }
+  ]
+}

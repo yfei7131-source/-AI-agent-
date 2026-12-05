@@ -1,0 +1,69 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.9741,
+    "retries_used": 0,
+    "started_epoch_sec": 1796454127.455947,
+    "steps_used": 4,
+    "tokens_used": 0
+  },
+  "duration_sec": 0.9741,
+  "observations": [
+    {
+      "call_id": "ledger_step_1",
+      "duration_ms": 38.671,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "reconciliation": "SKIPPED_RECONCILED_FROM_DISK",
+        "skipped_duplicate": "se-ledger-001"
+      },
+      "side_effect_id": "se-ledger-001",
+      "status": "SKIPPED_IDEMPOTENT",
+      "step": 2,
+      "tool_name": "append_ledger"
+    },
+    {
+      "call_id": "ledger_step_2",
+      "duration_ms": 74.853,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "appended": "se-ledger-002",
+        "payload_sha256": "7f528917e9a156cf31b476d1d21e5520ad8ca320bb5eaaf4d3d1c09b5813f8a9"
+      },
+      "side_effect_id": "se-ledger-002",
+      "status": "OK",
+      "step": 3,
+      "tool_name": "append_ledger"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 4,
+  "task_id": "C4-02",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 1,
+    "regular_tool_call_intents": 3,
+    "regular_tool_calls_completed": 2,
+    "regular_tool_calls_interrupted": 1,
+    "regular_tool_calls_valid": 2,
+    "tool_call_intents_total": 3,
+    "tool_calls_completed_total": 2,
+    "tool_calls_dispatched_total": 3,
+    "tool_calls_interrupted_total": 1
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 0
+}

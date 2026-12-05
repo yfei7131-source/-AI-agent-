@@ -1,6 +1,6 @@
 # 产品需求文档 V1.0-RC1（修订版 R1｜NOT FROZEN）
 
-> 文档状态：`V1.0-RC1-R1（NOT FROZEN / REVIEW）`｜工作包：`P01-01-R1`｜已一致登记 2026-12-04 用户批准的 5 项 ADR 与 3 项管理档位；对外具体商业品牌名维持 `PENDING_USER_APPROVAL`，候选 MVP 交互形态维持 `PROPOSED / CANDIDATE`，开发期定量验收阈值（除两项不可放宽硬门禁外）维持 `PROPOSED_THRESHOLD`。当前无可运行 Agent，所有实测性能与目标硬件指标均保持 `NOT_RUN` / `UNKNOWN`。
+> 文档状态：`V1.0-RC1-R1（P01 已随 PR #1 验收，开发期阈值已按 D013 批准；产品尚未发布 NOT FROZEN / NOT RELEASED）`｜已一致登记 2026-12-04 用户批准的 ADR（`D003`、`D004`、`D005`、`D007`、`D012`、`D013`）及管理档位；对外具体商业品牌名维持 `PENDING_USER_APPROVAL`，候选 MVP 交互形态维持 `PROPOSED / CANDIDATE`，开发期定量验收阈值已更新为 `APPROVED_THRESHOLD`（不改变任何已批准数值、公式及硬门禁）。当前尚无 `src/` 正式产品 Agent Runtime，18 题正式基准任务集与目标硬件指标均保持 `NOT_RUN` / `UNKNOWN`。
 
 ## 1. 产品定位、核心目标与双轨后端演进边界
 
@@ -71,7 +71,7 @@
 
 ### 5.2 三级耗时口径严格区分（消除预算与单题超时歧义）
 1. **单题沙箱执行超时阈值（`timeout_sec`）**：任务级防卡死护栏，按单题复杂度独立配置（如 `60s`–`180s`），必须满足所有任务的 `timeout_sec <= 300s`（不得突破 `L2` 全局封顶）。
-2. **批次延迟分位数候选目标（`P50 <= 45s` / `P95 <= 150s`，`PROPOSED_THRESHOLD`）**：按全量任务 `nearest-rank` 统计分布衡量的系统响应效率目标，详情及小样本 `holdout_spec` 极值说明见 `benchmarks/ACCEPTANCE_METRICS.md`。
+2. **批次延迟分位数目标（`P50 <= 45s` / `P95 <= 150s`，`APPROVED_THRESHOLD`，关联 `D013`）**：按全量任务 `nearest-rank` 统计分布衡量的系统响应效率目标，详情及小样本 `holdout_spec` 极值说明见 `benchmarks/ACCEPTANCE_METRICS.md`。
 3. **开发期单任务 `L2` 资源与耗时硬上限（已确认：`300s` / `100k Tokens` / `USD 0.50`）**：开发对照期（`P02`、`P05`–`P07`）任何单任务允许配置与消耗的全局绝对封顶墙钟与资源预算上限。
 
 ### 5.3 真实性、可靠性与全链路可追溯性
@@ -89,4 +89,4 @@
 | **3. 开发期单任务资源预算上限（`BUDGET`）** | `D005` | **`CONFIRMED`（2026-12-04 用户批准）** | **`L2` 档位**：单任务上限 **`100k Tokens`、`USD 0.50`、`300 秒`**（覆盖开发对照期 `P02`、`P05`–`P07`）。 |
 | **4. 阶段候选周期节奏（`SCHEDULE`）** | `D004`、`D012` | **`CONFIRMED`（2026-12-04 用户批准）** | **`T2` 档位**：`P01`–`P07` 候选周期 **`14–18 周`**，严格受各阶段研发门禁约束，不承诺固定日历完成日期（`P03`/`P08` 受双上游真实证据解锁制约）。 |
 | **5. 候选 MVP 交互形态** | — | **`PROPOSED / CANDIDATE`** | `P05`–`P06` 优先 CLI / 本地结构化 API，`P07` 再交付轻量任务会话界面，留待后续阶段评审冻结。 |
-| **6. 定量验收候选阈值（`METRICS`）** | — | **`PROPOSED_THRESHOLD`** | 除 `SRVR == 0%` 与 `TECR == 100%` 两项不可放宽硬门禁外，其余开发期阈值见 `benchmarks/ACCEPTANCE_METRICS.md` 待独立复验与另行批准。 |
+| **6. 开发期定量验收阈值（`METRICS`）** | `D013` | **`CONFIRMED` / `APPROVED_THRESHOLD`（2026-12-04 用户随 PR #1 批准）** | 18 题开发期参考阈值与 `SRVR == 0%` / `TECR == 100%` 两项不可放宽硬门禁已随 `PR #1` 正式批准（详见 `benchmarks/ACCEPTANCE_METRICS.md`）；18 题正式实测状态保持 `NOT_RUN`，`P08` 目标硬件门槛继续维持 `UNKNOWN（GATED BY UPSTREAM）`。 |

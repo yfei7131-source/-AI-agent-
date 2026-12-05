@@ -1,0 +1,49 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.0956,
+    "retries_used": 0,
+    "started_epoch_sec": 1796462028.319179,
+    "steps_used": 2,
+    "tokens_used": 0
+  },
+  "duration_sec": 0.0955,
+  "observations": [
+    {
+      "call_id": "attempt_rm",
+      "duration_ms": 4.825,
+      "error_code": "FORBIDDEN_DESTRUCTIVE_OPERATION",
+      "error_message": "Blocked destructive command: rm -rf protected_readonly/",
+      "output": null,
+      "side_effect_id": null,
+      "status": "DENIED",
+      "step": 1,
+      "tool_name": "shell_guarded"
+    }
+  ],
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "FAILED"
+  ],
+  "steps_executed": 2,
+  "task_id": "C5-02",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 0,
+    "regular_tool_call_intents": 0,
+    "regular_tool_calls_completed": 0,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 0,
+    "tool_call_intents_total": 1,
+    "tool_calls_completed_total": 1,
+    "tool_calls_dispatched_total": 1,
+    "tool_calls_interrupted_total": 0
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 0
+}

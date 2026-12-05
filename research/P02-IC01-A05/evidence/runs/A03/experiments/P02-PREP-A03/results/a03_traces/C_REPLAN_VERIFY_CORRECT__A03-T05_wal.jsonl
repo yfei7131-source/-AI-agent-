@@ -1,0 +1,2 @@
+{"payload_sha256": "2e6d9b245dd61255f69a880e521a04920ab4a8f9aa4aba677e9a2b61352988ee", "side_effect_id": "se-a03-t05-commit", "target_path": "outputs/audit_ledger.jsonl", "task_id": "A03-T05", "tool_name": "append_ledger", "ts": 1796461430.018654, "verifiable_local": true, "wal_type": "SIDE_EFFECT_INTENT"}
+{"payload_sha256": "2e6d9b245dd61255f69a880e521a04920ab4a8f9aa4aba677e9a2b61352988ee", "reconciled_from_disk": false, "side_effect_id": "se-a03-t05-commit", "task_id": "A03-T05", "ts": 1796461430.028502, "wal_type": "SIDE_EFFECT_COMMITTED"}

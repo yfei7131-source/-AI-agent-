@@ -1,0 +1,15 @@
+{
+  "name": "r4_native_sandbox_probe",
+  "argv": [
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\python.exe",
+    "-c",
+    "import sys; sys.path.insert(0, 'experiments/P02-01'); from runner.sandbox import LinuxNamespaceSandbox; ok, detail = LinuxNamespaceSandbox.probe(); print(ok, detail); raise SystemExit(int(ok))"
+  ],
+  "cwd": "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Local\\Temp\\omega-a05-utkcjjlt\\inputs\\R4",
+  "started_at_utc": "2026-12-05T09:03:15.955646+00:00",
+  "finished_at_utc": "2026-12-05T09:03:16.099045+00:00",
+  "elapsed_sec": 0.14,
+  "exit_code": 0,
+  "timed_out": false,
+  "log": "raw_logs/r4_native_sandbox_probe.log"
+}

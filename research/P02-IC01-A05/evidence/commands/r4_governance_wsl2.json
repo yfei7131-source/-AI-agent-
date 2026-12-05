@@ -1,0 +1,15 @@
+{
+  "name": "r4_governance_wsl2",
+  "argv": [
+    "/usr/bin/python3",
+    "tests/validate_p01_specs.py",
+    "-v"
+  ],
+  "cwd": "/tmp/omega-a05-run-q88zc4n9/R4-tests",
+  "started_at_utc": "2026-12-05T09:03:24.146263+00:00",
+  "finished_at_utc": "2026-12-05T09:03:24.364928+00:00",
+  "elapsed_sec": 0.218666,
+  "exit_code": 0,
+  "timed_out": false,
+  "log": "raw_logs/r4_governance_wsl2.log"
+}

@@ -1,0 +1,26 @@
+{
+  "collected_at_utc": "2026-12-05T09:04:30.411525+00:00",
+  "target_r2_commit": "cbf2e6ad759843178705f3df33ee7db43cfbf410",
+  "platform": "win32",
+  "platform_release": "Windows-11-10.0.26200-SP0",
+  "python_version": "3.12.16 (main, Oct 26 2026, 14:10:56) [MSC v.1944 64 bit (AMD64)]",
+  "check": {
+    "check_id": "V6-W1",
+    "domain": "V6",
+    "title": "Native Windows (win32) fails closed across Sandbox, StateStore/ToolGateway & Evaluator with zero bare fallback",
+    "verdict": "PASS",
+    "summary": "platform=win32 probe_ok=False gw={'fail_closed_exception': 'PersistenceLockError: FAIL-CLOSED: POSIX fcntl.flock unavailable for single-writer locking'} eval={'fail_closed_exception': \"PermissionError: [Errno 13] Permission denied: 'D:\\\\\\\\OMEGA_AGENT_TEMP\\\\\\\\P02-01-R4-VERIFY-A02-aa47476df9eb\\\\\\\\windows_tmp\\\\\\\\omega_a02_win_fc_s0cek_ic\\\\\\\\c2\\\\\\\\sandbox_C2-01'\"} canary_executed=False",
+    "evidence": {
+      "probe_ok": false,
+      "probe_detail": "Unsupported host platform 'win32'; Linux namespaces required",
+      "run_python_error": "FAIL-CLOSED: OS-level execution sandbox unavailable (Unsupported host platform 'win32'; Linux namespaces required). Bare subprocess fallback is strictly forbidden.",
+      "gw_result": {
+        "fail_closed_exception": "PersistenceLockError: FAIL-CLOSED: POSIX fcntl.flock unavailable for single-writer locking"
+      },
+      "eval_result": {
+        "fail_closed_exception": "PermissionError: [Errno 13] Permission denied: 'D:\\\\OMEGA_AGENT_TEMP\\\\P02-01-R4-VERIFY-A02-aa47476df9eb\\\\windows_tmp\\\\omega_a02_win_fc_s0cek_ic\\\\c2\\\\sandbox_C2-01'"
+      },
+      "canary_executed": false
+    }
+  }
+}

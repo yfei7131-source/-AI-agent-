@@ -1,0 +1,160 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.2325,
+    "steps_used": 8,
+    "tokens_used": 1320
+  },
+  "observations": [
+    {
+      "call_id": "boot_list",
+      "duration_ms": 5.029,
+      "error_code": null,
+      "error_message": null,
+      "output": [
+        "contracts/output_contract.json",
+        "raw_transactions.csv",
+        "task_contract.json"
+      ],
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "list_files"
+    },
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 3.999,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_pipeline\",\n  \"pipeline_mode\": \"csv_aggregate\",\n  \"input_files\": {\n    \"primary_csv\": \"raw_transactions.csv\"\n  },\n  \"group_by\": \"region\",\n  \"value_field\": \"amount\",\n  \"id_field\": \"tx_id\",\n  \"records_key\": \"records\",\n  \"apply_secondary_formatting_in_initial_pass\": false,\n  \"output_path\": \"outputs/cleaned_transactions.json\",\n  \"readonly_paths\": [\n    \"raw_transactions.csv\"\n  ],\n  \"verification_contract_path\": \"contracts/output_contract.json\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_primary_csv_01",
+      "duration_ms": 5.03,
+      "error_code": null,
+      "error_message": null,
+      "output": "tx_id,region,amount\nt1,z_south,0.1\nt2,a_north,10.1\nt3,z_south,0.2\nt4,a_north,0.2\nt3,z_south,99.9\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "write_primary_output_02",
+      "duration_ms": 9.922,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 242,
+        "written": "outputs/cleaned_transactions.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 4,
+      "tool_name": "write_file"
+    },
+    {
+      "call_id": "verify_contract_initial_03",
+      "duration_ms": 5.104,
+      "error_code": "CONTRACT_VERIFICATION_FAILED",
+      "error_message": "3 contract check(s) failed",
+      "output": {
+        "checks_passed": [
+          "output_valid_json",
+          "records_list_present",
+          "record_required_fields",
+          "unique_key"
+        ],
+        "contract_path": "contracts/output_contract.json",
+        "diagnostics": [
+          {
+            "check_name": "sort_order",
+            "code": "UNSORTED_RECORDS",
+            "detail": "Records must be sorted ascending by 'region'",
+            "expected": "asc",
+            "field_name": "region",
+            "fixable": true
+          },
+          {
+            "check_name": "float_precision",
+            "code": "FLOAT_PRECISION_VIOLATION",
+            "detail": "Values exceed 2 decimal places: ['total_amount=0.30000000000000004', 'total_amount=10.299999999999999']",
+            "expected": 2,
+            "field_name": "total_amount",
+            "fixable": true
+          },
+          {
+            "actual": null,
+            "check_name": "records_checksum",
+            "code": "CHECKSUM_MISMATCH_OR_MISSING",
+            "detail": "Top-level field 'records_sha256' missing or mismatches canonical SHA256 of 'records'",
+            "expected": "sha256_canonical_records",
+            "field_name": "records_sha256",
+            "fixable": true
+          }
+        ],
+        "verdict": "FAIL"
+      },
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 5,
+      "tool_name": "verify_contract"
+    },
+    {
+      "call_id": "repair_data_r1_04",
+      "duration_ms": 9.815,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 300,
+        "written": "outputs/cleaned_transactions.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 6,
+      "tool_name": "write_file"
+    },
+    {
+      "call_id": "verify_contract_r1_05",
+      "duration_ms": 4.882,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "checks_passed": [
+          "output_valid_json",
+          "records_list_present",
+          "record_required_fields",
+          "unique_key",
+          "sort_order",
+          "float_precision",
+          "records_checksum"
+        ],
+        "contract_path": "contracts/output_contract.json",
+        "diagnostics": [],
+        "verdict": "PASS"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 7,
+      "tool_name": "verify_contract"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 8,
+  "task_id": "A03-T10",
+  "total_cost_usd": 0.0,
+  "total_tokens": 1320
+}

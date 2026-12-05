@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/run_verification.py", line 266, in <module>
+    main()
+  File "/mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/run_verification.py", line 260, in main
+    prepare(options.scratch.resolve(), options.repo)
+  File "/mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/run_verification.py", line 131, in prepare
+    manifest_for_tree(target, manifest_entries(r4))
+  File "/mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/run_verification.py", line 74, in manifest_for_tree
+    raise ValueError(f"Git executable bit differs at {name}")
+ValueError: Git executable bit differs at .gitattributes

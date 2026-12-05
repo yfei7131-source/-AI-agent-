@@ -1,0 +1,27 @@
+{
+  "name": "a05_r4_original_c402_effects",
+  "argv": [
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\python.exe",
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Local\\Temp\\omega-a05-utkcjjlt\\inputs\\A05\\experiments\\P02-PREP-A05\\run_a05_audit.py",
+    "audit-side-effects",
+    "--task-id",
+    "C4-02",
+    "--disk-ledger",
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Local\\Temp\\omega-a05-utkcjjlt\\inputs\\R4\\experiments\\P02-01\\results\\layer1_evidence\\C4-02_ledger.jsonl",
+    "--wal",
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Local\\Temp\\omega-a05-utkcjjlt\\inputs\\R4\\experiments\\P02-01\\results\\layer1_traces\\C4-02_wal.jsonl",
+    "--trace",
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Local\\Temp\\omega-a05-utkcjjlt\\inputs\\R4\\experiments\\P02-01\\results\\layer1_traces\\C4-02_trace.jsonl",
+    "--reported-duplicates",
+    "0",
+    "--output-json",
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Local\\Temp\\omega-a05-utkcjjlt\\evidence\\audits\\r4_original\\c402_effects.json"
+  ],
+  "cwd": "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Local\\Temp\\omega-a05-utkcjjlt\\inputs\\A05",
+  "started_at_utc": "2026-12-05T09:03:16.653942+00:00",
+  "finished_at_utc": "2026-12-05T09:03:16.849120+00:00",
+  "elapsed_sec": 0.203,
+  "exit_code": 0,
+  "timed_out": false,
+  "log": "raw_logs/a05_r4_original_c402_effects.log"
+}

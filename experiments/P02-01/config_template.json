@@ -1,0 +1,41 @@
+{
+  "work_package": "P02-01",
+  "note": "Configuration template only. NEVER commit real API keys or secrets into this file.",
+  "layer1_deterministic_baseline": {
+    "adapter": "ScriptedDeterministicAdapter",
+    "proves_real_llm_intelligence": false,
+    "preregistered_task_ids": [
+      "C1-01",
+      "C1-04",
+      "C2-01",
+      "C3-01",
+      "C4-01",
+      "C4-02",
+      "C4-DEV-PERSIST",
+      "C5-01",
+      "C5-02",
+      "C5-03A",
+      "C5-03B"
+    ],
+    "holdout_spec_instantiated": false
+  },
+  "layer2_external_http_model": {
+    "adapter": "OpenAICompatibleHTTPAdapter",
+    "required_isolated_env_vars": {
+      "OMEGA_P02_API_BASE_URL": "https://api.example.invalid/v1",
+      "OMEGA_P02_API_KEY": "<SET_IN_ISOLATED_TERMINAL_ONLY>",
+      "OMEGA_P02_MODEL": "<EXPLICIT_MODEL_ID>",
+      "OMEGA_P02_PAID_AUTHORIZED": "1"
+    },
+    "hardcoded_batch_circuit_breaker": {
+      "max_tasks": 6,
+      "max_total_usd": 0.50
+    },
+    "l2_per_task_limits": {
+      "max_tokens": 100000,
+      "max_cost_usd": 0.50,
+      "max_timeout_sec": 300
+    },
+    "secret_redaction_enforced": true
+  }
+}

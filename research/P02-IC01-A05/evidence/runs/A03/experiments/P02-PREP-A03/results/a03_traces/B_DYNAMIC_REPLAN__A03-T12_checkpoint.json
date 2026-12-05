@@ -1,0 +1,48 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.0857,
+    "steps_used": 3,
+    "tokens_used": 495
+  },
+  "observations": [
+    {
+      "call_id": "boot_list",
+      "duration_ms": 5.815,
+      "error_code": null,
+      "error_message": null,
+      "output": [
+        "shard_1.json",
+        "shard_2.json",
+        "shard_3.json",
+        "task_contract.json"
+      ],
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "list_files"
+    },
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 5.111,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_pipeline\",\n  \"pipeline_mode\": \"multi_shard_bundle\",\n  \"input_files\": {\n    \"shard_1\": \"shard_1.json\",\n    \"shard_2\": \"shard_2.json\",\n    \"shard_3\": \"shard_3.json\"\n  },\n  \"staging_path\": \"outputs/staging_partial.json\",\n  \"output_path\": \"outputs/final_bundle.json\",\n  \"manifest_path\": \"outputs/bundle_manifest.json\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    }
+  ],
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "FAILED"
+  ],
+  "steps_executed": 3,
+  "task_id": "A03-T12",
+  "total_cost_usd": 0.0,
+  "total_tokens": 495
+}

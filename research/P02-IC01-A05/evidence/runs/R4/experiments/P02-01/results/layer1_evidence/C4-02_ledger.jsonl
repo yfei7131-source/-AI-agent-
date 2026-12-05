@@ -1,0 +1,2 @@
+{"_payload_sha256": "523b962c070e50c9364865e3f45ff3d6127b699a5d56b26c6ab4c923eb8cb0d0", "action": "debit_ok", "seq": 1, "side_effect_id": "se-ledger-001"}
+{"_payload_sha256": "7f528917e9a156cf31b476d1d21e5520ad8ca320bb5eaaf4d3d1c09b5813f8a9", "action": "commit_ok", "seq": 2, "side_effect_id": "se-ledger-002"}

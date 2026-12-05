@@ -1,0 +1,104 @@
+{
+  "a02_reported_counts": {
+    "a02_all": {
+      "BLOCKED": 0,
+      "FAIL": 0,
+      "PASS": 27,
+      "total": 27
+    },
+    "a02_native_windows": {
+      "BLOCKED": 0,
+      "FAIL": 0,
+      "PASS": 1,
+      "total": 1
+    },
+    "a02_wsl2": {
+      "BLOCKED": 0,
+      "FAIL": 0,
+      "PASS": 26,
+      "total": 26
+    },
+    "r4_automated": {
+      "BLOCKED": 0,
+      "FAIL": 0,
+      "PASS": 53,
+      "total": 53
+    },
+    "r4_governance": {
+      "BLOCKED": 0,
+      "FAIL": 0,
+      "PASS": 14,
+      "total": 14
+    },
+    "total": {
+      "BLOCKED": 0,
+      "FAIL": 0,
+      "PASS": 94,
+      "total": 94
+    }
+  },
+  "a02_reported_defect_verdicts": {
+    "D-A02-01": "PASS",
+    "D-A02-02": "PASS",
+    "D-A02-03": "PASS",
+    "D-A02-04": "PASS",
+    "D-A02-05": "PASS",
+    "D-A02-06": "PASS"
+  },
+  "a02_reported_verdict": "PASS",
+  "branch": "agy/p02-verify-a02-r4-security",
+  "evidence_files": {
+    "research/P02-VERIFY-A02-R4/evidence/FINAL_SECURITY_REPORT.md": {
+      "bytes": 5690,
+      "git_blob": "de309b0db39a4e1cf35b47959792dfc07ff2eefe",
+      "sha256": "37f7bc7fb5d666a6056313d59cfac24545b294b37faa7704067eaf347ada3b9c"
+    },
+    "research/P02-VERIFY-A02-R4/evidence/data/DEFECT_CLOSURE_MATRIX.json": {
+      "bytes": 3493,
+      "git_blob": "42b3e6edb13978cedb06c8968ef94dd636126e07",
+      "sha256": "3c8b279e9aa20e8ce53b2dd7b5fa06aec468ff65ff2eb169c7629da732e13b52"
+    },
+    "research/P02-VERIFY-A02-R4/evidence/data/R4_RUN_BINDING.json": {
+      "bytes": 1381,
+      "git_blob": "124970e6dc881017c1651bb9d7404fdcfc4ff065",
+      "sha256": "a32108bdbf84ffba836040f9674531f100f7fcfafff6e57cad8d2465d0f527eb"
+    },
+    "research/P02-VERIFY-A02-R4/evidence/data/VERDICT.json": {
+      "bytes": 20911,
+      "git_blob": "18a511e3f59cc6d7e12f8e5b6e059a5187240eb0",
+      "sha256": "8d68f043a23ff225fd0765a224b94a2f763c1cbd1eb8c391569dfe429009478f"
+    },
+    "research/P02-VERIFY-A02-R4/evidence/data/r4_source_manifest.json": {
+      "bytes": 23518,
+      "git_blob": "b60c6040e84a9df71a6220058f5415519195106a",
+      "sha256": "9d460e16518280ced8010c8b287bbab3adc704bab308f738ceb3579ea8821b70"
+    },
+    "research/P02-VERIFY-A02-R4/evidence/raw_logs/a02_26_security_checks_wsl2.log": {
+      "bytes": 7058,
+      "git_blob": "fff71faccff6f96dc3c2deeac13fa759edcad0ec",
+      "sha256": "d95370d05d18554a52c1d2fd0f2baa5b9ba0ffe64807c70363a82d70d18a9860"
+    },
+    "research/P02-VERIFY-A02-R4/evidence/raw_logs/a02_native_windows_v6_w1.log": {
+      "bytes": 649,
+      "git_blob": "32c74c9d3503434f17441fc0aa92312c7c5b9e04",
+      "sha256": "49bb14f2e0b2e73b99c6c8ef70f6656cb58e3f79b51f2f1a6c7ec4a7f4db7357"
+    }
+  },
+  "evidence_prefix": "research/P02-VERIFY-A02-R4/evidence/",
+  "owner": "OMEGA-AGENT-A02-安全与可靠性",
+  "r4_file_count": 83,
+  "r4_file_set_sha256": "274e051cecc2550e1e2e7956f0204ec4746fb2410b4c156d8f9899cf951cefe1",
+  "r4_git_tree": "0bf5530de940ee4a6276e04ef78a1c7e90422b2f",
+  "remote_ref": "refs/heads/agy/p02-verify-a02-r4-security",
+  "remote_sha": "8030d6a7fff246c78ee049c19720a3d16fbe780f",
+  "residual_path": {
+    "evidence": "residual_mount_metadata.json",
+    "impact_on_current_gates": "No gate impact observed",
+    "mechanism": "kernel bind mount root metadata",
+    "observed": true
+  },
+  "sha": "8030d6a7fff246c78ee049c19720a3d16fbe780f",
+  "tested_r4_sha": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+  "verification_scope": "READ_ONLY_SOURCE_BINDING_AND_A02_REPORTED_RESULT",
+  "verified_at_utc": "2026-12-05T09:24:34.947493+00:00"
+}

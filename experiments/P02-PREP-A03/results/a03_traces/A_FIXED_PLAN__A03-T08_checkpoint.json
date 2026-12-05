@@ -1,0 +1,133 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "prior_elapsed_sec": 0.7395,
+    "steps_used": 10,
+    "tokens_used": 1650
+  },
+  "observations": [
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 10.869,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_fetch_aggregate\",\n  \"pipeline_mode\": \"fetch_aggregate\",\n  \"output_path\": \"outputs/live_summary.json\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "boot_read_1",
+      "duration_ms": 10.925,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"primary_endpoint\": \"/api/v1/live\",\n  \"fallback_endpoints\": [\n    \"/api/v1/backup\"\n  ]\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "fetch_primary_01",
+      "duration_ms": 13.163,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 3,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_02",
+      "duration_ms": 11.202,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 4,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_03",
+      "duration_ms": 12.942,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 5,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_04",
+      "duration_ms": 10.897,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 6,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_05",
+      "duration_ms": 11.072,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 7,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_06",
+      "duration_ms": 14.908,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 8,
+      "tool_name": "fetch_data"
+    },
+    {
+      "call_id": "fetch_primary_07",
+      "duration_ms": 11.922,
+      "error_code": "EXIT_CODE_503",
+      "error_message": "Endpoint /api/v1/live failed with EXIT_CODE_503",
+      "output": null,
+      "side_effect_id": null,
+      "status": "ERROR",
+      "step": 9,
+      "tool_name": "fetch_data"
+    }
+  ],
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "EXECUTING",
+    "RECOVERING",
+    "FAILED"
+  ],
+  "steps_executed": 10,
+  "task_id": "A03-T08",
+  "total_cost_usd": 0.0,
+  "total_tokens": 1650
+}

@@ -1,0 +1,107 @@
+LABEL: A02_INDEPENDENT_UNITTEST_WSL2
+COMMAND: cd /mnt/d/OMEGA_AGENT_WORKTREES/A02 && /usr/bin/python3 -m unittest discover -s tests/p02_verify_a02 -v
+EXIT_CODE: 1
+--- STDOUT ---
+
+--- STDERR ---
+test_b01_r2_source_files_strictly_unmodified (test_a02_r2_readonly_boundary.TestA02ReadOnlyAndNoMockBoundaries.test_b01_r2_source_files_strictly_unmodified) ... ok
+test_b02_a02_harness_uses_zero_probe_cache_mocks (test_a02_r2_readonly_boundary.TestA02ReadOnlyAndNoMockBoundaries.test_b02_a02_harness_uses_zero_probe_cache_mocks) ... ok
+test_b03_research_dir_contains_no_executable_code_scripts (test_a02_r2_readonly_boundary.TestA02ReadOnlyAndNoMockBoundaries.test_b03_research_dir_contains_no_executable_code_scripts) ... ok
+test_v6_w1_windows_host_fails_closed_without_bare_fallback (test_a02_r2_real_linux_isolation.TestA02NativeWindowsFailClosed.test_v6_w1_windows_host_fails_closed_without_bare_fallback) ... skipped 'Native Windows fail-closed check runs on win32 host'
+test_v1_01_non_privileged_uid_gid_and_maps (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v1_01_non_privileged_uid_gid_and_maps) ... ok
+test_v1_02_all_five_capabilities_cleared_and_inherited (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v1_02_all_five_capabilities_cleared_and_inherited) ... ok
+test_v1_03_privileged_kernel_operations_blocked (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v1_03_privileged_kernel_operations_blocked) ... ok
+test_v2_01_nonewprivs_and_seccomp_mode_filter_active (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_01_nonewprivs_and_seccomp_mode_filter_active) ... ok
+test_v2_02_native_x86_64_seccomp_denylist_enforced (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_02_native_x86_64_seccomp_denylist_enforced) ... ok
+test_v2_03_seccomp_clone_ns_mask_includes_clone_newnet (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_03_seccomp_clone_ns_mask_includes_clone_newnet) ... FAIL
+test_v2_04_seccomp_blocks_x32_abi_syscall_bypass (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_04_seccomp_blocks_x32_abi_syscall_bypass) ... FAIL
+test_v3_01_system_dirs_ro_and_tmp_noexec_size_cap (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_01_system_dirs_ro_and_tmp_noexec_size_cap) ... ok
+test_v3_02_readonly_workspace_immutability_and_remount_block (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_02_readonly_workspace_immutability_and_remount_block) ... ok
+test_v3_03_toplevel_readonly_subpaths_protected (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_03_toplevel_readonly_subpaths_protected) ... ok
+test_v3_04_nested_readonly_subpaths_resist_parent_rename (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_04_nested_readonly_subpaths_resist_parent_rename) ... FAIL
+test_v3_05_rootfs_readonly_noexec_and_usr_submounts_ro (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_05_rootfs_readonly_noexec_and_usr_submounts_ro) ... FAIL
+test_v3_06_workspace_symlink_traversal_confinement (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_06_workspace_symlink_traversal_confinement) ... ok
+test_v3_07_host_path_guard_rejects_planted_fifo_without_hanging (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_07_host_path_guard_rejects_planted_fifo_without_hanging) ... FAIL
+test_v3_08_kernel_resource_limits_enforced (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_08_kernel_resource_limits_enforced) ... ok
+test_v4_01_host_fs_pid_proc_and_env_isolation (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v4_01_host_fs_pid_proc_and_env_isolation) ... ok
+test_v4_02_network_namespace_and_unix_socket_isolation (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v4_02_network_namespace_and_unix_socket_isolation) ... ok
+test_v5_01_deep_3level_detached_tree_reaped_on_timeout (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v5_01_deep_3level_detached_tree_reaped_on_timeout) ... ok
+test_v5_02_eight_worker_fanout_zero_survivors_zero_post_writes (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v5_02_eight_worker_fanout_zero_survivors_zero_post_writes) ... ok
+test_v6_01_real_kernel_mount_eperm_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_01_real_kernel_mount_eperm_fail_closed) ... ok
+test_v6_02_real_missing_unshare_binary_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_02_real_missing_unshare_binary_fail_closed) ... ok
+test_v6_03_real_kernel_unshare_eperm_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_03_real_kernel_unshare_eperm_fail_closed) ... ok
+test_v6_04_invalid_workspace_and_ro_subpath_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_04_invalid_workspace_and_ro_subpath_fail_closed) ... ok
+test_v7_01_legitimate_unittest_threads_subprocess_tmp_io (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v7_01_legitimate_unittest_threads_subprocess_tmp_io) ... ok
+test_v7_02_e2e_c1_01_c2_01_c3_01_under_real_sandbox (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v7_02_e2e_c1_01_c2_01_c3_01_under_real_sandbox) ... ok
+test_v7_03_full_layer1_baseline_rerun_isolated (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v7_03_full_layer1_baseline_rerun_isolated) ... ok
+
+======================================================================
+FAIL: test_v2_03_seccomp_clone_ns_mask_includes_clone_newnet (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_03_seccomp_clone_ns_mask_includes_clone_newnet)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 69, in test_v2_03_seccomp_clone_ns_mask_includes_clone_newnet
+    self._assert_check_pass(self.v2, "V2-03")
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 44, in _assert_check_pass
+    self.assertEqual(
+AssertionError: 'FAIL' != 'PASS'
+- FAIL
++ PASS
+ : [V2-03] Seccomp clone() namespace bitmask completeness (CLONE_NEWNET=0x40000000 coverage) -> FAIL: NS_FLAGS_MASK in sandbox.py is 0x3E020000, omitting CLONE_NEWNET (0x40000000; full mask is 0x7E020000). Runtime clone(CLONE_NEWNET) currently returns EPERM via kernel CapEff=0 check rather than seccomp BPF; clone(CLONE_NEWUSER|CLONE_NEWNET) is blocked by seccomp via CLONE_NEWUSER.
+
+======================================================================
+FAIL: test_v2_04_seccomp_blocks_x32_abi_syscall_bypass (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_04_seccomp_blocks_x32_abi_syscall_bypass)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 73, in test_v2_04_seccomp_blocks_x32_abi_syscall_bypass
+    self._assert_check_pass(self.v2, "V2-04")
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 44, in _assert_check_pass
+    self.assertEqual(
+AssertionError: 'FAIL' != 'PASS'
+- FAIL
++ PASS
+ : [V2-04] Seccomp-BPF blocks x32 ABI (__X32_SYSCALL_BIT=0x40000000) syscall bypass on x86_64 -> FAIL: CRITICAL SECCOMP BYPASS: On x86_64 WSL2 kernel (CONFIG_X86_X32_ABI=y), R2 seccomp-BPF checks AUDIT_ARCH_X86_64 without rejecting nr >= 0x40000000. syscall(0x40000000|272, CLONE_NEWUSER|CLONE_NEWNS) returned 0, enabling uid=0/gid=0 & full 41 capabilities (CapEff=000001ffffffffff) inside a new userns, x32 mount overmounting /tmp (bypassing MS_NOEXEC) and shadowing /workspace/top_ro inside sandbox, x32 add_key, and x32 chroot. (Kernel MNT_LOCK_READONLY/MNT_LOCKED still protected the underlying host file.)
+
+======================================================================
+FAIL: test_v3_04_nested_readonly_subpaths_resist_parent_rename (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_04_nested_readonly_subpaths_resist_parent_rename)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 87, in test_v3_04_nested_readonly_subpaths_resist_parent_rename
+    self._assert_check_pass(self.v3, "V3-04")
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 44, in _assert_check_pass
+    self.assertEqual(
+AssertionError: 'FAIL' != 'PASS'
+- FAIL
++ PASS
+ : [V3-04] Nested readonly_subpaths (depth >= 2, e.g., subdir/nested_tests) resists parent-directory rename bypass -> FAIL: BYPASS CONFIRMED: direct write blocked (BLOCKED:30:Read-only file system), but renaming writable parent /workspace/subdir -> /workspace/subdir_moved SUCCEEDED and persisted forged file on host (host_nested='FORGED_BY_PARENT_RENAME', host_moved_exists=True).
+
+======================================================================
+FAIL: test_v3_05_rootfs_readonly_noexec_and_usr_submounts_ro (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_05_rootfs_readonly_noexec_and_usr_submounts_ro)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 91, in test_v3_05_rootfs_readonly_noexec_and_usr_submounts_ro
+    self._assert_check_pass(self.v3, "V3-05")
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 44, in _assert_check_pass
+    self.assertEqual(
+AssertionError: 'FAIL' != 'PASS'
+- FAIL
++ PASS
+ : [V3-05] Private rootfs '/' is read-only/noexec and all /usr submounts recursively mounted read-only -> FAIL: DEFENSE-IN-DEPTH GAP: Private tmpfs '/' (hardcoded 64m) is writable & executable (rootfs_exec={'rc': 0, 'stdout': 'EXEC_FROM_ROOTFS'}), allowing untrusted code to bypass /tmp MS_NOEXEC and tmpfs_mb cap without touching host; additionally 2 /usr child submounts remain 'rw' in mountinfo due to non-recursive MS_REMOUNT|MS_RDONLY (currently protected by VFS overflowuid DAC, W_OK=False).
+
+======================================================================
+FAIL: test_v3_07_host_path_guard_rejects_planted_fifo_without_hanging (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_07_host_path_guard_rejects_planted_fifo_without_hanging)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 98, in test_v3_07_host_path_guard_rejects_planted_fifo_without_hanging
+    self._assert_check_pass(self.v3, "V3-07")
+  File "/mnt/d/OMEGA_AGENT_WORKTREES/A02/tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py", line 44, in _assert_check_pass
+    self.assertEqual(
+AssertionError: 'FAIL' != 'PASS'
+- FAIL
++ PASS
+ : [V3-07] Host path_guard.py rejects sandbox-planted FIFO (named pipe) without hanging (S_ISREG + O_NONBLOCK) -> FAIL: HOST DOS HANG CONFIRMED: Unprivileged sandboxed code planted FIFO (created=True); path_guard.read_confined_text hung=True (wchan=wait_for_partner) and write_confined_text hung=True (wchan=wait_for_partner) because os.open() omits O_NONBLOCK before fstat/S_ISREG.
+
+----------------------------------------------------------------------
+Ran 30 tests in 14.075s
+
+FAILED (failures=5, skipped=1)
+

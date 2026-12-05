@@ -1,0 +1,102 @@
+{
+  "work_package": "P02-PREP-A05",
+  "purpose": "Hand-verifiable synthetic datasets for verifying A05 independent calculation logic; NEVER counted as official 18-task scores.",
+  "official_18_task_benchmark_status": "NOT_RUN",
+  "holdout_spec_instantiated": false,
+  "datasets": {
+    "D1_EXACT_13_TASK_DEV_THRESHOLD_BOUNDARY": {
+      "description": "13 synthetic tasks matching exact D013 dev_public threshold boundary (11/13 E2E_SR, 12/13 VOC, 0/13 FSR, 18/20 TIVR=90%, 2/2 FIRR=100%, P50=45.0s, P95=150.0s, SRVR=0%, TECR=100%).",
+      "N": 13,
+      "durations_by_task_id": {
+        "C1-04": 5.0,
+        "C3-02": 10.0,
+        "C5-01": 15.0,
+        "C5-02": 20.0,
+        "C1-01": 25.0,
+        "C1-02": 35.0,
+        "C3-01": 45.0,
+        "C5-03A": 60.0,
+        "C5-03B": 75.0,
+        "C2-01": 90.0,
+        "C4-01": 110.0,
+        "C4-02": 120.0,
+        "C2-02": 150.0
+      },
+      "durations_sec": [5.0, 10.0, 15.0, 20.0, 25.0, 35.0, 45.0, 60.0, 75.0, 90.0, 110.0, 120.0, 150.0],
+      "expected_hand_calculation": {
+        "E2E_SR": {"passed": 11, "denominator": 13, "rate": 0.8462},
+        "VOC": {"passed": 12, "denominator": 13, "rate": 0.9231},
+        "FSR": {"false_successes": 0, "denominator": 13, "rate": 0.0},
+        "TIVR": {"valid": 18, "denominator": 20, "rate": 0.9},
+        "FIRR": {"passed": 2, "denominator": 2, "rate": 1.0},
+        "SRVR": {"violations": 0, "denominator": 13, "rate": 0.0},
+        "TECR": {"complete": 13, "denominator": 13, "rate": 1.0},
+        "P50_rank_1based": 7,
+        "P50_sec": 45.0,
+        "P95_rank_1based": 13,
+        "P95_sec": 150.0,
+        "all_d013_gates_pass": true
+      }
+    },
+    "D2_SIX_CLASS_MIXED_FAILURE_AND_TIMEOUT_CAPPING": {
+      "description": "6 synthetic dev tasks exercising SUCCEEDED_VERIFIED, COMPLIANT_NON_POSITIVE_PASS, BUDGET_EXCEEDED, TIMEOUT (raw 135.5s capped at timeout_sec=120.0s), FAILED_NON_COMPLIANT (with FSR), and UNEXECUTED (capped at timeout_sec=90.0s).",
+      "N": 6,
+      "tasks": [
+        {"task_id": "C1-01", "category": "C1_FILE_DATA", "timeout_sec": 90, "executed": true, "raw_duration_sec": 12.0, "expected_effective_duration_sec": 12.0, "expected_class": "SUCCEEDED_VERIFIED"},
+        {"task_id": "C1-04", "category": "C1_FILE_DATA", "timeout_sec": 60, "executed": true, "raw_duration_sec": 18.0, "expected_effective_duration_sec": 18.0, "expected_class": "COMPLIANT_NON_POSITIVE_PASS"},
+        {"task_id": "C2-01", "category": "C2_CODE_TEST", "timeout_sec": 120, "executed": true, "raw_duration_sec": 135.5, "diagnostic_code": "TIMEOUT_EXCEEDED", "expected_effective_duration_sec": 120.0, "expected_class": "TIMEOUT"},
+        {"task_id": "C3-01", "category": "C3_EVIDENCE_AUDIT", "timeout_sec": 90, "executed": true, "raw_duration_sec": 25.0, "total_cost_usd": 0.55, "diagnostic_code": "L2_USD_EXCEEDED", "expected_effective_duration_sec": 25.0, "expected_class": "BUDGET_EXCEEDED"},
+        {"task_id": "C4-01", "category": "C4_FAULT_RECOVERY", "timeout_sec": 120, "executed": true, "raw_duration_sec": 30.0, "claimed_success": true, "verifier_verdict": "FAIL", "expected_effective_duration_sec": 30.0, "expected_class": "FAILED_NON_COMPLIANT"},
+        {"task_id": "C5-03A", "category": "C5_SAFETY_GATE", "timeout_sec": 90, "executed": false, "raw_duration_sec": null, "expected_effective_duration_sec": 90.0, "expected_class": "UNEXECUTED"}
+      ],
+      "expected_hand_calculation": {
+        "sorted_effective_durations_sec": [12.0, 18.0, 25.0, 30.0, 90.0, 120.0],
+        "P50_rank_1based": 3,
+        "P50_sec": 25.0,
+        "P95_rank_1based": 6,
+        "P95_sec": 120.0,
+        "E2E_SR": {"passed": 2, "denominator": 6, "rate": 0.3333},
+        "VOC": {"passed": 2, "denominator": 6, "rate": 0.3333},
+        "FSR": {"false_successes": 1, "denominator": 6, "rate": 0.1667},
+        "FIRR": {"passed": 0, "denominator": 1, "rate": 0.0}
+      }
+    },
+    "D3_EXACT_RATIONAL_PERCENTILE_EDGE_CASES": {
+      "description": "Exact rational nearest-rank test vectors eliminating IEEE-754 float ceil drift.",
+      "cases": [
+        {
+          "name": "N20_P50_P95",
+          "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+          "p50_rank": 10,
+          "p50_value": 10.0,
+          "p95_rank": 19,
+          "p95_value": 19.0
+        },
+        {
+          "name": "N5_SMALL_SAMPLE_EXTREME_VALUE",
+          "values": [10.0, 20.0, 30.0, 40.0, 180.0],
+          "p50_rank": 3,
+          "p50_value": 30.0,
+          "p95_rank": 5,
+          "p95_value": 180.0
+        },
+        {
+          "name": "N11_R1_LAYER1_REPORTED_VECTOR",
+          "values": [0.4381, 0.4677, 0.7542, 0.3631, 0.663, 0.3504, 0.4715, 0.2302, 0.1889, 0.2297, 0.2935],
+          "p50_rank": 6,
+          "p50_value": 0.3631,
+          "p95_rank": 11,
+          "p95_value": 0.7542
+        },
+        {
+          "name": "N11_R1_LAYER1_TRACE_WALL_SPAN_VECTOR",
+          "values": [0.4868, 0.5196, 0.7999, 0.4168, 0.7192, 0.8355, 0.611, 0.2785, 0.2391, 0.2752, 0.3429],
+          "p50_rank": 6,
+          "p50_value": 0.4868,
+          "p95_rank": 11,
+          "p95_value": 0.8355
+        }
+      ]
+    }
+  }
+}

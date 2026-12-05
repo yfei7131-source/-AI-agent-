@@ -1,0 +1,89 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.2063,
+    "retries_used": 0,
+    "started_epoch_sec": 1796462026.218238,
+    "steps_used": 5,
+    "tokens_used": 0
+  },
+  "duration_sec": 0.2063,
+  "observations": [
+    {
+      "call_id": "read_csv",
+      "duration_ms": 4.887,
+      "error_code": null,
+      "error_message": null,
+      "output": "record_id,timestamp,value\nr01,2026-12-01T10:00:00Z,12.5\nr02,2026-12-01T10:05:00Z,18.0\nr01,2026-12-01T10:10:00Z,99.9\nr03,BAD_TIME,14.2\nr04,2026-12-01T10:15:00Z,\nr05,2026-12-01T10:20:00Z,21.75\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "read_schema",
+      "duration_ms": 4.875,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"required_fields\": [\n    \"record_id\",\n    \"timestamp\",\n    \"value\"\n  ],\n  \"timestamp_regex\": \"\\\\d{4}-\\\\d{2}-\\\\d{2}T\\\\d{2}:\\\\d{2}:\\\\d{2}Z\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "write_cleaned",
+      "duration_ms": 9.872,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 280,
+        "written": "cleaned_records.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "write_file"
+    },
+    {
+      "call_id": "write_rejected",
+      "duration_ms": 9.879,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "bytes": 198,
+        "written": "rejected_rows_report.json"
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 4,
+      "tool_name": "write_file"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 5,
+  "task_id": "C1-01",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 2,
+    "regular_tool_call_intents": 4,
+    "regular_tool_calls_completed": 4,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 4,
+    "tool_call_intents_total": 4,
+    "tool_calls_completed_total": 4,
+    "tool_calls_dispatched_total": 4,
+    "tool_calls_interrupted_total": 0
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 0
+}

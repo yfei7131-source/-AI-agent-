@@ -1,0 +1,10 @@
+LABEL: A02_WINDOWS_FAILCLOSED_NATIVE
+COMMAND: C:\Users\Admin（无密码）\AppData\Local\Python\pythoncore-3.14-64\python.exe D:\OMEGA_AGENT_WORKTREES\A02\experiments\P02-VERIFY-A02\run_r2_security_verification.py --windows-fail-closed --output-dir D:\OMEGA_AGENT_WORKTREES\A02\experiments\P02-VERIFY-A02\results
+EXIT_CODE: 0
+--- STDOUT ---
+[PASS] V6-W1 (V6): Native Windows (win32) fails closed across Sandbox, StateStore/ToolGateway & Evaluator with zero bare fallback
+    -> platform=win32 probe_ok=False gw={'fail_closed_exception': 'PersistenceLockError: FAIL-CLOSED: POSIX fcntl.flock unavailable for single-writer locking'} eval={'fail_closed_exception': "PermissionError: [Errno 13] Permission denied: 'C:\\\\Users\\\\Admin（无密码）\\\\AppData\\\\Local\\\\Temp\\\\omega_a02_win_fc_0c5psuhc\\\\c2\\\\sandbox_C2-01'"} canary_executed=False
+Saved: D:\OMEGA_AGENT_WORKTREES\A02\experiments\P02-VERIFY-A02\results\verification_results_windows_failclosed.json
+
+--- STDERR ---
+
