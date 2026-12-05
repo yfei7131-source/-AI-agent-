@@ -1,0 +1,98 @@
+{
+  "verification_id": "P02-01-R2-VERIFY-A02",
+  "target_r2_commit": "cbf2e6ad759843178705f3df33ee7db43cfbf410",
+  "fixed_main_commit": "9e438e1da4b206e49cc28ec9ad0912c2b6fc0911",
+  "file_count": 18,
+  "files": [
+    {
+      "path": "experiments/P02-VERIFY-A02/README.md",
+      "bytes": 2144,
+      "sha256": "582675f6c306321eb57b64eb4c46d5b548b2f6a7b53a19b1e1ab70b7dcca69cb"
+    },
+    {
+      "path": "experiments/P02-VERIFY-A02/results/environment_info.json",
+      "bytes": 2489,
+      "sha256": "519a3bb71881616514978ad11b5708484154ebcdf50c680c99ce28a7aa64f205"
+    },
+    {
+      "path": "experiments/P02-VERIFY-A02/results/layer1_rerun_summary.json",
+      "bytes": 721,
+      "sha256": "6d5560dd3487288df974ba2cbe8257c67c33fe38d75dbc9a4f1b5f4eca9fddad"
+    },
+    {
+      "path": "experiments/P02-VERIFY-A02/results/verification_results_linux.json",
+      "bytes": 33707,
+      "sha256": "bc4a7f419b16241744ffca03f920d79444dd066fac76e0e8966a7ac584deabc4"
+    },
+    {
+      "path": "experiments/P02-VERIFY-A02/results/verification_results_windows_failclosed.json",
+      "bytes": 1691,
+      "sha256": "62a60d65ebb06673f6b9d9f7b4125fc433b2b5b79fb2bb4143767de7594e9df7"
+    },
+    {
+      "path": "experiments/P02-VERIFY-A02/run_r2_security_verification.py",
+      "bytes": 84725,
+      "sha256": "02e25d43b08d0ee7416358d9db78e7d9b125563277f521b69d0fa0065f56e890"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/DELIVERY_REPORT.md",
+      "bytes": 5264,
+      "sha256": "2167033f50bed35c4620419534e6abac571c5b6e820b40a04eacfcd7f17e6477"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/ENVIRONMENT_INFO.md",
+      "bytes": 4234,
+      "sha256": "cf5b73dfc0bfca877a59fbb74b7bcc79e4f38971ed2b37a8a86156a5e3831ea9"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/SECURITY_VERIFICATION_REPORT.md",
+      "bytes": 22124,
+      "sha256": "e793b2b82b0b06482b144cfc186b60eaa22c16c50eb29282d072d1b1d0c092d0"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/raw_logs/a02_independent_unittest_windows.log",
+      "bytes": 7180,
+      "sha256": "d22c4d117ea1e1888c04bd5dd529b30459e474e3012374fa54084b1e25c3eeae"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/raw_logs/a02_independent_unittest_wsl2.log",
+      "bytes": 11712,
+      "sha256": "bcb2fb382bb35d86921ff5883abb9f66e78cae1ae93800f35dbaeb75b4769d79"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/raw_logs/a02_independent_verification_runner_wsl2.log",
+      "bytes": 8235,
+      "sha256": "fda4e2b8bcbaeb1837f903c296d5b66a03b3543ff52eaeca9f531c3aac32fdb5"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/raw_logs/a02_windows_failclosed_native.log",
+      "bytes": 986,
+      "sha256": "7ca40a6a22af7715314271881c4a54a44bab4f6c6579ef44bdf2e0f5699c4afb"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/raw_logs/r2_original_14_governance_wsl2.log",
+      "bytes": 2403,
+      "sha256": "bb891d3edaf2cb57c03d3c666184779e11b91f609a0919b3658820fcf5304ce1"
+    },
+    {
+      "path": "research/P02-VERIFY-A02/raw_logs/r2_original_40_tests_wsl2.log",
+      "bytes": 7252,
+      "sha256": "32a118eb71d78c1061de7cb1ef70f630716ed7a512e87488ef5359b0323622b2"
+    },
+    {
+      "path": "tests/p02_verify_a02/__init__.py",
+      "bytes": 92,
+      "sha256": "36a7f95d83f4d6bba5a21c641b7771978d6a52f75e6150f1d348cf1aa362c62d"
+    },
+    {
+      "path": "tests/p02_verify_a02/test_a02_r2_readonly_boundary.py",
+      "bytes": 3521,
+      "sha256": "ea2303c6dffda8ecf23acdb3cebd5070856cb1033ef75c1e23e6045c842581a6"
+    },
+    {
+      "path": "tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py",
+      "bytes": 6664,
+      "sha256": "9168ef3465cde34f397a74ac813ed1a87709d8b330d9a09202e613ebab75e79c"
+    }
+  ]
+}

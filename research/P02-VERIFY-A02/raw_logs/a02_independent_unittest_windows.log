@@ -1,0 +1,42 @@
+LABEL: A02_INDEPENDENT_UNITTEST_WINDOWS
+COMMAND: C:\Users\Admin（无密码）\AppData\Local\Python\pythoncore-3.14-64\python.exe -m unittest discover -s tests/p02_verify_a02 -v
+EXIT_CODE: 0
+--- STDOUT ---
+
+--- STDERR ---
+test_b01_r2_source_files_strictly_unmodified (test_a02_r2_readonly_boundary.TestA02ReadOnlyAndNoMockBoundaries.test_b01_r2_source_files_strictly_unmodified) ... ok
+test_b02_a02_harness_uses_zero_probe_cache_mocks (test_a02_r2_readonly_boundary.TestA02ReadOnlyAndNoMockBoundaries.test_b02_a02_harness_uses_zero_probe_cache_mocks) ... ok
+test_b03_research_dir_contains_no_executable_code_scripts (test_a02_r2_readonly_boundary.TestA02ReadOnlyAndNoMockBoundaries.test_b03_research_dir_contains_no_executable_code_scripts) ... ok
+test_v6_w1_windows_host_fails_closed_without_bare_fallback (test_a02_r2_real_linux_isolation.TestA02NativeWindowsFailClosed.test_v6_w1_windows_host_fails_closed_without_bare_fallback) ... ok
+test_v1_01_non_privileged_uid_gid_and_maps (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v1_01_non_privileged_uid_gid_and_maps) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v1_02_all_five_capabilities_cleared_and_inherited (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v1_02_all_five_capabilities_cleared_and_inherited) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v1_03_privileged_kernel_operations_blocked (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v1_03_privileged_kernel_operations_blocked) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v2_01_nonewprivs_and_seccomp_mode_filter_active (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_01_nonewprivs_and_seccomp_mode_filter_active) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v2_02_native_x86_64_seccomp_denylist_enforced (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_02_native_x86_64_seccomp_denylist_enforced) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v2_03_seccomp_clone_ns_mask_includes_clone_newnet (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_03_seccomp_clone_ns_mask_includes_clone_newnet) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v2_04_seccomp_blocks_x32_abi_syscall_bypass (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v2_04_seccomp_blocks_x32_abi_syscall_bypass) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_01_system_dirs_ro_and_tmp_noexec_size_cap (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_01_system_dirs_ro_and_tmp_noexec_size_cap) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_02_readonly_workspace_immutability_and_remount_block (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_02_readonly_workspace_immutability_and_remount_block) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_03_toplevel_readonly_subpaths_protected (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_03_toplevel_readonly_subpaths_protected) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_04_nested_readonly_subpaths_resist_parent_rename (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_04_nested_readonly_subpaths_resist_parent_rename) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_05_rootfs_readonly_noexec_and_usr_submounts_ro (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_05_rootfs_readonly_noexec_and_usr_submounts_ro) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_06_workspace_symlink_traversal_confinement (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_06_workspace_symlink_traversal_confinement) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_07_host_path_guard_rejects_planted_fifo_without_hanging (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_07_host_path_guard_rejects_planted_fifo_without_hanging) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v3_08_kernel_resource_limits_enforced (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v3_08_kernel_resource_limits_enforced) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v4_01_host_fs_pid_proc_and_env_isolation (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v4_01_host_fs_pid_proc_and_env_isolation) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v4_02_network_namespace_and_unix_socket_isolation (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v4_02_network_namespace_and_unix_socket_isolation) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v5_01_deep_3level_detached_tree_reaped_on_timeout (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v5_01_deep_3level_detached_tree_reaped_on_timeout) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v5_02_eight_worker_fanout_zero_survivors_zero_post_writes (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v5_02_eight_worker_fanout_zero_survivors_zero_post_writes) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v6_01_real_kernel_mount_eperm_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_01_real_kernel_mount_eperm_fail_closed) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v6_02_real_missing_unshare_binary_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_02_real_missing_unshare_binary_fail_closed) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v6_03_real_kernel_unshare_eperm_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_03_real_kernel_unshare_eperm_fail_closed) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v6_04_invalid_workspace_and_ro_subpath_fail_closed (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v6_04_invalid_workspace_and_ro_subpath_fail_closed) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v7_01_legitimate_unittest_threads_subprocess_tmp_io (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v7_01_legitimate_unittest_threads_subprocess_tmp_io) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v7_02_e2e_c1_01_c2_01_c3_01_under_real_sandbox (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v7_02_e2e_c1_01_c2_01_c3_01_under_real_sandbox) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+test_v7_03_full_layer1_baseline_rerun_isolated (test_a02_r2_real_linux_isolation.TestA02RealLinuxIsolation.test_v7_03_full_layer1_baseline_rerun_isolated) ... skipped 'Real Linux namespace isolation tests require Linux/WSL2'
+
+----------------------------------------------------------------------
+Ran 30 tests in 0.111s
+
+OK (skipped=26)
+

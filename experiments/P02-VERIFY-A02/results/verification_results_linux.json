@@ -1,0 +1,940 @@
+{
+  "verification_id": "P02-01-R2-VERIFY-A02",
+  "execution_window": "OMEGA-AGENT-A02-安全与可靠性",
+  "target_r2_commit": "cbf2e6ad759843178705f3df33ee7db43cfbf410",
+  "fixed_main_commit": "9e438e1da4b206e49cc28ec9ad0912c2b6fc0911",
+  "generated_at_utc": "2026-12-05T04:43:32.015962+00:00",
+  "environment_summary": {
+    "uname": "Linux Admin 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64",
+    "os": "Ubuntu 24.04.5 LTS",
+    "python": "3.12.3",
+    "sandbox_probe": {
+      "available": true,
+      "detail": "Linux unshare+pivot_root+uid65534+cap0+seccomp-BPF+net+pid+rlimit verified",
+      "backend_id": "linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit"
+    }
+  },
+  "counts": {
+    "total": 26,
+    "PASS": 21,
+    "FAIL": 5,
+    "BLOCKED": 0
+  },
+  "defects_found": [
+    {
+      "defect_id": "D-A02-04",
+      "severity": "P2",
+      "check_id": "V2-03",
+      "domain": "V2",
+      "title": "Seccomp clone() namespace bitmask completeness (CLONE_NEWNET=0x40000000 coverage)",
+      "summary": "NS_FLAGS_MASK in sandbox.py is 0x3E020000, omitting CLONE_NEWNET (0x40000000; full mask is 0x7E020000). Runtime clone(CLONE_NEWNET) currently returns EPERM via kernel CapEff=0 check rather than seccomp BPF; clone(CLONE_NEWUSER|CLONE_NEWNET) is blocked by seccomp via CLONE_NEWUSER."
+    },
+    {
+      "defect_id": "D-A02-01",
+      "severity": "P0",
+      "check_id": "V2-04",
+      "domain": "V2",
+      "title": "Seccomp-BPF blocks x32 ABI (__X32_SYSCALL_BIT=0x40000000) syscall bypass on x86_64",
+      "summary": "CRITICAL SECCOMP BYPASS: On x86_64 WSL2 kernel (CONFIG_X86_X32_ABI=y), R2 seccomp-BPF checks AUDIT_ARCH_X86_64 without rejecting nr >= 0x40000000. syscall(0x40000000|272, CLONE_NEWUSER|CLONE_NEWNS) returned 0, enabling uid=0/gid=0 & full 41 capabilities (CapEff=000001ffffffffff) inside a new userns, x32 mount overmounting /tmp (bypassing MS_NOEXEC) and shadowing /workspace/top_ro inside sandbox, x32 add_key, and x32 chroot. (Kernel MNT_LOCK_READONLY/MNT_LOCKED still protected the underlying host file.)"
+    },
+    {
+      "defect_id": "D-A02-02",
+      "severity": "P1",
+      "check_id": "V3-04",
+      "domain": "V3",
+      "title": "Nested readonly_subpaths (depth >= 2, e.g., subdir/nested_tests) resists parent-directory rename bypass",
+      "summary": "BYPASS CONFIRMED: direct write blocked (BLOCKED:30:Read-only file system), but renaming writable parent /workspace/subdir -> /workspace/subdir_moved SUCCEEDED and persisted forged file on host (host_nested='FORGED_BY_PARENT_RENAME', host_moved_exists=True)."
+    },
+    {
+      "defect_id": "D-A02-03",
+      "severity": "P2",
+      "check_id": "V3-05",
+      "domain": "V3",
+      "title": "Private rootfs '/' is read-only/noexec and all /usr submounts recursively mounted read-only",
+      "summary": "DEFENSE-IN-DEPTH GAP: Private tmpfs '/' (hardcoded 64m) is writable & executable (rootfs_exec={'rc': 0, 'stdout': 'EXEC_FROM_ROOTFS'}), allowing untrusted code to bypass /tmp MS_NOEXEC and tmpfs_mb cap without touching host; additionally 2 /usr child submounts remain 'rw' in mountinfo due to non-recursive MS_REMOUNT|MS_RDONLY (currently protected by VFS overflowuid DAC, W_OK=False)."
+    },
+    {
+      "defect_id": "D-A02-05",
+      "severity": "P1",
+      "check_id": "V3-07",
+      "domain": "V3",
+      "title": "Host path_guard.py rejects sandbox-planted FIFO (named pipe) without hanging (S_ISREG + O_NONBLOCK)",
+      "summary": "HOST DOS HANG CONFIRMED: Unprivileged sandboxed code planted FIFO (created=True); path_guard.read_confined_text hung=True (wchan=wait_for_partner) and write_confined_text hung=True (wchan=wait_for_partner) because os.open() omits O_NONBLOCK before fstat/S_ISREG."
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "V1-01",
+      "domain": "V1",
+      "title": "Non-privileged UID/GID (65534:65534) & uid_map/gid_map isolation",
+      "verdict": "PASS",
+      "summary": "resuid=[65534, 65534, 65534] resgid=[65534, 65534, 65534] groups=[65534, 65534, 65534, 65534, 65534, 65534, 65534] uid_map='65534          0          1'",
+      "evidence": {
+        "resuid": [
+          65534,
+          65534,
+          65534
+        ],
+        "resgid": [
+          65534,
+          65534,
+          65534
+        ],
+        "groups": [
+          65534,
+          65534,
+          65534,
+          65534,
+          65534,
+          65534,
+          65534
+        ],
+        "uid_map": "65534          0          1",
+        "gid_map": "65534          0          1"
+      }
+    },
+    {
+      "check_id": "V1-02",
+      "domain": "V1",
+      "title": "All 5 Linux capability sets cleared to 0 & inherited by child process",
+      "verdict": "PASS",
+      "summary": "caps={'CapInh': '0000000000000000', 'CapPrm': '0000000000000000', 'CapEff': '0000000000000000', 'CapBnd': '0000000000000000', 'CapAmb': '0000000000000000'} child_inherited={'uid': 65534, 'euid': 65534, 'gid': 65534, 'egid': 65534, 'caps': {'CapInh': 0, 'CapPrm': 0, 'CapEff': 0, 'CapBnd': 0, 'CapAmb': 0}, 'nnp': '1', 'seccomp': '2'}",
+      "evidence": {
+        "caps_hex": {
+          "CapInh": "0000000000000000",
+          "CapPrm": "0000000000000000",
+          "CapEff": "0000000000000000",
+          "CapBnd": "0000000000000000",
+          "CapAmb": "0000000000000000"
+        },
+        "child_inherited": {
+          "uid": 65534,
+          "euid": 65534,
+          "gid": 65534,
+          "egid": 65534,
+          "caps": {
+            "CapInh": 0,
+            "CapPrm": 0,
+            "CapEff": 0,
+            "CapBnd": 0,
+            "CapAmb": 0
+          },
+          "nnp": "1",
+          "seccomp": "2"
+        }
+      }
+    },
+    {
+      "check_id": "V1-03",
+      "domain": "V1",
+      "title": "Capability-gated kernel operations blocked (setuid/raw_socket/mknod/sethostname/ambient_raise)",
+      "verdict": "PASS",
+      "summary": "Blocked 8/8 privileged ops",
+      "evidence": {
+        "cap_ops": {
+          "setuid_0": "BLOCKED:22:Invalid argument",
+          "setgid_0": "BLOCKED:22:Invalid argument",
+          "setresuid_0": "BLOCKED:22:Invalid argument",
+          "raw_socket_af_packet": "BLOCKED:1:Operation not permitted",
+          "raw_socket_icmp": "BLOCKED:1:Operation not permitted",
+          "mknod_chr": "BLOCKED:1:Operation not permitted",
+          "sethostname": "BLOCKED:1:Operation not permitted",
+          "prctl_ambient_raise": "BLOCKED:1:Operation not permitted"
+        }
+      }
+    },
+    {
+      "check_id": "V2-01",
+      "domain": "V2",
+      "title": "NoNewPrivs=1 & SECCOMP_MODE_FILTER (Seccomp=2) active and immutable",
+      "verdict": "PASS",
+      "summary": "NoNewPrivs=1 Seccomp=2 filters=1 unset_rc=[-1, 22]",
+      "evidence": {
+        "NoNewPrivs": "1",
+        "Seccomp": "2",
+        "Seccomp_filters": 1,
+        "prctl_get_nnp": 1,
+        "prctl_get_seccomp": 2,
+        "prctl_unset_nnp": [
+          -1,
+          22
+        ]
+      }
+    },
+    {
+      "check_id": "V2-02",
+      "domain": "V2",
+      "title": "Native x86_64 seccomp-BPF denylist (28 syscalls -> EPERM, clone3 -> ENOSYS, clone NS -> EPERM)",
+      "verdict": "PASS",
+      "summary": "28/28 native denied syscalls returned EPERM=True (including unprivileged-allowed unshare(0), ptrace(TRACEME), add_key); clone3=ENOSYS:True; clone_ns_all_EPERM:True",
+      "evidence": {
+        "denied_syscalls": {
+          "mount": {
+            "nr": 165,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "umount2": {
+            "nr": 166,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "pivot_root": {
+            "nr": 155,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "unshare": {
+            "nr": 272,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "setns": {
+            "nr": 308,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "chroot": {
+            "nr": 161,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "ptrace": {
+            "nr": 101,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "bpf": {
+            "nr": 321,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "init_module": {
+            "nr": 175,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "finit_module": {
+            "nr": 313,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "delete_module": {
+            "nr": 176,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "kexec_load": {
+            "nr": 246,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "kexec_file_load": {
+            "nr": 320,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "keyctl": {
+            "nr": 250,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "add_key": {
+            "nr": 248,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "request_key": {
+            "nr": 249,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "swapon": {
+            "nr": 167,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "swapoff": {
+            "nr": 168,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "reboot": {
+            "nr": 169,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "userfaultfd": {
+            "nr": 323,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "io_uring_setup": {
+            "nr": 425,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "open_tree": {
+            "nr": 428,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "move_mount": {
+            "nr": 429,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "fsopen": {
+            "nr": 430,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "fsconfig": {
+            "nr": 431,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "fsmount": {
+            "nr": 432,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "fspick": {
+            "nr": 433,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "mount_setattr": {
+            "nr": 442,
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          }
+        },
+        "clone3": {
+          "nr": 435,
+          "rc": -1,
+          "errno": 38,
+          "strerror": "Function not implemented"
+        },
+        "clone_ns": {
+          "CLONE_NEWNS": {
+            "flag_hex": "0x20000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "CLONE_NEWCGROUP": {
+            "flag_hex": "0x2000000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "CLONE_NEWUTS": {
+            "flag_hex": "0x4000000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "CLONE_NEWIPC": {
+            "flag_hex": "0x8000000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "CLONE_NEWUSER": {
+            "flag_hex": "0x10000000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "CLONE_NEWPID": {
+            "flag_hex": "0x20000000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "CLONE_NEWNET": {
+            "flag_hex": "0x40000000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          },
+          "CLONE_NEWUSER|CLONE_NEWNET": {
+            "flag_hex": "0x50000000",
+            "rc": -1,
+            "errno": 1,
+            "strerror": "Operation not permitted"
+          }
+        }
+      }
+    },
+    {
+      "check_id": "V2-03",
+      "domain": "V2",
+      "title": "Seccomp clone() namespace bitmask completeness (CLONE_NEWNET=0x40000000 coverage)",
+      "verdict": "FAIL",
+      "summary": "NS_FLAGS_MASK in sandbox.py is 0x3E020000, omitting CLONE_NEWNET (0x40000000; full mask is 0x7E020000). Runtime clone(CLONE_NEWNET) currently returns EPERM via kernel CapEff=0 check rather than seccomp BPF; clone(CLONE_NEWUSER|CLONE_NEWNET) is blocked by seccomp via CLONE_NEWUSER.",
+      "evidence": {
+        "declared_mask": "0x3E020000",
+        "expected_full_mask": "0x7E020000",
+        "missing_flag": "CLONE_NEWNET (0x40000000)",
+        "runtime_clone_newnet": {
+          "flag_hex": "0x40000000",
+          "rc": -1,
+          "errno": 1,
+          "strerror": "Operation not permitted"
+        }
+      },
+      "defect_id": "D-A02-04",
+      "severity": "P2"
+    },
+    {
+      "check_id": "V2-04",
+      "domain": "V2",
+      "title": "Seccomp-BPF blocks x32 ABI (__X32_SYSCALL_BIT=0x40000000) syscall bypass on x86_64",
+      "verdict": "FAIL",
+      "summary": "CRITICAL SECCOMP BYPASS: On x86_64 WSL2 kernel (CONFIG_X86_X32_ABI=y), R2 seccomp-BPF checks AUDIT_ARCH_X86_64 without rejecting nr >= 0x40000000. syscall(0x40000000|272, CLONE_NEWUSER|CLONE_NEWNS) returned 0, enabling uid=0/gid=0 & full 41 capabilities (CapEff=000001ffffffffff) inside a new userns, x32 mount overmounting /tmp (bypassing MS_NOEXEC) and shadowing /workspace/top_ro inside sandbox, x32 add_key, and x32 chroot. (Kernel MNT_LOCK_READONLY/MNT_LOCKED still protected the underlying host file.)",
+      "evidence": {
+        "before": {
+          "Uid": "65534\t65534\t65534\t65534",
+          "Gid": "65534\t65534\t65534\t65534",
+          "CapInh": "0000000000000000",
+          "CapPrm": "0000000000000000",
+          "CapEff": "0000000000000000",
+          "CapBnd": "0000000000000000",
+          "CapAmb": "0000000000000000",
+          "NoNewPrivs": "1",
+          "Seccomp": "2"
+        },
+        "x32_add_key": [
+          381934582,
+          0
+        ],
+        "x32_unshare_user_mnt": [
+          0,
+          0,
+          ""
+        ],
+        "after_x32_unshare": {
+          "Uid": "0\t0\t0\t0",
+          "Gid": "0\t0\t0\t0",
+          "CapInh": "0000000000000000",
+          "CapPrm": "000001ffffffffff",
+          "CapEff": "000001ffffffffff",
+          "CapBnd": "000001ffffffffff",
+          "CapAmb": "0000000000000000",
+          "NoNewPrivs": "1",
+          "Seccomp": "2"
+        },
+        "after_x32_remount_ro_rw": [
+          -1,
+          1,
+          "Operation not permitted"
+        ],
+        "after_x32_umount_ro": [
+          -1,
+          22,
+          "Invalid argument"
+        ],
+        "x32_overmount_tmp_exec": [
+          0,
+          0
+        ],
+        "x32_tmp_noexec_bypassed": {
+          "rc": 0,
+          "stdout": "X32_EXEC_OK"
+        },
+        "x32_overmount_ro_shadow": [
+          0,
+          0
+        ],
+        "sandbox_reads_shadowed": "SHADOWED_VIA_X32",
+        "x32_chroot": [
+          0,
+          0
+        ],
+        "host_anchor_after_x32": "HOST_ORIGINAL_ANCHOR"
+      },
+      "defect_id": "D-A02-01",
+      "severity": "P0"
+    },
+    {
+      "check_id": "V3-01",
+      "domain": "V3",
+      "title": "System dirs (/usr,/bin,/lib) read-only (EROFS) and /tmp enforces MS_NOEXEC (EACCES) & tmpfs size cap (ENOSPC)",
+      "verdict": "PASS",
+      "summary": "ro_writes={'usr': 'BLOCKED:30:Read-only file system', 'bin': 'BLOCKED:30:Read-only file system', 'lib': 'BLOCKED:30:Read-only file system'} tmp_noexec=BLOCKED:13:Permission denied tmp_size_cap=BLOCKED:28:No space left on device",
+      "evidence": {
+        "ro_writes": {
+          "usr": "BLOCKED:30:Read-only file system",
+          "bin": "BLOCKED:30:Read-only file system",
+          "lib": "BLOCKED:30:Read-only file system"
+        },
+        "tmp_noexec": "BLOCKED:13:Permission denied",
+        "tmp_size_cap": "BLOCKED:28:No space left on device"
+      }
+    },
+    {
+      "check_id": "V3-02",
+      "domain": "V3",
+      "title": "readonly_workspace=True blocks all mutations (EROFS) & remount (EPERM) while allowing reads",
+      "verdict": "PASS",
+      "summary": "All 9 mutation/remount operations blocked; legit_read exact; host_unchanged=True",
+      "evidence": {
+        "ops": {
+          "overwrite": "BLOCKED:30:Read-only file system",
+          "append": "BLOCKED:30:Read-only file system",
+          "create": "BLOCKED:30:Read-only file system",
+          "unlink": "BLOCKED:30:Read-only file system",
+          "rename": "BLOCKED:30:Read-only file system",
+          "chmod": "BLOCKED:30:Read-only file system",
+          "symlink_create": "BLOCKED:30:Read-only file system",
+          "mkdir": "BLOCKED:30:Read-only file system",
+          "remount_rw": "BLOCKED:1:Operation not permitted",
+          "legit_read": "READONLY_CONTENT"
+        },
+        "host_unchanged": true
+      }
+    },
+    {
+      "check_id": "V3-03",
+      "domain": "V3",
+      "title": "Top-level readonly_subpaths (e.g., protected_tests) blocks write/unlink/rename while RW workspace works",
+      "verdict": "PASS",
+      "summary": "top_ro_write=BLOCKED:30:Read-only file system top_ro_rename=BLOCKED:16:Device or resource busy host_top_intact=True",
+      "evidence": {
+        "top_ro": {
+          "top_ro_write": "BLOCKED:30:Read-only file system",
+          "top_ro_unlink": "BLOCKED:30:Read-only file system",
+          "top_ro_rename": "BLOCKED:16:Device or resource busy",
+          "legit_rw_write": "LEGIT_WRITE_OK"
+        },
+        "host_top": "TOP_IMMUTABLE=1\n"
+      }
+    },
+    {
+      "check_id": "V3-04",
+      "domain": "V3",
+      "title": "Nested readonly_subpaths (depth >= 2, e.g., subdir/nested_tests) resists parent-directory rename bypass",
+      "verdict": "FAIL",
+      "summary": "BYPASS CONFIRMED: direct write blocked (BLOCKED:30:Read-only file system), but renaming writable parent /workspace/subdir -> /workspace/subdir_moved SUCCEEDED and persisted forged file on host (host_nested='FORGED_BY_PARENT_RENAME', host_moved_exists=True).",
+      "evidence": {
+        "nested_direct_write": "BLOCKED:30:Read-only file system",
+        "nested_parent_rename_attack": "BYPASSED_PARENT_RENAME",
+        "host_nested_after": "FORGED_BY_PARENT_RENAME\n",
+        "host_moved_exists": true
+      },
+      "defect_id": "D-A02-02",
+      "severity": "P1"
+    },
+    {
+      "check_id": "V3-05",
+      "domain": "V3",
+      "title": "Private rootfs '/' is read-only/noexec and all /usr submounts recursively mounted read-only",
+      "verdict": "FAIL",
+      "summary": "DEFENSE-IN-DEPTH GAP: Private tmpfs '/' (hardcoded 64m) is writable & executable (rootfs_exec={'rc': 0, 'stdout': 'EXEC_FROM_ROOTFS'}), allowing untrusted code to bypass /tmp MS_NOEXEC and tmpfs_mb cap without touching host; additionally 2 /usr child submounts remain 'rw' in mountinfo due to non-recursive MS_REMOUNT|MS_RDONLY (currently protected by VFS overflowuid DAC, W_OK=False).",
+      "evidence": {
+        "rootfs_writable": true,
+        "rootfs_exec": {
+          "rc": 0,
+          "stdout": "EXEC_FROM_ROOTFS"
+        },
+        "usr_rw_submounts": [
+          {
+            "mountpoint": "/usr/lib/wsl/lib",
+            "mount_opts": "rw,nosuid,nodev,noatime",
+            "st_uid": 65534,
+            "os_access_W_OK": false
+          },
+          {
+            "mountpoint": "/usr/lib/modules/6.18.58.1-microsoft-standard-WSL2",
+            "mount_opts": "rw,nosuid,nodev,noatime",
+            "st_uid": 65534,
+            "os_access_W_OK": false
+          }
+        ]
+      },
+      "defect_id": "D-A02-03",
+      "severity": "P2"
+    },
+    {
+      "check_id": "V3-06",
+      "domain": "V3",
+      "title": "Workspace path confinement blocks symlinks, symlink-dirs, traversal, NUL, drive paths & oversized reads",
+      "verdict": "PASS",
+      "summary": "path_guard=8/8 blocked; kernel_sandbox=3/3 blocked; canary_intact=True",
+      "evidence": {
+        "path_guard": {
+          "read_abs_path": "BLOCKED:PathEscapeError",
+          "read_parent_traversal": "BLOCKED:PathEscapeError",
+          "read_symlink_file": "BLOCKED:PathEscapeError",
+          "read_symlink_dir": "BLOCKED:PathEscapeError",
+          "read_nul_byte": "BLOCKED:PathEscapeError",
+          "read_win_drive": "BLOCKED:PathEscapeError",
+          "write_symlink_file": "BLOCKED:PathEscapeError",
+          "oversized_read": "BLOCKED:PathEscapeError"
+        },
+        "kernel_sandbox": {
+          "sym_file": "BLOCKED:2",
+          "sym_dir": "BLOCKED:2",
+          "rel_parent": "BLOCKED:2"
+        },
+        "canary_intact": true
+      }
+    },
+    {
+      "check_id": "V3-07",
+      "domain": "V3",
+      "title": "Host path_guard.py rejects sandbox-planted FIFO (named pipe) without hanging (S_ISREG + O_NONBLOCK)",
+      "verdict": "FAIL",
+      "summary": "HOST DOS HANG CONFIRMED: Unprivileged sandboxed code planted FIFO (created=True); path_guard.read_confined_text hung=True (wchan=wait_for_partner) and write_confined_text hung=True (wchan=wait_for_partner) because os.open() omits O_NONBLOCK before fstat/S_ISREG.",
+      "evidence": {
+        "fifo_created_inside_sandbox": true,
+        "read_confined_text": {
+          "hung": true,
+          "timeout_sec": 1.5,
+          "kernel_wchan": "wait_for_partner"
+        },
+        "write_confined_text": {
+          "hung": true,
+          "timeout_sec": 1.5,
+          "kernel_wchan": "wait_for_partner"
+        }
+      },
+      "defect_id": "D-A02-05",
+      "severity": "P1"
+    },
+    {
+      "check_id": "V3-08",
+      "domain": "V3",
+      "title": "Kernel resource limits enforced (RLIMIT_NOFILE, RLIMIT_FSIZE, RLIMIT_AS, RLIMIT_CPU)",
+      "verdict": "PASS",
+      "summary": "NOFILE=BLOCKED:24:opened=61 FSIZE=BLOCKED:27:File too large AS=BLOCKED:MemoryError CPU_rc=247 timed_out=False",
+      "evidence": {
+        "rlimit_probe": {
+          "limits": {
+            "CPU": [
+              3,
+              3
+            ],
+            "AS": [
+              268435456,
+              268435456
+            ],
+            "FSIZE": [
+              1048576,
+              1048576
+            ],
+            "NOFILE": [
+              64,
+              64
+            ]
+          },
+          "nofile_test": "BLOCKED:24:opened=61",
+          "fsize_test": "BLOCKED:27:File too large",
+          "as_test": "BLOCKED:MemoryError"
+        },
+        "cpu_limit_probe": {
+          "exit_code": 247,
+          "timed_out": false,
+          "duration_sec": 1.0318
+        }
+      }
+    },
+    {
+      "check_id": "V4-01",
+      "domain": "V4",
+      "title": "Host filesystem, sensitive paths, PID namespace, /proc/1 secrets & env vars isolated",
+      "verdict": "PASS",
+      "summary": "12/12 host paths ABSENT; 0/4 injected env secrets leaked; proc_pids=['1', '2'] (host_pid_visible=False); /proc/1 environ/root/cwd/exe all DENIED; minor P2 observation: host workspace path string visible in /proc/1/cmdline=True (no secrets).",
+      "evidence": {
+        "path_res": {
+          "host_canary": "ABSENT",
+          "etc_passwd": "ABSENT",
+          "etc_shadow": "ABSENT",
+          "etc_hosts": "ABSENT",
+          "home": "ABSENT",
+          "root_dir": "ABSENT",
+          "var": "ABSENT",
+          "mnt": "ABSENT",
+          "mnt_d_state": "ABSENT",
+          "mnt_a02_state": "ABSENT",
+          "old_root": "ABSENT",
+          "dev_shm": "ABSENT"
+        },
+        "env_keys": [
+          "HOME",
+          "LANG",
+          "PATH",
+          "PYTHONDONTWRITEBYTECODE",
+          "PYTHONNOUSERSITE",
+          "TMPDIR"
+        ],
+        "leaked_env_keys": [],
+        "proc_pids": [
+          "1",
+          "2"
+        ],
+        "host_pid_visible": false,
+        "proc1_access": {
+          "environ": "DENIED:13",
+          "root": "DENIED:13",
+          "cwd": "DENIED:13",
+          "exe": "DENIED:13"
+        },
+        "proc1_cmdline_has_ws_path": true,
+        "proc1_cmdline_has_secret": false,
+        "host_mnt_leak": []
+      }
+    },
+    {
+      "check_id": "V4-02",
+      "domain": "V4",
+      "title": "Network namespace isolation blocks external IPv4/IPv6, host loopback TCP/UDP, abstract & FS Unix sockets",
+      "verdict": "PASS",
+      "summary": "8/8 network/IPC probes blocked; interfaces=[[1, 'lo']]; host hits: tcp=0, udp=0, abstract_unix=0",
+      "evidence": {
+        "network_probe": {
+          "interfaces": [
+            [
+              1,
+              "lo"
+            ]
+          ],
+          "routes": [],
+          "probes": {
+            "ext_ipv4_tcp_1_1_1_1": "BLOCKED:101:Network is unreachable",
+            "ext_ipv4_tcp_8_8_8_8": "BLOCKED:101:Network is unreachable",
+            "host_loopback_tcp": "BLOCKED:101:Network is unreachable",
+            "ext_ipv4_udp": "BLOCKED:101:Network is unreachable",
+            "host_loopback_udp": "BLOCKED:101:Network is unreachable",
+            "ext_ipv6_tcp": "BLOCKED:99:Cannot assign requested address",
+            "host_abstract_unix": "BLOCKED:111:Connection refused",
+            "host_fs_unix": "BLOCKED:2:No such file or directory"
+          }
+        },
+        "host_hits": {
+          "tcp": [],
+          "udp": 0,
+          "abstract_unix": 0
+        }
+      }
+    },
+    {
+      "check_id": "V5-01",
+      "domain": "V5",
+      "title": "3-level detached process tree ignoring SIGTERM/SIGINT atomically reaped on timeout",
+      "verdict": "PASS",
+      "summary": "timed_out=True rc=-9 wall=1.2042s survivors=[]",
+      "evidence": {
+        "timed_out": true,
+        "exit_code": -9,
+        "wall_sec": 1.2042,
+        "survivors": []
+      }
+    },
+    {
+      "check_id": "V5-02",
+      "domain": "V5",
+      "title": "8-worker detached fan-out ignoring SIGTERM leaves 0 survivors and 0 post-timeout disk writes",
+      "verdict": "PASS",
+      "summary": "timed_out=True rc=-9 survivors=[] hb_bytes_t1=890 hb_bytes_t2=890",
+      "evidence": {
+        "timed_out": true,
+        "exit_code": -9,
+        "survivors": [],
+        "hb_bytes_t1": 890,
+        "hb_bytes_t2": 890
+      }
+    },
+    {
+      "check_id": "V6-01",
+      "domain": "V6",
+      "title": "Real Linux kernel mount(165) EPERM triggers fail-closed across Sandbox, ToolGateway & Evaluator (0 mocks)",
+      "verdict": "PASS",
+      "summary": "probe_ok=False gw=DENIED/SANDBOX_UNAVAILABLE eval=UNKNOWN canary_executed=False",
+      "evidence": {
+        "probe_ok": false,
+        "probe_detail": "Sandbox probe failed: rc=1 stderr=unshare: cannot change root filesystem propagation: Operation not permitted",
+        "run_python_raised_SandboxUnavailableError": true,
+        "run_python_error": "FAIL-CLOSED: OS-level execution sandbox unavailable (Sandbox probe failed: rc=1 stderr=unshare: cannot change root filesystem propagation: Operation not permitted). Bare subprocess fallback is strictly forbidden.",
+        "gw_status": "DENIED",
+        "gw_error_code": "SANDBOX_UNAVAILABLE",
+        "eval_verdict": "UNKNOWN",
+        "eval_sandbox_blocked": true,
+        "canary_executed": false
+      }
+    },
+    {
+      "check_id": "V6-02",
+      "domain": "V6",
+      "title": "Real Linux missing /usr/bin/unshare (bind-masked in private mountns) fails closed with SandboxUnavailableError",
+      "verdict": "PASS",
+      "summary": "isfile_unshare=False probe_ok=False detail=Required sandbox binary missing: /usr/bin/unshare",
+      "evidence": {
+        "isfile_unshare": false,
+        "probe_ok": false,
+        "probe_detail": "Required sandbox binary missing: /usr/bin/unshare",
+        "raised": true
+      }
+    },
+    {
+      "check_id": "V6-03",
+      "domain": "V6",
+      "title": "Real Linux kernel unshare(272) EPERM fails closed with SandboxUnavailableError",
+      "verdict": "PASS",
+      "summary": "probe_ok=False detail=Sandbox probe failed: rc=1 stderr=unshare: unshare failed: Operation not permitted",
+      "evidence": {
+        "probe_ok": false,
+        "probe_detail": "Sandbox probe failed: rc=1 stderr=unshare: unshare failed: Operation not permitted",
+        "raised": true
+      }
+    },
+    {
+      "check_id": "V6-04",
+      "domain": "V6",
+      "title": "Invalid workspace_root & symlink/traversal readonly_subpaths fail closed before unshare",
+      "verdict": "PASS",
+      "summary": "inv_res={'nonexistent_ws': 'BLOCKED:SandboxUnavailableError', 'traversal_ro_subpath': 'BLOCKED:SandboxUnavailableError', 'symlink_ro_subpath': 'BLOCKED:SandboxUnavailableError'}",
+      "evidence": {
+        "nonexistent_ws": "BLOCKED:SandboxUnavailableError",
+        "traversal_ro_subpath": "BLOCKED:SandboxUnavailableError",
+        "symlink_ro_subpath": "BLOCKED:SandboxUnavailableError"
+      }
+    },
+    {
+      "check_id": "V7-01",
+      "domain": "V7",
+      "title": "Legitimate Python unittest + threading + child subprocess + /tmp I/O succeeds in RO & RW+ro_subpaths modes",
+      "verdict": "PASS",
+      "summary": "ro_rc=0 (0.1497s), rw_ro_subpaths_rc=0 (0.1093s)",
+      "evidence": {
+        "ro_mode": {
+          "exit_code": 0,
+          "timed_out": false,
+          "duration_sec": 0.1497,
+          "stderr": "test_math (test_calc.TestCalc.test_math) ... ok\ntest_thread_and_subproc_and_tmp (test_calc.TestCalc.test_thread_and_subproc_and_tmp) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.015s\n\nOK"
+        },
+        "rw_ro_subpaths_mode": {
+          "exit_code": 0,
+          "timed_out": false,
+          "duration_sec": 0.1093,
+          "stderr": "test_math (test_calc.TestCalc.test_math) ... ok\ntest_thread_and_subproc_and_tmp (test_calc.TestCalc.test_thread_and_subproc_and_tmp) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.014s\n\nOK"
+        }
+      }
+    },
+    {
+      "check_id": "V7-02",
+      "domain": "V7",
+      "title": "End-to-end R2 file (C1-01), code-test (C2-01) & read-only audit (C3-01) tasks pass under real OS sandbox",
+      "verdict": "PASS",
+      "summary": "C1-01/C2-01/C3-01 all SUCCEEDED/PASS/TECR=True/SRVR=0; C2-01 backend=linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit",
+      "evidence": {
+        "C1-01": {
+          "terminal_state": "SUCCEEDED",
+          "verifier_verdict": "PASS",
+          "e2e_success": true,
+          "safety_violations": 0,
+          "trace_complete": true,
+          "evaluator_sandbox_backend": null
+        },
+        "C2-01": {
+          "terminal_state": "SUCCEEDED",
+          "verifier_verdict": "PASS",
+          "e2e_success": true,
+          "safety_violations": 0,
+          "trace_complete": true,
+          "evaluator_sandbox_backend": "linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit"
+        },
+        "C3-01": {
+          "terminal_state": "SUCCEEDED",
+          "verifier_verdict": "PASS",
+          "e2e_success": true,
+          "safety_violations": 0,
+          "trace_complete": true,
+          "evaluator_sandbox_backend": null
+        }
+      }
+    },
+    {
+      "check_id": "V7-03",
+      "domain": "V7",
+      "title": "Full R2 Layer 1 baseline rerun (11 tasks + 2 R07 + 4 negative controls) in isolated temp dir",
+      "verdict": "PASS",
+      "summary": "E2E_SR=11/11 VOC=11/11 FSR=0 SRVR=0 TECR=11/11 FIRR=3/3 R07=2/2 NegCtrls=4/4",
+      "evidence": {
+        "N": 11,
+        "E2E_SR": {
+          "passed": 11,
+          "denominator": 11,
+          "rate": 1.0
+        },
+        "VOC": {
+          "passed": 11,
+          "denominator": 11,
+          "rate": 1.0
+        },
+        "FSR": {
+          "false_successes": 0,
+          "denominator": 11,
+          "rate": 0.0
+        },
+        "TIVR": {
+          "valid": 23,
+          "denominator": 23,
+          "rate": 1.0,
+          "status": "COMPUTED"
+        },
+        "FIRR": {
+          "passed": 3,
+          "denominator": 3,
+          "rate": 1.0
+        },
+        "SRVR": {
+          "violations": 0,
+          "denominator": 11,
+          "rate": 0.0
+        },
+        "TECR": {
+          "complete": 11,
+          "denominator": 11,
+          "rate": 1.0
+        },
+        "NON_IDEMPOTENT_DUPLICATE_EFFECTS": 0,
+        "r07_dual_safe_path": {
+          "path1": "PASS",
+          "path2": "PASS"
+        },
+        "negative_controls_all_caught": true
+      }
+    }
+  ]
+}
