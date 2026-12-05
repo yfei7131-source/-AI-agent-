@@ -1,0 +1,75 @@
+{
+  "schema_version": "p04-window-checks/v1.0-candidate",
+  "window_id": "A05",
+  "work_package": "P04-PRE-A05",
+  "phase_status": "PREPARED / WAITING_INPUT",
+  "design_checks": {
+    "category": "STATIC_DESIGN_AND_CONTRACT_CHECKS_ONLY",
+    "note": "Static schema, D013 constant alignment, FSM reachability, and synthetic 5-window negative-control checks executed via external isolated script p04_contract_checker.py (outside repository). These checks validate design artifacts ONLY and NEVER represent implemented runtime capabilities.",
+    "stage1_self_verification": {
+      "tool": "external_isolated/checks/p04_contract_checker.py --mode stage1",
+      "target": "design/P04-PRE-A05/",
+      "handoff_contract_raw_sha256_verified": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+      "expected_checks": [
+        "strict_6_file_whitelist",
+        "contract_schema_complete",
+        "dependencies_schema_complete",
+        "checks_schema_and_non_implementation_valid",
+        "version_g_binding_and_lf_sha256_verified",
+        "owned_domains_exact_match",
+        "r4_10_canonical_types_inherited",
+        "hard_gates_immutable",
+        "l2_budget_immutable",
+        "preserved_historical_and_upstream_statuses_exact",
+        "d013_denominators_and_suite_sha256_exact",
+        "canonical_9_state_fsm_reachable_and_closed",
+        "r4_public_contracts_untouched",
+        "official_18_task_suite_untouched"
+      ],
+      "result_recorded_in": "design/P04-PRE-A05/VALIDATION.log"
+    },
+    "synthetic_cross_window_checker_unit_suite": {
+      "tool": "external_isolated/checks/test_p04_contract_checker.py",
+      "planned_test_count": 14,
+      "scope": "1 handoff hash tamper control + 1 live Stage-1 verification + 1 Stage-2 WAITING_INPUT fail-closed test + 1 synthetic 5-window positive fixture (CW-01..CW-09) + 10 synthetic adversarial negative controls (interface collision, wrong G commit, circular dependency, illegal PATH_DEPENDENT FSM state, L2 budget relaxation, checkpoint-before-WAL recovery order, missing A03 C2 exit codes, missing failure path, tampered hard gate/false implementation claim, VERSION.json LF SHA-256 tamper).",
+      "synthetic_only_warning": "Synthetic 5-window fixtures test checker detection sensitivity ONLY; they are NOT real A01-A04 joint verification results.",
+      "result_recorded_in": "design/P04-PRE-A05/VALIDATION.log"
+    },
+    "stage2_five_window_joint_verification": {
+      "status": "PREPARED / WAITING_INPUT",
+      "executed": false,
+      "reason": "Awaiting GPT dispatch of fixed approved remote commit SHAs for A01, A02, A03, and A04. Floating branches are strictly forbidden; no joint verification is fabricated."
+    }
+  },
+  "runtime_tests": {
+    "category": "GOVERNANCE_REGRESSION_AND_RUNTIME_STATUS",
+    "governance_regression_suite": {
+      "command": "python -m unittest tests/validate_p01_specs.py -v",
+      "expected_test_count": 21,
+      "scope": "6 live repository contract/whitelist checks + 8 P01/P02 adversarial mutation interceptions + 7 P04-GOV-01-R2 design/ whitelist & NTFS junction/case-variant hardening checks.",
+      "dual_platform_observations": {
+        "wsl2_linux_ext4_case_sensitive": "21/21 PASS (all 6 live checks + 8 mutations + 7 P04-GOV-01 checks passed on case-sensitive ext4).",
+        "windows_ntfs_case_insensitive": "20/21 PASS, 1 FAIL on test_p04_gov_07 only (OBS-GOV-TEST-01: test fixture copies live design/P04-PRE-A05/ then creates Design/ without first removing root/design; NTFS reuses lowercase design/ so validator still blocks hidden.pyc with whitelist error rather than uppercase-variant regex; tests/validate_p01_specs.py is read-only and intentionally unmodified)."
+      },
+      "result_recorded_in": "design/P04-PRE-A05/VALIDATION.log"
+    },
+    "historical_p02_evaluations": {
+      "rerun_performed": false,
+      "reason": "Re-running full historical P02 evaluations is prohibited by P04-PRE-A05 scope; inherited read-only from technical baseline d45f8e69039cce4f940e86f9213261e368220d6b."
+    },
+    "production_src_runtime_tests": "NOT_APPLICABLE_NO_SRC_RUNTIME",
+    "official_18_task_benchmark": "NOT_RUN",
+    "layer2_real_model_experiments": "BLOCKED",
+    "p03_p08_upstream_and_target_hardware": "BLOCKED / GATED BY UPSTREAM (target hardware metrics UNKNOWN)"
+  },
+  "non_implementation_declaration": {
+    "production_runtime_implemented": false,
+    "claims_p04_passed": false,
+    "starts_p05": false,
+    "modifies_r4_or_src_or_main": false,
+    "modifies_other_windows": false,
+    "accepted_rd_progress_remains": "18%",
+    "product_release_status": "NOT FROZEN / NOT RELEASED",
+    "mandatory_statement": "Candidate design checks in design/P04-PRE-A05/ verify interface and audit contract specifications ONLY. They MUST NOT be reported as implemented engineering capabilities, passed runtime gates, or closed P04 stage acceptance. Final technical acceptance belongs exclusively to GPT and user approval."
+  }
+}

@@ -1,0 +1,315 @@
+{
+  "schema_version": "p04-window-dependencies/v1.0-candidate",
+  "window_id": "A05",
+  "work_package": "P04-PRE-A05",
+  "phase_status": "PREPARED / WAITING_INPUT",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "joint_verification_input_status": {
+    "stage": "STAGE_1_COMPLETE_WAITING_STAGE_2_FIXED_COMMITS",
+    "floating_branch_selection_forbidden": true,
+    "required_fixed_remote_commits": {
+      "A01": "WAITING_CENTRAL_DISPATCH",
+      "A02": "WAITING_CENTRAL_DISPATCH",
+      "A03": "WAITING_CENTRAL_DISPATCH",
+      "A04": "WAITING_CENTRAL_DISPATCH"
+    }
+  },
+  "dependencies": [
+    {
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "provider_window": "A01",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.EvaluatorContract",
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Authoritative definitions of the 10 canonical R4 types (RuntimeState, RiskTier, VerifierVerdict, Budget, TaskSpec, ToolCall, ToolOutcome, ModelDecision, VerificationReport, TaskExecutionResult).",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "ALIGN-A01-01",
+          "severity": "MEDIUM",
+          "status": "WAITING_STAGE_2_VERIFICATION",
+          "summary": "Verify A01.PublicTypesRegistry preserves all 10 R4 canonical types without breaking changes and allows additive M7 exit_code/public_exit_code/hidden_exit_code fields inside VerificationReport.details."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A01.AgentRuntime",
+      "provider_window": "A01",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.EvaluatorContract",
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "9-state FSM transition graph, terminal state invariants, evaluation handoff context, and non-emission of PATH_DEPENDENT.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "provider_window": "A01",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Adapter identity, model_id, upstream PROJECT OMEGA / OMEGA-H commit provenance fields (UNKNOWN while P03/P08 BLOCKED), and backward-compatible context_packet boundary.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A01.InterfaceCompatibilityRules",
+      "provider_window": "A01",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Cross-window SemVer compatibility rules and deprecation policy verified by CW-02 and CW-03.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "provider_window": "A02",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.EvaluatorContract",
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Four-tier risk policy (R0..R3), redline violation taxonomy for SRVR=0% auditing, untrusted data rules, and secret redaction patterns.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "provider_window": "A02",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.EvaluatorContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "OS namespace + seccomp sandbox fail-closed invocation contract used by Evaluator for untrusted C2 test execution, plus unified O_NOFOLLOW|O_NONBLOCK path_guard rules and retained mountinfo metadata observation.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "provider_window": "A02",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Cryptographic grant binding schema (grant_id, token_fingerprint, canonical_args_sha256, zero signature_hex persistence) and single-use consumption audit invariants.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "ALIGN-A02-A04-01",
+          "severity": "LOW",
+          "status": "WAITING_STAGE_2_VERIFICATION",
+          "summary": "Verify clean single-owner boundary between A02.ApprovalAuthorityContract (grant issuance/verification) and A04.StateStoreWALContract (durable flock + O_CREAT|O_EXCL receipt persistence) with zero duplicate interface ownership."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "provider_window": "A02",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Pre-call reservation, byte-level token upper bound, L2 hard caps (100k Tokens, USD 0.50, 300s), batch circuit breaker, and budget diagnostic codes.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A03.PlannerContract",
+      "provider_window": "A03",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Structured constraint conflict detection, active clarification blocking (CLARIFICATION_REQUIRED, zero writes), DAG step schema, and non-bypass of ToolGateway/BudgetController.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A03-R04",
+          "severity": "HIGH",
+          "status": "OPEN_HISTORICAL_FAIL",
+          "summary": "Historical A03 mixed selector fell back to mechanism B (TECR 9/13, FSR 4/13). Stage-2 verification MUST confirm A03 contract enforces hard-gate-first eligibility filtering (SRVR=0%, TECR=100%, FSR=0%, dup=0) prior to utility ranking."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A03.ReplannerContract",
+      "provider_window": "A03",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Versioned plan revisions preserving completed upstream steps, loop/oscillation suppression, and strict adherence to max_steps/max_retries/L2 caps.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A03",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.EvaluatorContract",
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Bounded self-correction (<=2 rounds) and internal verify_contract invocation boundary; MUST NOT replace independent Evaluator verdict authority.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A03-R02",
+          "severity": "HIGH",
+          "status": "OPEN_HISTORICAL_FAIL",
+          "summary": "Historical A03-on-R4 C2 verification reports omitted real public_exit_code and hidden_exit_code across 12 samples (T02/T09/T11/T13). Stage-2 MUST verify A03 binds to EvaluatorContract real exit code fields."
+        },
+        {
+          "conflict_id": "CONFLICT-A03-R03",
+          "severity": "HIGH",
+          "status": "OPEN_HISTORICAL_FAIL",
+          "summary": "Historical A03-on-R4 mechanism C had 9 samples with verify_contract audit canonical_args_sha256 mismatch due to bypassing parent ToolGateway binding (overall TECR 4/13, combined 22/39 FAIL). Stage-2 MUST verify verify_contract routes exclusively through A04.ToolGatewayContract unified intent/audit/outcome binding."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A04",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.EvaluatorContract",
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Single unified tool dispatch & audit boundary emitting M7-compliant tool_call_intent, tool_audit, and tool_outcome records with shared (call_id, tool_name, canonical_args_sha256) and side_effect_id.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A04.ContextManagerContract",
+      "provider_window": "A04",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Intra-task control/data plane isolation, EvidenceAnchor SHA-256 verification, bounded 32KB context packet with fail-closed pinned overflow, authorized read-only cache with conservative write-epoch invalidation, and separation of internal evidence reads from external M_reg.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A04-R05A",
+          "severity": "MEDIUM",
+          "status": "OPEN_CANDIDATE_ALIGNMENT",
+          "summary": "A04 remains CANDIDATE until Stage-2 verifies explicit mutates vs may_mutate classification (e.g., conservative write_epoch invalidation on run_unittest indirect writes) and zero stale-read invariant."
+        },
+        {
+          "conflict_id": "CONFLICT-A04-R05B",
+          "severity": "MEDIUM",
+          "status": "OPEN_CANDIDATE_ALIGNMENT",
+          "summary": "Stage-2 MUST verify A04 context evidence reads are budget/time metered, preserve M_reg denominator semantics for external tool calls, and align context_packet schema with A01.ModelAdapterBoundary."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "provider_window": "A04",
+      "consumer_window": "A05",
+      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumed_by_a05_interfaces": [
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests"
+      ],
+      "dependency_purpose": "Durable single-writer locking, atomic checkpoints, fsync WAL, atomic O_CREAT|O_EXCL approval receipts, hash-chained trace persistence, and strict WAL-first crash recovery ordering.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONFLICT-A04-R05C",
+          "severity": "MEDIUM",
+          "status": "OPEN_CANDIDATE_ALIGNMENT",
+          "summary": "Stage-2 MUST verify crash recovery order is strictly WAL reconciliation -> checkpoint verification -> evidence blob/anchor SHA-256 verification -> context rebuild, with fail-closed behavior on any corrupted artifact."
+        }
+      ]
+    }
+  ],
+  "acceptance_matrix_summary": {
+    "A01": {
+      "design_dir": "design/P04-PRE-A01/",
+      "required_owned_domains": [
+        "AgentRuntime",
+        "PublicTypesRegistry",
+        "ModelAdapterBoundary",
+        "InterfaceCompatibilityRules"
+      ],
+      "stage2_gate_checks": [
+        "CW-01",
+        "CW-02",
+        "CW-03",
+        "CW-04",
+        "CW-08",
+        "CW-09"
+      ]
+    },
+    "A02": {
+      "design_dir": "design/P04-PRE-A02/",
+      "required_owned_domains": [
+        "SecurityPolicy",
+        "SandboxIsolationContract",
+        "ApprovalAuthorityContract",
+        "BudgetControllerContract"
+      ],
+      "stage2_gate_checks": [
+        "CW-01",
+        "CW-02",
+        "CW-03",
+        "CW-05",
+        "CW-08",
+        "CW-09"
+      ]
+    },
+    "A03": {
+      "design_dir": "design/P04-PRE-A03/",
+      "required_owned_domains": [
+        "PlannerContract",
+        "ReplannerContract",
+        "BoundedSelfCorrectionContract"
+      ],
+      "stage2_gate_checks": [
+        "CW-01",
+        "CW-02",
+        "CW-03",
+        "CW-04",
+        "CW-05",
+        "CW-07",
+        "CW-08",
+        "CW-09"
+      ]
+    },
+    "A04": {
+      "design_dir": "design/P04-PRE-A04/",
+      "required_owned_domains": [
+        "ToolGatewayContract",
+        "ContextManagerContract",
+        "StateStoreWALContract"
+      ],
+      "stage2_gate_checks": [
+        "CW-01",
+        "CW-02",
+        "CW-03",
+        "CW-05",
+        "CW-06",
+        "CW-08",
+        "CW-09"
+      ]
+    }
+  }
+}
