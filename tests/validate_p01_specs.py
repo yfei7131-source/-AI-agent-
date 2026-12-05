@@ -16,6 +16,7 @@ import pathlib
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 
@@ -763,33 +764,62 @@ def validate_agents_prd_and_delivery(root: pathlib.Path) -> None:
         raise AssertionError("docs/P01-01_DELIVERY.md exceeds 120 lines")
 
 
+def _is_windows_reparse_or_junction(path: pathlib.Path, st: os.stat_result) -> bool:
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    if reparse_flag and (getattr(st, "st_file_attributes", 0) & reparse_flag):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    if isjunction is not None and isjunction(path):
+        return True
+    return False
+
+
 def validate_repo_whitelist_and_locked_files(root: pathlib.Path) -> None:
     actual_files: set[str] = set()
     root_resolved = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
         cur_dir = pathlib.Path(dirpath)
+        cur_rel_parts = () if cur_dir == root_resolved else cur_dir.relative_to(root_resolved).parts
+        is_root_dir = len(cur_rel_parts) == 0
+        in_design_tree = bool(cur_rel_parts and cur_rel_parts[0] == "design")
+
         kept_dirs: list[str] = []
         for dname in sorted(dirnames):
-            if dname in {".git", "__pycache__"}:
+            # Only ignore .git at repository root, and only ignore __pycache__ outside design/.
+            # Inside design/, ZERO ignore rules apply so .git/__pycache__/subdirectories cannot bypass admission.
+            if is_root_dir and dname == ".git":
+                continue
+            if not in_design_tree and dname == "__pycache__":
                 continue
             dpath = cur_dir / dname
             st_d = os.lstat(dpath)
             rel_d = dpath.relative_to(root_resolved).as_posix()
             if stat.S_ISLNK(st_d.st_mode):
                 raise AssertionError(f"Symlink directory forbidden in repository: {rel_d}")
+            if _is_windows_reparse_or_junction(dpath, st_d):
+                raise AssertionError(f"Reparse/junction directory forbidden in repository: {rel_d}")
             if not stat.S_ISDIR(st_d.st_mode):
                 raise AssertionError(f"Non-directory entry encountered during walk: {rel_d}")
+            if cur_rel_parts == ("design",) and not re.fullmatch(r"P04-PRE-A0[1-5]", dname):
+                raise AssertionError(f"Unauthorized directory inside design/: {rel_d}")
+            if len(cur_rel_parts) >= 2 and cur_rel_parts[0] == "design":
+                raise AssertionError(f"Unauthorized subdirectory inside design/: {rel_d}")
             kept_dirs.append(dname)
         dirnames[:] = kept_dirs
 
         for fname in sorted(filenames):
-            if fname == ".git" or fname.endswith(".pyc"):
+            # Only ignore .git pointer file at repository root (git worktree) and *.pyc outside design/.
+            if is_root_dir and fname == ".git":
+                continue
+            if not in_design_tree and fname.endswith(".pyc"):
                 continue
             fpath = cur_dir / fname
             rel = fpath.relative_to(root_resolved).as_posix()
             st_f = os.lstat(fpath)
             if stat.S_ISLNK(st_f.st_mode):
                 raise AssertionError(f"Symlink file forbidden in repository: {rel}")
+            if _is_windows_reparse_or_junction(fpath, st_f):
+                raise AssertionError(f"Reparse/junction file forbidden in repository: {rel}")
             if not stat.S_ISREG(st_f.st_mode):
                 raise AssertionError(
                     f"Non-regular file forbidden in repository: {rel} (mode={oct(stat.S_IFMT(st_f.st_mode))})"
@@ -1060,11 +1090,11 @@ class TestP04Gov01DesignWhitelist(unittest.TestCase):
     def test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo(self) -> None:
         illegal_regular_cases = [
             ("design/README.md", r"Unauthorized file found outside repository whitelist"),
-            ("design/P04-PRE-A06/DESIGN.md", r"Unauthorized file found outside repository whitelist"),
+            ("design/P04-PRE-A06/DESIGN.md", r"Unauthorized directory inside design/"),
             ("design/P04-PRE-A01/NOTES.md", r"Unauthorized file found outside repository whitelist"),
             ("design/P04-PRE-A01/helper.py", r"Unauthorized code/script file detected"),
             ("design/P04-PRE-A02/run.sh", r"Unauthorized code/script file detected"),
-            ("design/P04-PRE-A03/sub/DESIGN.md", r"Unauthorized file found outside repository whitelist"),
+            ("design/P04-PRE-A03/sub/DESIGN.md", r"Unauthorized subdirectory inside design/"),
             ("src/unauthorized_runtime.py", r"Unauthorized code/script file detected"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
@@ -1116,6 +1146,94 @@ class TestP04Gov01DesignWhitelist(unittest.TestCase):
                 os.mkfifo(str(fifo_path))
                 try:
                     with self.assertRaisesRegex(AssertionError, r"Non-regular file forbidden"):
+                        validate_all(root)
+                finally:
+                    shutil.rmtree(root / "design", ignore_errors=True)
+
+    def test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows(self) -> None:
+        """G01 regression: .pyc, __pycache__, and .git MUST NEVER bypass design/ whitelist."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")
+            # Test GPT-reproduced bypasses & empty dir variants across ALL 5 authorized windows
+            for win in self.ALLOWED_WINDOWS:
+                file_cases = [
+                    (f"design/{win}/hidden.pyc", r"Unauthorized file found outside repository whitelist"),
+                    (f"design/{win}/__pycache__/hidden.py", r"Unauthorized subdirectory inside design/"),
+                    (f"design/{win}/.git/hidden.py", r"Unauthorized subdirectory inside design/"),
+                    (f"design/{win}/.git", r"Unauthorized file found outside repository whitelist"),
+                ]
+                for rel, pattern in file_cases:
+                    with self.subTest(bypass_file=rel):
+                        fp = root / rel
+                        fp.parent.mkdir(parents=True, exist_ok=True)
+                        fp.write_text("bypass_probe\n", encoding="utf-8")
+                        try:
+                            with self.assertRaisesRegex(AssertionError, pattern):
+                                validate_all(root)
+                        finally:
+                            shutil.rmtree(root / "design", ignore_errors=True)
+
+                for empty_sub in (f"design/{win}/__pycache__", f"design/{win}/.git", f"design/{win}/extra_dir"):
+                    with self.subTest(empty_subdir=empty_sub):
+                        (root / empty_sub).mkdir(parents=True, exist_ok=True)
+                        try:
+                            with self.assertRaisesRegex(AssertionError, r"Unauthorized subdirectory inside design/"):
+                                validate_all(root)
+                        finally:
+                            shutil.rmtree(root / "design", ignore_errors=True)
+
+            # Also reject bypasses directly under design/ root
+            design_root_cases = [
+                ("design/hidden.pyc", r"Unauthorized file found outside repository whitelist"),
+                ("design/__pycache__/hidden.py", r"Unauthorized directory inside design/"),
+                ("design/.git/hidden.py", r"Unauthorized directory inside design/"),
+                ("design/P04-PRE-A06", r"Unauthorized directory inside design/"),
+            ]
+            for rel, pattern in design_root_cases:
+                with self.subTest(design_root_bypass=rel):
+                    p = root / rel
+                    if rel.endswith(("A06",)):
+                        p.mkdir(parents=True, exist_ok=True)
+                    else:
+                        p.parent.mkdir(parents=True, exist_ok=True)
+                        p.write_text("bypass_probe\n", encoding="utf-8")
+                    try:
+                        with self.assertRaisesRegex(AssertionError, pattern):
+                            validate_all(root)
+                    finally:
+                        shutil.rmtree(root / "design", ignore_errors=True)
+
+    def test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection(self) -> None:
+        """G01 item 5: Verify real Windows NTFS junction rejection (nt) & broken symlink rejection (posix)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            root = _copy_repo_for_mutation(base / "repo")
+            outside = base / "outside_target"
+            outside.mkdir()
+            (outside / "DESIGN.md").write_text("# outside content\n", encoding="utf-8")
+
+            if os.name == "nt":
+                (root / "design").mkdir(parents=True, exist_ok=True)
+                junc = root / "design" / "P04-PRE-A01"
+                cp = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(junc), str(outside)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(cp.returncode, 0, f"mklink /J failed: {cp.stdout} {cp.stderr}")
+                try:
+                    with self.assertRaisesRegex(AssertionError, r"Reparse/junction directory forbidden"):
+                        validate_all(root)
+                finally:
+                    if junc.exists() or os.path.lexists(junc):
+                        os.rmdir(junc)
+                    shutil.rmtree(root / "design", ignore_errors=True)
+            elif os.name == "posix":
+                (root / "design" / "P04-PRE-A04").mkdir(parents=True, exist_ok=True)
+                broken = root / "design" / "P04-PRE-A04" / "DESIGN.md"
+                os.symlink("/nonexistent/outside/target.md", str(broken))
+                try:
+                    with self.assertRaisesRegex(AssertionError, r"Symlink file forbidden"):
                         validate_all(root)
                 finally:
                     shutil.rmtree(root / "design", ignore_errors=True)
