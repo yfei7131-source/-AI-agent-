@@ -138,3 +138,8 @@ class TaskExecutionResult:
     checkpoint_path: str
     trace_path: str
     verification_details: dict[str, Any]
+    regular_tool_call_intents: int = 0
+    regular_tool_calls_interrupted: int = 0
+    tool_call_accounting: dict[str, int] = field(default_factory=dict)
+    wal_path: str | None = None
+    physical_evidence_paths: list[str] = field(default_factory=list)

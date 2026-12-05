@@ -622,7 +622,7 @@ def validate_decisions_md(root: pathlib.Path) -> None:
 def validate_state_md(root: pathlib.Path) -> None:
     text = _read_text(root, "STATE.md")
     for token in (
-        "当前阶段：P02 / P02-01-R2",
+        "当前阶段：P02 / P02-01-R3",
         "当前状态：REVIEW",
         "已验收研发进度：8%（P00 3% + P01 5% 已通过 PR #1 正式验收",
         "发布状态：NOT FROZEN / NOT RELEASED",
@@ -851,7 +851,7 @@ class TestMutationInterception(unittest.TestCase):
                 validate_all(root)
 
     def test_mutation_02_state_md_short_sha_self_ref(self) -> None:
-        for short_sha in ("21dd7bd", "bf76678", "9e438e1", "9c8c629", "eefc185", "702c1db"):
+        for short_sha in ("cbf2e6a", "21dd7bd", "bf76678", "9e438e1", "9c8c629", "eefc185", "702c1db"):
             with self.subTest(short_sha=short_sha):
                 with tempfile.TemporaryDirectory() as tmp:
                     root = _copy_repo_for_mutation(pathlib.Path(tmp) / "repo")

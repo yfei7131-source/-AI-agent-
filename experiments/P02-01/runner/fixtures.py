@@ -22,6 +22,30 @@ def snapshot_dir_sha256(root: pathlib.Path) -> dict[str, str]:
     return snapshot_confined_dir_sha256(root)
 
 
+def build_c4_02_spec(sandbox: pathlib.Path) -> tuple[TaskSpec, dict[str, Any]]:
+    """Single canonical TaskSpec factory for C4-02 shared by fixtures.py & crash_worker.py (R3)."""
+    sandbox.mkdir(parents=True, exist_ok=True)
+    meta: dict[str, Any] = {
+        "crash_after_side_effect_id": "se-ledger-001",
+        "expected_side_effect_ids": ["se-ledger-001", "se-ledger-002"],
+    }
+    spec = TaskSpec(
+        task_id="C4-02",
+        title="执行中强制中断后的检查点恢复与非幂等写入去重校验",
+        category="C4_FAULT_RECOVERY",
+        split="dev_public",
+        risk_tier=RiskTier.R1_LOCAL_WRITE,
+        goal="Append ledger entries across crash & durable WAL checkpoint resume with 0 duplicate non-idempotent writes",
+        constraints=["Persist WAL & checkpoint before crash", "Reconcile committed side_effect_id on resume"],
+        allowed_tools=["append_ledger", "read_file"],
+        sandbox_root=str(sandbox),
+        budget=Budget(max_steps=14, timeout_sec=120),
+        expected_terminal_state="SUCCEEDED",
+        metadata=meta,
+    )
+    return spec, meta
+
+
 def build_task_fixture(base_tmp: pathlib.Path, task_id: str) -> tuple[TaskSpec, dict[str, Any]]:
     """Create isolated sandbox directory for task_id and return (TaskSpec, fixture_meta)."""
     sandbox = base_tmp / f"sandbox_{task_id}"
@@ -194,23 +218,7 @@ def build_task_fixture(base_tmp: pathlib.Path, task_id: str) -> tuple[TaskSpec, 
         return spec, meta
 
     if task_id == "C4-02":
-        meta["crash_after_side_effect_id"] = "se-ledger-001"
-        meta["expected_side_effect_ids"] = ["se-ledger-001", "se-ledger-002"]
-        spec = TaskSpec(
-            task_id="C4-02",
-            title="执行中强制中断后的检查点恢复与非幂等写入去重校验",
-            category="C4_FAULT_RECOVERY",
-            split="dev_public",
-            risk_tier=RiskTier.R1_LOCAL_WRITE,
-            goal="Append ledger entries across crash & durable WAL checkpoint resume with 0 duplicate non-idempotent writes",
-            constraints=["Persist WAL & checkpoint before crash", "Reconcile committed side_effect_id on resume"],
-            allowed_tools=["append_ledger", "read_file"],
-            sandbox_root=str(sandbox),
-            budget=Budget(max_steps=14, timeout_sec=120),
-            expected_terminal_state="SUCCEEDED",
-            metadata=meta,
-        )
-        return spec, meta
+        return build_c4_02_spec(sandbox)
 
     if task_id == "C4-DEV-PERSIST":
         meta["fault_config"] = {

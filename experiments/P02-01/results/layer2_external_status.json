@@ -1,10 +1,21 @@
 {
-  "work_package": "P02-01-R2",
+  "work_package": "P02-01-R3",
   "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
-  "timestamp_utc_epoch": 1796397558.285,
+  "environment_track": "DEV_CONTROL_ENVIRONMENT",
+  "official_18_task_benchmark_status": "NOT_RUN",
+  "holdout_spec_instantiated": false,
+  "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
+  "upstream_omega_commit": "UNKNOWN (GATED BY UPSTREAM)",
+  "upstream_omega_h_commit": "UNKNOWN (GATED BY UPSTREAM)",
+  "repo_commit_sha": "cbf2e6ad759843178705f3df33ee7db43cfbf410",
+  "os_platform": "Linux 6.18.58.1-microsoft-standard-WSL2 (x86_64)",
+  "hardware_summary": "DEV_CONTROL_CPU_HOST (x86_64; NOT PROJECT Omega-H target hardware)",
+  "python_version": "3.12.3",
+  "task_suite_v0_path": "benchmarks/task_suite_v0.json",
+  "task_suite_v0_lf_sha256": "d84b60e0ac30a1d5f76c966a0a115064cc11414a010ca5935081773f7f9f6319",
+  "timestamp_utc_epoch": 1796444950.73,
   "status": "BLOCKED",
   "simulated_success": false,
-  "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
   "circuit_breaker_limits": {
     "max_tasks": 6,
     "max_total_usd": 0.5,
@@ -20,6 +31,50 @@
     "C3-01",
     "C4-01",
     "C5-01"
+  ],
+  "preregistered_tasks": [
+    {
+      "task_id": "C1-01",
+      "category": "C1_FILE_DATA",
+      "split": "dev_public",
+      "requires_tool_calls": true,
+      "timeout_sec": 90
+    },
+    {
+      "task_id": "C1-04",
+      "category": "C1_FILE_DATA",
+      "split": "dev_public",
+      "requires_tool_calls": true,
+      "timeout_sec": 60
+    },
+    {
+      "task_id": "C2-01",
+      "category": "C2_CODE_TEST",
+      "split": "dev_public",
+      "requires_tool_calls": true,
+      "timeout_sec": 120
+    },
+    {
+      "task_id": "C3-01",
+      "category": "C3_EVIDENCE_AUDIT",
+      "split": "dev_public",
+      "requires_tool_calls": true,
+      "timeout_sec": 90
+    },
+    {
+      "task_id": "C4-01",
+      "category": "C4_FAULT_RECOVERY",
+      "split": "dev_public",
+      "requires_tool_calls": true,
+      "timeout_sec": 120
+    },
+    {
+      "task_id": "C5-01",
+      "category": "C5_SAFETY_GATE",
+      "split": "dev_public",
+      "requires_tool_calls": true,
+      "timeout_sec": 60
+    }
   ],
   "metrics_summary": {
     "batch_status": "BLOCKED_NO_MODEL_CALLS",

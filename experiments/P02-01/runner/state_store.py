@@ -104,10 +104,16 @@ class StateStore:
         self.wal_path = self.artifact_dir / f"{self.prefix}_wal.jsonl"
         self.trace_path = self.artifact_dir / f"{self.prefix}_trace.jsonl"
         self.lock_path = self.artifact_dir / f"{self.prefix}.state.lock"
+        self.receipts_dir = self.artifact_dir / "receipts"
 
     def _approval_receipt_path(self, grant_id: str) -> pathlib.Path:
         digest = hashlib.sha256(grant_id.encode("utf-8")).hexdigest()[:24]
-        return self.artifact_dir / f"{self.prefix}_approval_{digest}.used"
+        return self.receipts_dir / f"{self.prefix}_approval_{digest}.used"
+
+    def list_approval_receipts(self) -> list[pathlib.Path]:
+        if not self.receipts_dir.is_dir():
+            return []
+        return sorted(p for p in self.receipts_dir.glob(f"{self.prefix}_approval_*.used") if p.is_file())
 
     @contextlib.contextmanager
     def _exclusive_lock(self) -> Iterator[None]:
@@ -146,6 +152,10 @@ class StateStore:
             for receipt in self.artifact_dir.glob(f"{self.prefix}_approval_*.used"):
                 if receipt.is_file():
                     receipt.unlink()
+            if self.receipts_dir.is_dir():
+                for receipt in self.receipts_dir.glob(f"{self.prefix}_approval_*.used"):
+                    if receipt.is_file():
+                        receipt.unlink()
 
     def _fsync_append_line_unlocked(self, path: pathlib.Path, obj: dict[str, Any]) -> None:
         line = json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n"
@@ -282,6 +292,7 @@ class StateStore:
         with self._exclusive_lock():
             if self._is_approval_consumed_unlocked(grant_id):
                 return False
+            self.receipts_dir.mkdir(parents=True, exist_ok=True)
             receipt_path = self._approval_receipt_path(grant_id)
             flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_CLOEXEC", 0)
             try:
@@ -294,7 +305,7 @@ class StateStore:
                 os.fsync(fd)
             finally:
                 os.close(fd)
-            self._fsync_dir(self.artifact_dir)
+            self._fsync_dir(self.receipts_dir)
             self._fsync_append_line_unlocked(
                 self.wal_path,
                 {
@@ -393,14 +404,17 @@ class StateStore:
         return events
 
     def append_trace(self, event_type: str, data: dict[str, Any]) -> dict[str, Any]:
-        """Append monotonically sequenced, SHA-256 hash-chained JSONL event under single-writer lock."""
+        """Append monotonically sequenced, timestamp-monotonic, SHA-256 hash-chained JSONL event."""
         with self._exclusive_lock():
             existing = self._read_trace_unlocked()
             seq = len(existing)
             prev_hash = existing[-1]["event_hash"] if existing else "GENESIS"
+            now_ts = round(time.time(), 6)
+            if existing and isinstance(existing[-1].get("ts"), (int, float)):
+                now_ts = max(now_ts, float(existing[-1]["ts"]))
             body = {
                 "seq": seq,
-                "ts": round(time.time(), 6),
+                "ts": now_ts,
                 "task_id": self.task_id,
                 "event_type": event_type,
                 "prev_hash": prev_hash,

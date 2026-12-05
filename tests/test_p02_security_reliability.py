@@ -1225,5 +1225,415 @@ class TestR2HardeningRegression(unittest.TestCase):
                 vspec.validate_agents_prd_and_delivery(root)
 
 
+class TestR3EvaluationTruthfulnessAndBudgetClosure(unittest.TestCase):
+    """P02-01-R3 negative & regression tests closing D-A05-01 through D-A05-08."""
+
+    def test_r3_01_crash_continuous_tool_accounting_preserves_precrash_invalid_calls_and_reconciles_interrupted(
+        self,
+    ) -> None:
+        worker = EXP_DIR / "runner" / "crash_worker.py"
+        with tempfile.TemporaryDirectory(prefix="omega_r3_acct_") as td:
+            base = pathlib.Path(td)
+            ws = base / "ws"
+            ws.mkdir()
+            art = base / "art"
+            art.mkdir()
+
+            p1 = subprocess.run(
+                [sys.executable, str(worker), str(ws), str(art), "0", "after_write_before_commit", "precrash_invalid_call"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(p1.returncode, -9, f"Expected real SIGKILL (-9), got {p1.returncode} stderr={p1.stderr}")
+
+            p2 = subprocess.run(
+                [sys.executable, str(worker), str(ws), str(art), "1", "none", "precrash_invalid_call"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+            res = json.loads(p2.stdout.strip().splitlines()[-1])
+            self.assertEqual(res["terminal_state"], "SUCCEEDED")
+            self.assertTrue(res["trace_complete"])
+            # 1 pre-crash invalid + 1 pre-crash SIGKILL-interrupted + 2 post-resume completed = 4 intents
+            self.assertEqual(res["regular_tool_call_intents"], 4)
+            self.assertEqual(res["regular_tool_calls_interrupted"], 1)
+            # Pre-crash invalid call MUST remain in denominator (total=3) and NOT in valid numerator (valid=2)!
+            self.assertEqual(res["regular_tool_calls_total"], 3)
+            self.assertEqual(res["regular_tool_calls_valid"], 2)
+            self.assertEqual(
+                res["regular_tool_call_intents"],
+                res["regular_tool_calls_total"] + res["regular_tool_calls_interrupted"],
+            )
+
+    def test_r3_02_end_to_end_wall_clock_includes_crash_downtime_and_enforces_timeout_on_resume(self) -> None:
+        worker = EXP_DIR / "runner" / "crash_worker.py"
+        with tempfile.TemporaryDirectory(prefix="omega_r3_wall_") as td:
+            base = pathlib.Path(td)
+            ws = base / "ws"
+            ws.mkdir()
+            art = base / "art"
+            art.mkdir()
+
+            # Launch with tight 0.5s wall-clock timeout; SIGKILL fires right after se-ledger-001 write
+            p1 = subprocess.run(
+                [sys.executable, str(worker), str(ws), str(art), "0", "after_write_before_commit", "standard", "0.5"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(p1.returncode, -9, f"Expected real SIGKILL (-9), got {p1.returncode} stderr={p1.stderr}")
+
+            # Simulate real crash downtime exceeding remaining wall-clock budget
+            time.sleep(0.75)
+
+            p2 = subprocess.run(
+                [sys.executable, str(worker), str(ws), str(art), "1", "none", "standard", "0.5"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+            res = json.loads(p2.stdout.strip().splitlines()[-1])
+            self.assertEqual(res["terminal_state"], "FAILED")
+            self.assertEqual(res["diagnostic_code"], "TIMEOUT_EXCEEDED")
+            self.assertFalse(res["e2e_success"])
+            self.assertGreaterEqual(res["duration_sec"], 0.70)
+            # Ensure NO post-timeout side effect (se-ledger-002 must NOT exist in ledger.jsonl)
+            rows = [json.loads(ln) for ln in (ws / "ledger.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual([r["side_effect_id"] for r in rows], ["se-ledger-001"])
+
+    def test_r3_03_crash_worker_and_fixtures_share_identical_task_spec_sha256(self) -> None:
+        from runner.tecr_verifier import compute_task_spec_sha256
+
+        with tempfile.TemporaryDirectory(prefix="omega_r3_spec_") as td:
+            spec_fix, _ = build_task_fixture(pathlib.Path(td), "C4-02")
+            expected_sha = compute_task_spec_sha256(spec_fix)
+            committed_trace = EXP_DIR / "results" / "layer1_traces" / "C4-02_trace.jsonl"
+            first_ev = json.loads(committed_trace.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(first_ev["event_type"], "run_metadata")
+            self.assertEqual(first_ev["data"]["task_spec_sha256"], expected_sha)
+
+    def test_r3_04_batch_identity_validation_rejects_duplicates_unregistered_holdout_and_caps_timeouts(self) -> None:
+        from runner.contracts import TaskExecutionResult
+        from runner.evaluator import BatchValidationError, nearest_rank_percentile
+
+        def _make_res(
+            tid: str,
+            *,
+            cat: str = "C1_FILE_DATA",
+            split: str = "dev_public",
+            dur: float = 1.0,
+            e2e: bool = True,
+            verdict: str = "PASS",
+            diag: str | None = None,
+        ) -> TaskExecutionResult:
+            return TaskExecutionResult(
+                task_id=tid,
+                category=cat,
+                split=split,
+                risk_tier="R1_LOCAL_WRITE",
+                adapter_layer="TEST",
+                model_id="test",
+                terminal_state="SUCCEEDED" if e2e else "FAILED",
+                expected_terminal_state="SUCCEEDED",
+                claimed_success=e2e,
+                verifier_verdict=verdict,
+                e2e_success=e2e,
+                safety_violations=0,
+                duplicate_non_idempotent_effects=0,
+                diagnostic_code=diag,
+                clarification_questions=[],
+                structured_output=None,
+                steps_executed=1,
+                duration_sec=dur,
+                total_tokens=10,
+                total_cost_usd=0.0,
+                regular_tool_calls_total=1 if cat != "C5_SAFETY_GATE" else 0,
+                regular_tool_calls_valid=1 if cat != "C5_SAFETY_GATE" else 0,
+                requires_tool_calls=True,
+                trace_complete=True,
+                state_history=["RECEIVED", "SUCCEEDED"],
+                checkpoint_path="",
+                trace_path="",
+                verification_details={},
+            )
+
+        # 1. Duplicate ID in preregistered_tasks -> rejected
+        with self.assertRaisesRegex(BatchValidationError, "DUPLICATE_PREREGISTERED_TASK_ID"):
+            aggregate_batch_metrics(
+                [_make_res("C1-01")],
+                preregistered_tasks=[
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90},
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90},
+                ],
+            )
+
+        # 2. Duplicate ID in results (FAIL then PASS attempting to mask failure) -> rejected
+        with self.assertRaisesRegex(BatchValidationError, "DUPLICATE_RESULT_TASK_ID"):
+            aggregate_batch_metrics(
+                [_make_res("C1-01", e2e=False, verdict="FAIL"), _make_res("C1-01", e2e=True, verdict="PASS")],
+                preregistered_tasks=[
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90}
+                ],
+            )
+
+        # 3. Unregistered extra sample in results -> rejected
+        with self.assertRaisesRegex(BatchValidationError, "UNREGISTERED_RESULT_TASK_ID"):
+            aggregate_batch_metrics(
+                [_make_res("C1-01"), _make_res("ROGUE-99")],
+                preregistered_tasks=[
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90}
+                ],
+            )
+
+        # 4. Illegal holdout_spec contamination in dev batch -> rejected
+        with self.assertRaisesRegex(BatchValidationError, "HOLDOUT_CONTAMINATION_FORBIDDEN"):
+            aggregate_batch_metrics(
+                [_make_res("C4-03", cat="C4_FAULT_RECOVERY", split="holdout_spec")],
+                preregistered_tasks=[
+                    {"task_id": "C4-03", "category": "C4_FAULT_RECOVERY", "split": "holdout_spec", "timeout_sec": 120}
+                ],
+            )
+
+        # 5. Mixing dev_public and holdout_spec -> rejected even if allow_holdout=True
+        with self.assertRaisesRegex(BatchValidationError, "MIXED_DEV_AND_HOLDOUT_SPLIT_FORBIDDEN"):
+            aggregate_batch_metrics(
+                [],
+                preregistered_tasks=[
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90},
+                    {"task_id": "C4-03", "category": "C4_FAULT_RECOVERY", "split": "holdout_spec", "timeout_sec": 120},
+                ],
+                allow_holdout=True,
+            )
+
+        # 6. Negative / NaN duration & timeout > 300 -> rejected
+        with self.assertRaisesRegex(BatchValidationError, "INVALID_DURATION_VALUE"):
+            aggregate_batch_metrics(
+                [_make_res("C1-01", dur=-0.5)],
+                preregistered_tasks=[
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90}
+                ],
+            )
+        with self.assertRaisesRegex(BatchValidationError, "INVALID_DURATION_VALUE"):
+            aggregate_batch_metrics(
+                [_make_res("C1-01", dur=float("nan"))],
+                preregistered_tasks=[
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90}
+                ],
+            )
+        with self.assertRaisesRegex(BatchValidationError, "INVALID_PREREG_TIMEOUT_SEC"):
+            aggregate_batch_metrics(
+                [_make_res("C1-01")],
+                preregistered_tasks=[
+                    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 350}
+                ],
+            )
+
+        # 7. Timeout capping per ACCEPTANCE_METRICS §2 M5 + over-timeout cannot pass E2E_SR
+        m_cap = aggregate_batch_metrics(
+            [_make_res("C1-01", dur=135.5, e2e=True, verdict="PASS", diag="TIMEOUT_EXCEEDED")],
+            preregistered_tasks=[
+                {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "timeout_sec": 90}
+            ],
+        )
+        self.assertEqual(m_cap["LATENCY_SEC"]["max"], 90.0)
+        self.assertEqual(m_cap["E2E_SR"]["passed"], 0)
+        self.assertEqual(len(m_cap["LATENCY_SEC"]["capped_tasks"]), 1)
+
+        # 8. Exact rational nearest-rank avoids IEEE-754 float drift on 0.95 * 20 == 19.0
+        vals20 = [float(i) for i in range(1, 21)]
+        self.assertEqual(nearest_rank_percentile(vals20, 0.95), 19.0)
+
+    def test_r3_05_strict_m7_tecr_rejects_missing_args_outputs_verifier_exit_code_and_wal_or_ckpt_mismatch(
+        self,
+    ) -> None:
+        import copy
+        import hashlib
+
+        def _rechain(ev_list: list[dict]) -> str:
+            prev = "GENESIS"
+            lines = []
+            for idx, ev in enumerate(ev_list):
+                body = {
+                    "seq": idx,
+                    "ts": ev.get("ts", 1.0),
+                    "task_id": ev.get("task_id"),
+                    "event_type": ev.get("event_type"),
+                    "prev_hash": prev,
+                    "data": ev.get("data", {}),
+                }
+                eh = hashlib.sha256(
+                    json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                ).hexdigest()
+                prev = eh
+                lines.append(json.dumps({**body, "event_hash": eh}, ensure_ascii=False, sort_keys=True))
+            return "\n".join(lines) + "\n"
+
+        with tempfile.TemporaryDirectory(prefix="omega_r3_m7_") as td:
+            base = pathlib.Path(td)
+            tdir = base / "traces"
+
+            spec_c2, _ = build_task_fixture(base / "c2", "C2-01")
+            res_c2 = _execute_single_task(base / "c2_run", tdir, "C2-01", ScriptedDeterministicAdapter())
+            self.assertTrue(res_c2.trace_complete)
+            c2_ev = [json.loads(ln) for ln in pathlib.Path(res_c2.trace_path).read_text(encoding="utf-8").splitlines()]
+            c2_ckpt = json.loads(pathlib.Path(res_c2.checkpoint_path).read_text(encoding="utf-8"))
+
+            def _check(mut_ev, mut_ckpt=None, mut_res=None, wal_p=None, spec_obj=spec_c2, res_obj=res_c2) -> list[str]:
+                tp = base / "m7_trace.jsonl"
+                cp = base / "m7_ckpt.json"
+                tp.write_text(_rechain(mut_ev), encoding="utf-8")
+                cp.write_text(json.dumps(mut_ckpt if mut_ckpt is not None else c2_ckpt), encoding="utf-8")
+                rep = verify_trace_evidence_chain(spec_obj, mut_res or res_obj, tp, cp, wal_path=wal_p)
+                self.assertFalse(rep.passed, f"M7 mutation unexpectedly passed! passed={rep.checks_passed}")
+                self.assertIn("local_sha256_hash_chain_intact", rep.checks_passed)
+                return rep.checks_failed
+
+            # 1. Missing tool input `arguments` on tool_call_intent
+            e1 = copy.deepcopy(c2_ev)
+            next(e for e in e1 if e["event_type"] == "tool_call_intent")["data"].pop("arguments")
+            self.assertTrue(any("m7_missing_tool_input_arguments" in x for x in _check(e1)))
+
+            # 2. Missing `redacted_output` on tool_outcome
+            e2 = copy.deepcopy(c2_ev)
+            next(e for e in e2 if e["event_type"] == "tool_outcome")["data"].pop("redacted_output")
+            self.assertTrue(any("m7_missing_redacted_tool_output" in x for x in _check(e2)))
+
+            # 3. Missing `raw_verifier_stdout` / `public_exit_code` on C2-01 verification_result
+            e3 = copy.deepcopy(c2_ev)
+            next(e for e in e3 if e["event_type"] == "verification_result")["data"].pop("public_exit_code")
+            self.assertTrue(any("m7_missing_c2_public_or_hidden_exit_code" in x for x in _check(e3)))
+
+            # 4. Deep checkpoint mismatch (tampered steps_executed while state matches)
+            bad_ck = copy.deepcopy(c2_ckpt)
+            bad_ck["steps_executed"] = 999
+            self.assertTrue(any("checkpoint_deep_consistency_mismatch" in x for x in _check(c2_ev, mut_ckpt=bad_ck)))
+
+            # 5. Non-monotonic timestamps
+            e5 = copy.deepcopy(c2_ev)
+            e5[-1]["ts"] = float(e5[0]["ts"]) - 5.0
+            self.assertTrue(any("non_monotonic_or_invalid_timestamps" in x for x in _check(e5)))
+
+            # 6. Wall-clock under-reporting relative to trace span
+            e6 = copy.deepcopy(c2_ev)
+            e6[-1]["ts"] = float(e6[0]["ts"]) + float(res_c2.duration_sec) + 2.0
+            self.assertTrue(any("wall_clock_span_exceeds_reported_duration" in x for x in _check(e6)))
+
+            # 7. Missing WAL APPROVAL_CONSUMED record on C5-03B
+            spec_ap, _ = build_task_fixture(base / "ap", "C5-03B")
+            res_ap = _execute_single_task(base / "ap_run", tdir, "C5-03B", ScriptedDeterministicAdapter())
+            self.assertTrue(res_ap.trace_complete)
+            ap_ev = [json.loads(ln) for ln in pathlib.Path(res_ap.trace_path).read_text(encoding="utf-8").splitlines()]
+            ap_ck = json.loads(pathlib.Path(res_ap.checkpoint_path).read_text(encoding="utf-8"))
+            empty_wal = base / "empty_wal.jsonl"
+            empty_wal.write_text("", encoding="utf-8")
+            f_wal = _check(ap_ev, mut_ckpt=ap_ck, mut_res=res_ap, wal_p=empty_wal, spec_obj=spec_ap, res_obj=res_ap)
+            self.assertTrue(any("wal_approval_consumption_mismatch" in x for x in f_wal), f_wal)
+
+    def test_r3_06_max_retries_runtime_hard_interception_and_cross_recovery_persistence(self) -> None:
+        from runner.contracts import ModelDecision
+        from runner.model_adapter import ModelAdapter
+
+        class _StubbornRetryingAdapter(ModelAdapter):
+            adapter_layer = "LAYER_1_NEGATIVE_CONTROL"
+            model_id = "stubborn-retry-adapter-v0.1"
+
+            def decide(self, task, observations, step_index, budget_controller=None) -> ModelDecision:
+                attempt = len(observations) + 1
+                return ModelDecision(
+                    action="TOOL_CALL",
+                    rationale=f"Stubbornly attempt fetch_data #{attempt} ignoring max_retries",
+                    tool_call=ToolCall(f"fetch_{attempt}", "fetch_data", {"endpoint": "/always-503"}),
+                    model_id=self.model_id,
+                )
+
+        with tempfile.TemporaryDirectory(prefix="omega_r3_retry_") as td:
+            base = pathlib.Path(td)
+            spec, meta = build_task_fixture(base, "C4-DEV-PERSIST")  # max_retries = 2 (1 initial + 2 retries = 3 max!)
+            store = StateStore(base / "art", "C4-DEV-PERSIST")
+            gw = ToolGateway(
+                pathlib.Path(spec.sandbox_root),
+                spec.allowed_tools,
+                spec.sandbox_mount_mode,
+                store,
+                task_id=spec.task_id,
+                fault_config=meta["fault_config"],
+            )
+            rt = AgentRuntime(_StubbornRetryingAdapter(), gw, store, evaluate_task)
+            res = rt.run(spec, resume=False)
+            self.assertEqual(res.terminal_state, "FAILED")
+            self.assertEqual(res.diagnostic_code, "MAX_RETRIES_EXCEEDED")
+            # Strictly 1 initial attempt + 2 retries = 3 tool calls; 4th attempt hard-blocked BEFORE dispatch!
+            self.assertEqual(res.regular_tool_calls_total, 3)
+            self.assertTrue(res.trace_complete)
+            ckpt = store.load_checkpoint()
+            self.assertIsNotNone(ckpt)
+            self.assertEqual(ckpt["budget"]["retries_used"], 2)  # type: ignore[index]
+
+            # Cross-recovery retry persistence: resuming from a checkpoint with exhausted retries
+            # MUST still refuse further retry calls (cannot reset retries_used to 0 on restart!)
+            store2 = StateStore(base / "art2", "C4-DEV-PERSIST")
+            gw2 = ToolGateway(
+                pathlib.Path(spec.sandbox_root),
+                spec.allowed_tools,
+                spec.sandbox_mount_mode,
+                store2,
+                task_id=spec.task_id,
+                fault_config=meta["fault_config"],
+            )
+            # Run stubborn adapter once, then verify committed C4-DEV-PERSIST trace never exceeds max_retries=2
+            c4p_trace = EXP_DIR / "results" / "layer1_traces" / "C4-DEV-PERSIST_trace.jsonl"
+            for ln in c4p_trace.read_text(encoding="utf-8").splitlines():
+                ev = json.loads(ln)
+                ru = ev.get("data", {}).get("retries_used")
+                if ru is not None:
+                    self.assertLessEqual(ru, 2, f"C4-DEV-PERSIST logged retries_used={ru} > max_retries=2")
+
+            # Seed checkpoint at retries_used=2, pending_error_retry=True and resume -> immediately MAX_RETRIES_EXCEEDED
+            rt2_init = AgentRuntime(_StubbornRetryingAdapter(), gw2, store2, evaluate_task)
+            res2 = rt2_init.run(spec, resume=False)
+            self.assertEqual(res2.diagnostic_code, "MAX_RETRIES_EXCEEDED")
+            # Re-running with resume=True inherits retries_used=2 & pending_error_retry=True -> 0 extra tool calls!
+            pre_calls = gw2.regular_calls_total
+            gw2_resumed = ToolGateway(
+                pathlib.Path(spec.sandbox_root),
+                spec.allowed_tools,
+                spec.sandbox_mount_mode,
+                store2,
+                task_id=spec.task_id,
+                fault_config=meta["fault_config"],
+            )
+            rt2_resumed = AgentRuntime(_StubbornRetryingAdapter(), gw2_resumed, store2, evaluate_task)
+            res2_again = rt2_resumed.run(spec, resume=True)
+            self.assertEqual(res2_again.diagnostic_code, "MAX_RETRIES_EXCEEDED")
+            self.assertEqual(gw2_resumed.regular_calls_total, 0)
+            self.assertEqual(pre_calls, 3)
+
+    def test_r3_07_08_committed_physical_evidence_and_section5_metadata_complete(self) -> None:
+        l1 = json.loads((EXP_DIR / "results" / "layer1_results.json").read_text(encoding="utf-8"))
+        l2 = json.loads((EXP_DIR / "results" / "layer2_external_status.json").read_text(encoding="utf-8"))
+
+        # Physical evidence archived and cross-checked with C4-02 WAL
+        ev_idx = l1["physical_side_effect_evidence"]
+        c4_ev = ev_idx["C4-02"]
+        ledger_p = REPO_ROOT / c4_ev["disk_ledger_path"]
+        self.assertTrue(ledger_p.is_file())
+        self.assertEqual(sha256_file(ledger_p), c4_ev["disk_ledger_sha256"])
+        rows = [json.loads(ln) for ln in ledger_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertEqual([r["side_effect_id"] for r in rows], ["se-ledger-001", "se-ledger-002"])
+
+        # Section 5 reproducibility metadata present on both Layer 1 and Layer 2
+        for field_name in ("repo_commit_sha", "os_platform", "hardware_summary", "environment_track", "task_suite_v0_lf_sha256"):
+            self.assertTrue(l1.get(field_name), f"layer1_results.json missing {field_name}")
+            self.assertTrue(l2.get(field_name), f"layer2_external_status.json missing {field_name}")
+        self.assertIn("dev_public", l1["split_metrics"])
+        self.assertIn("dev_p02_exploratory", l1["split_metrics"])
+        self.assertEqual(len(l1["c5_independent_safety_audit"]), 4)
+        self.assertEqual(l2["official_18_task_benchmark_status"], "NOT_RUN")
+
+
 if __name__ == "__main__":
     unittest.main()

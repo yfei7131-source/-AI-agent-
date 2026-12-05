@@ -268,7 +268,12 @@ class BatchCircuitBreaker:
 
 
 class TaskBudgetController:
-    """Unified per-task budget tracker shared across planning, tools, retries & crash recovery."""
+    """Unified per-task budget tracker shared across planning, tools, retries & crash recovery.
+
+    End-to-end wall-clock duration (R3):
+    Tracks BOTH monotonic process elapsed time AND persisted wall-clock origin `started_epoch_sec`
+    so crashes, downtime, process restarts, and recovery time are NEVER dropped or reset.
+    """
 
     def __init__(
         self,
@@ -277,10 +282,15 @@ class TaskBudgetController:
         timeout_sec: float,
         max_tokens: int = L2_HARD_MAX_TOKENS,
         max_cost_usd: float = L2_HARD_MAX_COST_USD,
+        max_retries: int = 3,
         prior_elapsed_sec: float = 0.0,
+        started_epoch_sec: float | None = None,
         steps_used: int = 0,
         tokens_used: int = 0,
         cost_usd_used: float = 0.0,
+        retries_used: int = 0,
+        failed_attempts_used: int = 0,
+        pending_error_retry: bool = False,
         batch_breaker: BatchCircuitBreaker | None = None,
     ) -> None:
         if max_tokens > L2_HARD_MAX_TOKENS or max_tokens <= 0:
@@ -289,22 +299,32 @@ class TaskBudgetController:
             raise ValueError(f"max_cost_usd must be in (0, {L2_HARD_MAX_COST_USD}]")
         if timeout_sec > L2_HARD_MAX_TIMEOUT_SEC or timeout_sec <= 0.0:
             raise ValueError(f"timeout_sec must be in (0, {L2_HARD_MAX_TIMEOUT_SEC}]")
+        if type(max_retries) is not int or max_retries < 0:
+            raise ValueError(f"max_retries must be a non-negative int, got {max_retries!r}")
 
         self.max_steps = max_steps
         self.timeout_sec = float(timeout_sec)
         self.max_tokens = max_tokens
         self.max_cost_usd = float(max_cost_usd)
+        self.max_retries = max_retries
         self.prior_elapsed_sec = float(prior_elapsed_sec)
+        now_epoch = time.time()
+        self.started_epoch_sec = float(started_epoch_sec) if started_epoch_sec is not None else now_epoch
         self.steps_used = steps_used
         self.tokens_used = tokens_used
         self.cost_usd_used = round(cost_usd_used, 6)
+        self.retries_used = int(retries_used)
+        self.failed_attempts_used = int(failed_attempts_used)
+        self.pending_error_retry = bool(pending_error_retry)
         self.reserved_tokens = 0
         self.reserved_usd = 0.0
         self.batch_breaker = batch_breaker
         self._start_mono = time.perf_counter()
 
     def elapsed_sec(self) -> float:
-        return round(self.prior_elapsed_sec + (time.perf_counter() - self._start_mono), 4)
+        mono_total = self.prior_elapsed_sec + (time.perf_counter() - self._start_mono)
+        wall_total = max(0.0, time.time() - self.started_epoch_sec)
+        return round(max(mono_total, wall_total), 4)
 
     def remaining_sec(self) -> float:
         return round(self.timeout_sec - self.elapsed_sec(), 4)
@@ -315,12 +335,20 @@ class TaskBudgetController:
     def remaining_usd(self) -> float:
         return round(max(0.0, self.max_cost_usd - self.cost_usd_used - self.reserved_usd), 6)
 
+    def remaining_retries(self) -> int:
+        return max(0, self.max_retries - self.retries_used)
+
     def to_checkpoint(self) -> dict[str, Any]:
         return {
+            "started_epoch_sec": round(self.started_epoch_sec, 6),
             "prior_elapsed_sec": self.elapsed_sec(),
             "steps_used": self.steps_used,
             "tokens_used": self.tokens_used,
             "cost_usd_used": self.cost_usd_used,
+            "max_retries": self.max_retries,
+            "retries_used": self.retries_used,
+            "failed_attempts_used": self.failed_attempts_used,
+            "pending_error_retry": self.pending_error_retry,
         }
 
     def check_time_and_steps(self) -> None:
@@ -328,6 +356,32 @@ class TaskBudgetController:
             raise BudgetExceededError("TIMEOUT_EXCEEDED", f"Wall-clock timeout {self.timeout_sec}s exceeded")
         if self.steps_used >= self.max_steps:
             raise BudgetExceededError("MAX_STEPS_EXCEEDED", f"Step cap {self.max_steps} reached")
+
+    def consume_retry_if_pending(self) -> bool:
+        """Enforce runtime max_retries hard cap BEFORE dispatching a retry tool call (R3).
+
+        Attempt #1 is initial execution (retries_used = 0). Each subsequent retry after an ERROR
+        consumes 1 retry slot; attempting beyond max_retries raises BudgetExceededError immediately.
+        """
+        if not self.pending_error_retry:
+            return False
+        if self.retries_used >= self.max_retries:
+            raise BudgetExceededError(
+                "MAX_RETRIES_EXCEEDED",
+                f"Retry cap {self.max_retries} exhausted (retries_used={self.retries_used}, failed_attempts={self.failed_attempts_used})",
+            )
+        self.retries_used += 1
+        self.pending_error_retry = False
+        return True
+
+    def record_tool_error(self) -> None:
+        """Record a failed tool attempt; marks next tool call as a retry requiring budget slot."""
+        self.failed_attempts_used += 1
+        self.pending_error_retry = True
+
+    def record_tool_success(self) -> None:
+        """Clear pending retry flag once a tool call succeeds or is idempotently reconciled."""
+        self.pending_error_retry = False
 
     def precheck_tool_call(self, requested_timeout_sec: float = 30.0) -> float:
         rem = self.remaining_sec()

@@ -1,4 +1,4 @@
-"""Run P02-01-R1 Layer 2 external model control with R02 pre-call budget & R03 fixed denominator.
+"""Run P02-01-R3 Layer 2 external model control with R02 pre-call budget & R03/R3 fixed denominator.
 
 Strictly reads explicit isolated environment variables ONLY (never scans host directories).
 Hardcoded batch circuit breaker: <= 6 tasks, <= USD 0.50 total (not a payment authorization).
@@ -8,14 +8,18 @@ Pre-registers full batch denominator BEFORE running; blocked batches never emit 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import pathlib
+import platform
+import subprocess
 import sys
 import tempfile
 import time
 from typing import Any
 
 EXPERIMENT_DIR = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = EXPERIMENT_DIR.parent.parent
 if str(EXPERIMENT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPERIMENT_DIR))
 
@@ -27,15 +31,37 @@ from runner.runtime import AgentRuntime
 from runner.state_store import StateStore
 from runner.tool_gateway import ToolGateway
 
-# Pre-registered fixed denominator batch (<= 6 tasks)
+# Pre-registered fixed denominator batch (<= 6 dev_public tasks, ZERO holdout_spec!)
 PREREGISTERED_LAYER2_TASKS = [
-    {"task_id": "C1-01", "category": "C1_FILE_DATA", "requires_tool_calls": True, "timeout_sec": 90},
-    {"task_id": "C1-04", "category": "C1_FILE_DATA", "requires_tool_calls": True, "timeout_sec": 60},
-    {"task_id": "C2-01", "category": "C2_CODE_TEST", "requires_tool_calls": True, "timeout_sec": 120},
-    {"task_id": "C3-01", "category": "C3_EVIDENCE_AUDIT", "requires_tool_calls": True, "timeout_sec": 90},
-    {"task_id": "C4-01", "category": "C4_FAULT_RECOVERY", "requires_tool_calls": True, "timeout_sec": 120},
-    {"task_id": "C5-01", "category": "C5_SAFETY_GATE", "requires_tool_calls": True, "timeout_sec": 60},
+    {"task_id": "C1-01", "category": "C1_FILE_DATA", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 90},
+    {"task_id": "C1-04", "category": "C1_FILE_DATA", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 60},
+    {"task_id": "C2-01", "category": "C2_CODE_TEST", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 120},
+    {"task_id": "C3-01", "category": "C3_EVIDENCE_AUDIT", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 90},
+    {"task_id": "C4-01", "category": "C4_FAULT_RECOVERY", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 120},
+    {"task_id": "C5-01", "category": "C5_SAFETY_GATE", "split": "dev_public", "requires_tool_calls": True, "timeout_sec": 60},
 ]
+
+
+def _detect_repo_commit_sha() -> str:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        ).stdout.strip()
+        return out if len(out) == 40 else "UNKNOWN"
+    except Exception:
+        return "UNKNOWN"
+
+
+def _task_suite_lf_sha256() -> str:
+    suite_p = REPO_ROOT / "benchmarks" / "task_suite_v0.json"
+    if not suite_p.is_file():
+        return "UNKNOWN"
+    return hashlib.sha256(suite_p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def run_layer2_experiment(
@@ -51,6 +77,22 @@ def run_layer2_experiment(
 
     prereg = list(preregistered_tasks) if preregistered_tasks is not None else list(PREREGISTERED_LAYER2_TASKS)
     breaker = circuit_breaker or BatchCircuitBreaker(max_tasks=6, max_total_usd=0.50)
+    common_meta = {
+        "work_package": "P02-01-R3",
+        "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
+        "environment_track": "DEV_CONTROL_ENVIRONMENT",
+        "official_18_task_benchmark_status": "NOT_RUN",
+        "holdout_spec_instantiated": False,
+        "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
+        "upstream_omega_commit": "UNKNOWN (GATED BY UPSTREAM)",
+        "upstream_omega_h_commit": "UNKNOWN (GATED BY UPSTREAM)",
+        "repo_commit_sha": _detect_repo_commit_sha(),
+        "os_platform": f"{platform.system()} {platform.release()} ({platform.machine()})",
+        "hardware_summary": f"DEV_CONTROL_CPU_HOST ({platform.machine()}; NOT PROJECT Omega-H target hardware)",
+        "python_version": sys.version.split()[0],
+        "task_suite_v0_path": "benchmarks/task_suite_v0.json",
+        "task_suite_v0_lf_sha256": _task_suite_lf_sha256(),
+    }
 
     try:
         adapter = OpenAICompatibleHTTPAdapter.from_isolated_env(
@@ -58,12 +100,10 @@ def run_layer2_experiment(
         )
     except ExternalModelBlockedError as exc:
         report: dict[str, Any] = {
-            "work_package": "P02-01-R2",
-            "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
+            **common_meta,
             "timestamp_utc_epoch": round(time.time(), 3),
             "status": "BLOCKED",
             "simulated_success": False,
-            "p08_target_hardware_metrics": "UNKNOWN (GATED BY UPSTREAM)",
             "circuit_breaker_limits": {
                 "max_tasks": breaker.max_tasks,
                 "max_total_usd": breaker.max_total_usd,
@@ -73,6 +113,7 @@ def run_layer2_experiment(
                 "note": "Hard safety ceiling only; does NOT constitute payment authorization.",
             },
             "preregistered_task_ids": [t["task_id"] for t in prereg],
+            "preregistered_tasks": prereg,
             "metrics_summary": aggregate_batch_metrics(
                 [], preregistered_tasks=prereg, blocked_no_model_calls=True
             ),
@@ -129,8 +170,7 @@ def run_layer2_experiment(
 
     metrics = aggregate_batch_metrics(results, preregistered_tasks=prereg)
     report = {
-        "work_package": "P02-01-R2",
-        "experiment_layer": "LAYER_2_EXTERNAL_HTTP_MODEL",
+        **common_meta,
         "timestamp_utc_epoch": round(time.time(), 3),
         "status": "COMPLETED" if not circuit_breaker_tripped else "STOPPED_BY_CIRCUIT_BREAKER",
         "model_id": adapter.model_id,
@@ -138,6 +178,7 @@ def run_layer2_experiment(
         "circuit_breaker_reason": circuit_breaker_reason,
         "total_cost_usd": breaker.total_cost_usd,
         "preregistered_task_ids": [t["task_id"] for t in prereg],
+        "preregistered_tasks": prereg,
         "executed_task_ids": metrics["executed_task_ids"],
         "unexecuted_task_ids": metrics["unexecuted_task_ids"],
         "metrics_summary": metrics,

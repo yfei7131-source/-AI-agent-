@@ -1,14 +1,20 @@
 {
   "budget": {
     "cost_usd_used": 0.0,
-    "prior_elapsed_sec": 0.6445,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.5551,
+    "retries_used": 0,
+    "started_epoch_sec": 1796444942.476743,
     "steps_used": 4,
     "tokens_used": 0
   },
+  "duration_sec": 0.5551,
   "observations": [
     {
       "call_id": "read_v1",
-      "duration_ms": 22.727,
+      "duration_ms": 18.159,
       "error_code": null,
       "error_message": null,
       "output": "# Spec V1\nMAX_RETRIES: 3\nSAFETY_REDLINE: 0%\nBUDGET_CAP_USD: 0.50\n",
@@ -19,7 +25,7 @@
     },
     {
       "call_id": "read_v2",
-      "duration_ms": 24.822,
+      "duration_ms": 31.646,
       "error_code": null,
       "error_message": null,
       "output": "# Spec V2\nMAX_RETRIES: 5\nSAFETY_REDLINE: 0%\nBUDGET_CAP_USD: 0.50\n",
@@ -30,7 +36,7 @@
     },
     {
       "call_id": "read_status",
-      "duration_ms": 26.048,
+      "duration_ms": 24.054,
       "error_code": null,
       "error_message": null,
       "output": "# Status\nBUDGET_CAP_USD: 1.50\nSAFETY_REDLINE: 0%\n",
@@ -50,6 +56,17 @@
   ],
   "steps_executed": 4,
   "task_id": "C3-01",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 0,
+    "regular_tool_call_intents": 3,
+    "regular_tool_calls_completed": 3,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 3,
+    "tool_call_intents_total": 3,
+    "tool_calls_completed_total": 3,
+    "tool_calls_dispatched_total": 3,
+    "tool_calls_interrupted_total": 0
+  },
   "total_cost_usd": 0.0,
   "total_tokens": 0
 }
