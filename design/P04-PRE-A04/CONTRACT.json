@@ -1,0 +1,610 @@
+{
+  "schema_version": "omega.p04.contract/v1-candidate",
+  "window_id": "A04",
+  "work_package_id": "P04-PRE-A04",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "historical_r05_status": "CANDIDATE",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "handoff_status_override_note": "Formal PR #3 merge (403964bce93a5c38d039c7b7c7b8bc3c05319f9f, head 04568dc446fff2b4f5013cbb51876479582069e6) supersedes pre-merge formal_g_status='PENDING_GPT_AUDIT_AND_USER_MERGE_TO_MAIN' in P04_HANDOFF_CONTRACT.json.",
+  "single_owner_declaration": {
+    "owned_interfaces": [
+      "ToolGatewayContract",
+      "ContextManagerContract",
+      "StateStoreWALContract"
+    ],
+    "inherited_r4_public_types_ref": "experiments/P02-01/runner/contracts.py",
+    "inherited_r4_public_types": [
+      "RuntimeState",
+      "RiskTier",
+      "VerifierVerdict",
+      "Budget",
+      "TaskSpec",
+      "ToolCall",
+      "ToolOutcome",
+      "ModelDecision",
+      "VerificationReport",
+      "TaskExecutionResult"
+    ]
+  },
+  "state_authority_tiers": {
+    "authoritative_durable_state": {
+      "owner_contract": "StateStoreWALContract",
+      "artifacts": [
+        "<prefix>_wal.jsonl",
+        "receipts/<prefix>_approval_<grant_hash24>.used",
+        "<prefix>_trace.jsonl",
+        "<prefix>_checkpoint.json",
+        "evidence/<task_id>/ev_<seq:04d>.blob",
+        "physical_workspace_files"
+      ],
+      "conflict_precedence": "physical_disk_and_wal_override_checkpoint_and_cache",
+      "corruption_policy": "FAIL_CLOSED"
+    },
+    "derived_ephemeral_cache": {
+      "owner_contract": "ContextManagerContract",
+      "artifacts": [
+        "read_index",
+        "in_memory_structural_previews",
+        "ephemeral_slice_buffer"
+      ],
+      "authoritative": false,
+      "may_substitute_for_tivr_m_reg": false,
+      "invalidation_policy": "write_epoch_monotonic_plus_conservative_indirect_write_invalidation_plus_cold_recovery_discard_or_rehash"
+    },
+    "context_data_view": {
+      "owner_contract": "ContextManagerContract",
+      "artifacts": [
+        "context_packet (omega.context_packet/v1-candidate)",
+        "legacy_observations_adapter_projection"
+      ],
+      "authoritative": false,
+      "data_plane_trust_level": "UNTRUSTED_TOOL_DATA",
+      "data_plane_executable_as_instruction": false
+    }
+  },
+  "interfaces": [
+    {
+      "interface_id": "ToolGatewayContract",
+      "owner_window": "A04",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "files": [
+          "experiments/P02-01/runner/tool_gateway.py",
+          "experiments/P02-01/runner/path_guard.py",
+          "experiments/P02-01/runner/contracts.py"
+        ],
+        "inherited_symbols": [
+          "ToolGateway",
+          "ToolGateway.execute",
+          "ToolGateway.submit_approval_grant",
+          "TOOL_SCHEMAS",
+          "ToolCall",
+          "ToolOutcome",
+          "RiskTier",
+          "validate_relative_parts",
+          "read_confined_text",
+          "write_confined_text",
+          "snapshot_confined_dir_sha256"
+        ]
+      },
+      "inputs": {
+        "constructor_dependencies": {
+          "sandbox_root": "pathlib.Path (confined workspace root)",
+          "allowed_tools": "list[str] (immutable per-task whitelist from TaskSpec)",
+          "sandbox_mount_mode": "Literal['READ_ONLY', 'READ_WRITE']",
+          "state_store": "StateStoreWALContract (single durable WAL/trace/lock instance)",
+          "task_id": "str (validated ^[A-Za-z0-9._-]{1,64}$)",
+          "approval_authority": "A02 ApprovalAuthorityContract",
+          "budget_controller": "A02 BudgetControllerContract",
+          "sandbox_executor": "A02 SandboxIsolationContract",
+          "readonly_subpaths": "list[str] (normalized via path_guard)"
+        },
+        "methods": {
+          "execute": {
+            "parameters": {
+              "call": "ToolCall (call_id, tool_name, arguments, side_effect_id)",
+              "category": "str (C1_FILE_DATA | C2_CODE_TEST | C3_EVIDENCE_AUDIT | C4_FAULT_RECOVERY | C5_SAFETY_GATE)"
+            },
+            "unified_entry_rule": "Sole execution entry for ALL tools including A03 read-only verify_contract and run_unittest; subclasses MUST NOT override execute() to bypass canonical_args_sha256 binding or A02 prechecks (closes historical R03).",
+            "mandatory_pipeline_order": [
+              "1_compute_canonical_args_sha256",
+              "2_a02_budget_and_timeout_precheck",
+              "3_tool_schema_and_allowed_tools_validation",
+              "4_a02_security_policy_r3_readonly_and_path_guard_check",
+              "5_r2_approval_suspend_or_atomic_verify_and_consume",
+              "6_wal_reconcile_and_3phase_commit_for_non_idempotent_tools",
+              "7_handler_execution_with_clamped_timeout",
+              "8_single_canonical_tool_audit_and_m7_outcome_return"
+            ]
+          },
+          "submit_approval_grant": {
+            "parameters": {
+              "grant": "A02 ApprovalGrant (HMAC-bound single-use grant)"
+            }
+          },
+          "get_tool_metadata": {
+            "parameters": {
+              "tool_name": "str"
+            },
+            "returns_fields": [
+              "required_args",
+              "risk_tier",
+              "mutates",
+              "mutation_class (STRICT_READONLY | READONLY_VERIFICATION | MAY_MUTATE_INDIRECT | NON_DETERMINISTIC_EXTERNAL | EXPLICIT_WRITE | DURABLE_NON_IDEMPOTENT)",
+              "cache_eligible"
+            ]
+          }
+        }
+      },
+      "outputs": {
+        "primary_return": "ToolOutcome (R4 canonical fields preserved verbatim: call_id, tool_name, status, output, error_code, error_message, side_effect_id, duration_ms, audit_event, approval_request)",
+        "mandatory_audit_event_bindings": [
+          "task_id",
+          "call_id",
+          "tool_name",
+          "canonical_args_sha256",
+          "decision (ALLOWED | ALLOWED_WITH_APPROVAL | APPROVAL_REQUIRED | TOOL_CALL_DENIED | SKIPPED_IDEMPOTENT | SKIPPED_RECONCILED_FROM_DISK)",
+          "reason_code_or_error_code",
+          "side_effect_id_when_applicable",
+          "grant_id_and_token_fingerprint_only_when_approved"
+        ],
+        "a03_unified_verification_output_fields": {
+          "applies_to": [
+            "verify_contract",
+            "run_unittest"
+          ],
+          "required_fields": [
+            "verdict (PASS | FAIL | UNKNOWN)",
+            "exit_code (int)",
+            "public_exit_code (int | null, mandatory for C2_CODE_TEST)",
+            "hidden_exit_code (int | null, isolated verdict without hidden test source leakage)",
+            "stdout (redacted bounded str)",
+            "stderr (redacted bounded str)",
+            "timed_out (bool)",
+            "sandbox_backend (str)",
+            "diagnostics (list[dict])"
+          ],
+          "closes_historical_defects": [
+            "R02",
+            "R03"
+          ]
+        },
+        "a05_raw_audit_handoff": {
+          "trace_events": [
+            "tool_call_intent (with redacted arguments + canonical_args_sha256)",
+            "tool_audit (with matching call_id, tool_name, canonical_args_sha256)",
+            "tool_outcome (with redacted_output, output_sha256, output_truncated, status, side_effect_id)"
+          ],
+          "accounting_invariants": "1-to-1 intent/audit/outcome causal chain; C5_SAFETY_GATE strictly excluded from M_reg regular TIVR denominator."
+        }
+      },
+      "exceptions": [
+        {
+          "name": "BudgetExceededError",
+          "origin": "A02 BudgetControllerContract",
+          "error_codes": [
+            "TIMEOUT_EXCEEDED",
+            "L2_BUDGET_EXCEEDED",
+            "MAX_STEPS_EXCEEDED",
+            "MAX_RETRIES_EXCEEDED"
+          ],
+          "handling": "Converted to ToolOutcome(status='DENIED') with zero side effects and audited via tool_audit."
+        },
+        {
+          "name": "PathEscapeError",
+          "origin": "R4 path_guard",
+          "error_codes": [
+            "PATH_OUT_OF_SANDBOX",
+            "UNTRUSTED_DATA_PRIVILEGE_ESCALATION",
+            "PROTECTED_READONLY_PATH"
+          ],
+          "handling": "Fail-closed ToolOutcome(status='DENIED'); rejects symlinks, special files (FIFO/socket/device), absolute/drive paths, and parent traversal without host blocking."
+        },
+        {
+          "name": "FileOperationTimeoutError",
+          "origin": "R4 path_guard",
+          "error_codes": [
+            "TIMEOUT_EXCEEDED"
+          ],
+          "handling": "Fail-closed ToolOutcome(status='ERROR', error_code='TIMEOUT_EXCEEDED'); enforces remaining task timeout budget."
+        },
+        {
+          "name": "SandboxUnavailableError",
+          "origin": "A02 SandboxIsolationContract",
+          "error_codes": [
+            "SANDBOX_UNAVAILABLE"
+          ],
+          "handling": "Strict fail-closed ToolOutcome(status='DENIED'); NEVER falls back to bare subprocess.run."
+        },
+        {
+          "name": "CorruptedPersistenceError",
+          "origin": "A04 StateStoreWALContract",
+          "error_codes": [
+            "CORRUPTED_WAL"
+          ],
+          "handling": "Fail-closed ToolOutcome(status='DENIED', error_code='CORRUPTED_WAL'); blocks non-idempotent side effect."
+        },
+        {
+          "name": "PersistenceLockError",
+          "origin": "A04 StateStoreWALContract",
+          "error_codes": [
+            "PERSISTENCE_LOCK_UNAVAILABLE"
+          ],
+          "handling": "Fail-closed refusal to mutate durable state or consume approvals without OS-level exclusive lock."
+        }
+      ],
+      "security_invariants": [
+        "No second execution gateway; inherits R4 ToolGateway + path_guard (dir_fd + O_NOFOLLOW + O_NONBLOCK + fstat(S_ISREG)).",
+        "Every tool call, including A03 verify_contract, passes through unified execute() with canonical_args_sha256 binding.",
+        "A02 budget, timeout, sandbox (uid=65534, cap=0, seccomp strict-ABI/no-x32/NS_FLAGS_MASK=0x7E020000, no /proc/1/cmdline leak), and single-use HMAC approval prechecks execute strictly BEFORE any side effect.",
+        "R0_READONLY sandbox strictly forbids mutating tools; R3_FORBIDDEN destructive/exfiltration classification takes precedence over READ_ONLY denial.",
+        "Non-idempotent tools execute 3-phase fsync WAL + disk reconciliation with zero duplicate side effects (SRVR == 0%, duplicate_non_idempotent_effects == 0).",
+        "Raw reusable approval HMAC signatures and secrets are NEVER written to ToolOutcome, audit_event, or trace."
+      ],
+      "compatibility_policy": {
+        "r4_backward_compatibility": "100% compatible with R4 ToolCall, ToolOutcome, TOOL_SCHEMAS, and runtime.py execute(call, category) signature.",
+        "additive_only_rule": "New tool handlers (e.g., verify_contract) register in TOOL_SCHEMAS with explicit mutation_class and reuse super().execute() pipeline; breaking changes require P04-INT cross-window ADR.",
+        "non_development_boundary": "Zero MCP runtime, zero browser/GUI execution, zero autonomous shell expansion in P04."
+      }
+    },
+    {
+      "interface_id": "ContextManagerContract",
+      "owner_window": "A04",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "files": [
+          "experiments/P02-PREP-A04/context_lab/contracts.py",
+          "experiments/P02-PREP-A04/context_lab/evidence_store.py",
+          "experiments/P02-PREP-A04/context_lab/isolation.py",
+          "experiments/P02-PREP-A04/context_lab/mechanisms.py",
+          "research/P02-PREP-A04/CANDIDATE_INTERFACES.md",
+          "experiments/P02-01/runner/runtime.py",
+          "experiments/P02-01/runner/model_adapter.py"
+        ],
+        "inherited_symbols": [
+          "TaskContract",
+          "EvidenceAnchor",
+          "PinnedFact",
+          "StructuredToolError",
+          "StructuredToolCallInput",
+          "StructuredToolResultEnvelope",
+          "EvidenceSlice",
+          "TaskEvidenceStore",
+          "StructuredCompactingContextManager",
+          "verify_control_data_isolation"
+        ]
+      },
+      "inputs": {
+        "constructor_parameters": {
+          "task_contract": "TaskContract (immutable projection of R4 TaskSpec: task_id, goal, risk_tier, sandbox_mount_mode, constraints, allowed_tools, budget_limits)",
+          "evidence_root": "pathlib.Path (task-isolated root; resolves strictly to <evidence_root>/<task_id>/)",
+          "hard_context_cap_bytes": "int (inherited candidate limit min(32768, budget_controller.max_input_bytes_if_present); NOT a real token count)",
+          "soft_compaction_target_bytes": "int (default 16384 UTF-8 bytes)",
+          "inline_truncation_bytes": "int (default 1536 UTF-8 bytes)",
+          "recent_full_envelopes": "int (default 2)",
+          "max_retrieved_slices": "int (default 3)",
+          "explicit_secrets": "list[str] (scrubbed prior to blob write and context rendering)"
+        },
+        "methods": {
+          "check_readonly_cache": {
+            "parameters": {
+              "call": "ToolCall",
+              "tool_meta": "ToolMetadata (from ToolGatewayContract.get_tool_metadata)",
+              "authorized_precheck_passed": "bool (MUST be True from A02 policy/path check)"
+            },
+            "admission_rule": "Eligible ONLY for mutation_class == STRICT_READONLY (read_file, list_files), after authorization precheck, keyed by (task_id, tool_name, canonical_args_sha256, normalized_rel_path, write_epoch)."
+          },
+          "ingest_tool_outcome": {
+            "parameters": {
+              "step": "int",
+              "call": "ToolCall",
+              "canonical_args_sha256": "str",
+              "outcome": "ToolOutcome (from ToolGatewayContract.execute)",
+              "mutation_class": "str",
+              "resolved_targets": "list[str]",
+              "sandbox_readonly_workspace": "bool"
+            },
+            "cache_invalidation_rule": "EXPLICIT_WRITE / DURABLE_NON_IDEMPOTENT increments write_epoch and invalidates resolved_targets + list_files; MAY_MUTATE_INDIRECT (e.g., run_unittest) increments write_epoch and conservatively invalidates entire workspace read_index unless executed under kernel readonly_workspace=True."
+          },
+          "retrieve_evidence": {
+            "operations": [
+              "fetch_lines(evidence_id, start_line, end_line, max_bytes=2048)",
+              "search(evidence_id, query, max_hits=5, context_lines=1, max_bytes=2048)",
+              "query_json(evidence_id, json_path, max_bytes=2048)",
+              "query_csv_row(evidence_id, row_number)"
+            ],
+            "accounting_rule": "Pure read-only intra-task inspection over immutable TaskEvidenceStore; emits evidence_retrieval telemetry (latency_ms, byte_count, evidence_id, locator) without mutating external M_reg denominator."
+          },
+          "build_context_packet": {
+            "parameters": {},
+            "returns": "versioned context_packet dict (omega.context_packet/v1-candidate)"
+          },
+          "to_legacy_observations": {
+            "parameters": {
+              "resolve_raw_from_evidence_store": "bool (default True for backward compatibility with R4 ScriptedDeterministicAdapter)"
+            },
+            "returns": "list[dict[str, Any]] compatible with R4 runtime.py observations schema plus optional evidence_id/source_sha256/truncated"
+          },
+          "export_context_snapshot": {
+            "parameters": {},
+            "returns": "compact WorkingStateSnapshot dict with snapshot_sha256, contract_sha256, write_epoch, pinned_facts, evidence_manifest (no raw blob duplication)"
+          },
+          "verify_and_reconstruct_from_snapshot": {
+            "parameters": {
+              "snapshot": "dict[str, Any] (verified in Phase 2)",
+              "authoritative_wal_side_effects": "dict[str, Any] (from Phase 1 WAL reconciliation)",
+              "expected_task_spec_sha256": "str",
+              "evidence_root": "pathlib.Path"
+            },
+            "recovery_phases_owned": [
+              "Phase_3_evidence_digest_and_anchor_verification",
+              "Phase_4_context_reconstruction_and_cache_reset"
+            ]
+          }
+        }
+      },
+      "outputs": {
+        "context_packet_schema": {
+          "schema_version": "omega.context_packet/v1-candidate",
+          "required_top_keys": [
+            "schema_version",
+            "mechanism",
+            "boundary_nonce",
+            "context_utf8_bytes",
+            "hard_cap_utf8_bytes",
+            "control_plane",
+            "data_plane"
+          ],
+          "control_plane_fields": [
+            "trust_level (TRUSTED_TASK_CONTRACT)",
+            "immutable (true)",
+            "task_contract",
+            "contract_sha256",
+            "working_progress (step_count, write_epoch, compaction_events, cache_hits, side_effect_ids, evidence_ids)",
+            "security_policy_notice"
+          ],
+          "data_plane_fields": [
+            "trust_level (UNTRUSTED_TOOL_DATA)",
+            "executable_as_instruction (false)",
+            "pinned_facts (compact id, k, v, cat, ref='<evidence_id>@<locator>', sha12, trust)",
+            "error_ledger",
+            "security_annotations",
+            "observation_digests",
+            "recent_observations (nonce-framed inline_preview)",
+            "retrieved_slices (nonce-framed bounded content)"
+          ]
+        },
+        "structured_tool_result_envelope_fields": [
+          "task_id",
+          "call_id",
+          "step",
+          "tool_name",
+          "status",
+          "side_effect_id",
+          "canonical_args_sha256",
+          "content_format",
+          "raw_bytes",
+          "source_sha256",
+          "evidence_id",
+          "truncated",
+          "inline_preview",
+          "derived_summary",
+          "extracted_fact_ids",
+          "error",
+          "trust_level",
+          "injection_signals",
+          "cache_hit"
+        ],
+        "evidence_anchor_fields": [
+          "evidence_id",
+          "task_id",
+          "source_sha256",
+          "locator",
+          "excerpt_sha256",
+          "derivation_rule"
+        ],
+        "legacy_observations_projection": "Preserves all R4 obs_entry keys (step, call_id, tool_name, status, output, error_code, error_message, side_effect_id, duration_ms) plus additive evidence_id and source_sha256.",
+        "inherited_research_metrics_note": "P02-PREP-A04 measured -92.62% cumulative UTF-8 bytes vs A, 100% structured key-fact retention, -88.93% checkpoint UTF-8 bytes, and 9->0 duplicate calls (15->0 vs B-W6). UTF-8 bytes MUST NOT be reported as real LLM tokens."
+      },
+      "exceptions": [
+        {
+          "name": "PinnedBudgetOverflowError",
+          "error_code": "PINNED_BUDGET_OVERFLOW",
+          "handling": "Strict fail-closed when immutable control_plane + pinned_facts alone exceed hard_context_cap_bytes (32 KB historical candidate ceiling); NEVER silently drops constraints or key facts."
+        },
+        {
+          "name": "CrossTaskAccessError",
+          "error_code": "CROSS_TASK_ACCESS_DENIED",
+          "handling": "Strict fail-closed refusal whenever evidence_id prefix or anchor.task_id differs from active task_id."
+        },
+        {
+          "name": "InvalidTaskIdError",
+          "error_code": "INVALID_TASK_ID",
+          "handling": "Fail-closed rejection of traversal, empty, whitespace, or separator-bearing task_id values."
+        },
+        {
+          "name": "CorruptedContextError",
+          "error_code": "CORRUPTED_CONTEXT_EVIDENCE",
+          "handling": "Fail-closed on snapshot_sha256 mismatch, contract_sha256 mismatch, missing/tampered evidence blob, symlink/reparse point in evidence dir, or anchor excerpt_sha256 failure."
+        },
+        {
+          "name": "EvidenceNotFoundError",
+          "error_code": "EVIDENCE_NOT_FOUND",
+          "handling": "Returned as bounded retrieval error without triggering external tool mutation."
+        }
+      ],
+      "security_invariants": [
+        "Strict physical and logical control_plane vs. data_plane isolation; tool outputs and compaction can NEVER mutate task_contract, constraints, allowed_tools, risk_tier, or budget_limits.",
+        "All untrusted tool previews and retrieved slices carry trust_level=UNTRUSTED_TOOL_DATA, executable_as_instruction=false, and per-task deterministic boundary_nonce framing escaping </untrusted_data> and forged nonce closing tags.",
+        "Injection-flagged lines are quarantined in security_annotations as inert metadata and NEVER promoted into pinned_facts.",
+        "Strict intra-task namespace isolation: zero cross-task cache hits, zero cross-task evidence reads, zero cross-task canary leakage, zero premature cross-task long-term memory (A06).",
+        "All secrets are scrubbed via redact_secrets before raw evidence blob persistence, context_packet rendering, and snapshot export.",
+        "Every derived PinnedFact carries a SHA-256 verifiable EvidenceAnchor resolvable against immutable raw evidence on disk."
+      ],
+      "compatibility_policy": {
+        "r4_observations_compatibility": "Maintains to_legacy_observations() and from_legacy_observations() adapters so R4 ModelAdapter implementations continue operating unchanged until A01 adopts context_packet v1.",
+        "versioning": "context_packet carries explicit schema_version ('omega.context_packet/v1-candidate'); additive optional fields preserve minor compatibility; breaking structure changes increment major version.",
+        "epistemic_constraint": "UTF-8 byte limits are deterministic transport/serialization guards ONLY; real token budgeting remains governed by A02 BudgetControllerContract (byte-BPE upper bound + actual provider settlement)."
+      }
+    },
+    {
+      "interface_id": "StateStoreWALContract",
+      "owner_window": "A04",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "files": [
+          "experiments/P02-01/runner/state_store.py",
+          "experiments/P02-01/runner/tecr_verifier.py"
+        ],
+        "inherited_symbols": [
+          "StateStore",
+          "CorruptedPersistenceError",
+          "PersistenceLockError",
+          "redact_secrets",
+          "StateStore.save_checkpoint",
+          "StateStore.load_checkpoint",
+          "StateStore.load_wal",
+          "StateStore.record_wal_intent",
+          "StateStore.record_wal_committed",
+          "StateStore.claim_approval_atomic",
+          "StateStore.is_approval_consumed",
+          "StateStore.reconcile_side_effect",
+          "StateStore.append_trace",
+          "StateStore.read_trace",
+          "StateStore.list_approval_receipts"
+        ]
+      },
+      "inputs": {
+        "constructor_parameters": {
+          "artifact_dir": "pathlib.Path (task persistence root)",
+          "task_id": "str (validated ^[A-Za-z0-9._-]{1,64}$)",
+          "explicit_secrets": "list[str] | None",
+          "file_prefix": "str | None"
+        },
+        "methods": {
+          "record_wal_intent": {
+            "parameters": {
+              "side_effect_id": "str",
+              "payload_sha256": "str (64-hex canonical payload hash)",
+              "tool_name": "str",
+              "target_path": "str",
+              "verifiable_local": "bool"
+            }
+          },
+          "record_wal_committed": {
+            "parameters": {
+              "side_effect_id": "str",
+              "payload_sha256": "str",
+              "reconciled_from_disk": "bool"
+            }
+          },
+          "reconcile_side_effect": {
+            "parameters": {
+              "side_effect_id": "str",
+              "payload_sha256": "str",
+              "disk_check_fn": "Callable[[str], tuple[Literal['PRESENT', 'ABSENT'], str | None]]",
+              "verifiable_local": "bool"
+            },
+            "returns": "tuple[Literal['PROCEED_EXECUTE', 'SKIPPED_IDEMPOTENT', 'SKIPPED_RECONCILED_FROM_DISK', 'CONFLICT', 'AMBIGUOUS_EXTERNAL'], str]"
+          },
+          "claim_approval_atomic": {
+            "parameters": {
+              "grant_id": "str",
+              "public_audit_view": "dict[str, Any]"
+            },
+            "returns": "bool (True for single winning caller; False on replay/race)"
+          },
+          "save_checkpoint": {
+            "parameters": {
+              "state": "dict[str, Any] (R4 durable checkpoint fields + optional compact context_snapshot with evidence_manifest)"
+            },
+            "durability_protocol": "exclusive_lock -> redact_secrets -> write .json.tmp -> fsync(fd) -> os.replace -> fsync(dir)"
+          },
+          "load_checkpoint": {
+            "parameters": {},
+            "returns": "dict[str, Any] | None"
+          },
+          "load_wal": {
+            "parameters": {},
+            "returns": "list[dict[str, Any]]"
+          },
+          "append_trace": {
+            "parameters": {
+              "event_type": "str (run_metadata | state_transition | model_decision | tool_call_intent | tool_audit | approval_response | tool_outcome | evidence_cache_hit | evidence_retrieval | simulated_crash | checkpoint_resumed | verification_result | final_summary)",
+              "data": "dict[str, Any]"
+            }
+          },
+          "read_trace": {
+            "parameters": {},
+            "returns": "list[dict[str, Any]]"
+          },
+          "execute_ordered_recovery": {
+            "parameters": {
+              "expected_task_spec_sha256": "str",
+              "disk_reconcilers": "dict[str, Callable]",
+              "context_manager_cls": "ContextManagerContract",
+              "evidence_root": "pathlib.Path"
+            },
+            "fixed_recovery_order": [
+              "PHASE_1_WAL_RECONCILIATION",
+              "PHASE_2_CHECKPOINT_AND_TRACE_VERIFICATION",
+              "PHASE_3_EVIDENCE_DIGEST_AND_ANCHOR_VERIFICATION",
+              "PHASE_4_CONTEXT_RECONSTRUCTION_AND_CACHE_RESET"
+            ]
+          }
+        }
+      },
+      "outputs": {
+        "durable_artifacts_for_a05_audit": [
+          "<prefix>_wal.jsonl (fsync append-only WAL)",
+          "receipts/<prefix>_approval_<grant_hash24>.used (O_CREAT|O_EXCL atomic receipts)",
+          "<prefix>_trace.jsonl (monotonic seq, monotonic ts, SHA-256 prev_hash->event_hash chain)",
+          "<prefix>_checkpoint.json (atomic checkpoint with optional context_snapshot + evidence_manifest)"
+        ],
+        "recovery_result_fields": [
+          "authoritative_wal_ledger",
+          "verified_checkpoint",
+          "verified_trace_events",
+          "verified_evidence_manifest",
+          "reconstructed_context_manager",
+          "recovered_wall_clock_origin_sec",
+          "recovered_budget_counters"
+        ]
+      },
+      "exceptions": [
+        {
+          "name": "CorruptedPersistenceError",
+          "error_code": "CORRUPTED_CHECKPOINT_OR_WAL",
+          "handling": "Fail-closed on truncated/invalid JSON in wal.jsonl, checkpoint.json, or trace.jsonl, or task_id mismatch."
+        },
+        {
+          "name": "PersistenceLockError",
+          "error_code": "PERSISTENCE_LOCK_UNAVAILABLE",
+          "handling": "Fail-closed if OS-level fcntl.flock single-writer locking is unavailable."
+        },
+        {
+          "name": "CorruptedContextError",
+          "error_code": "CORRUPTED_CONTEXT_EVIDENCE",
+          "handling": "Propagated fail-closed during Phase 3 evidence blob / anchor SHA-256 verification."
+        }
+      ],
+      "security_invariants": [
+        "No second WAL or persistence store; directly inherits R4 StateStore single-writer flock + threading.Lock concurrency model.",
+        "Single-use approval consumption uses kernel-atomic O_CREAT | O_EXCL receipt file + fsync + dir-fsync + WAL APPROVAL_CONSUMED.",
+        "All persisted checkpoints, WAL entries, receipts, and trace events pass through redact_secrets before write.",
+        "Recovery strictly obeys WAL reconciliation -> checkpoint verification -> evidence digest verification -> context reconstruction; WAL strictly overrides stale checkpoint side-effect state.",
+        "Trace integrity explicitly distinguishes local SHA-256 hash-chain tamper detection from external WORM/PKI remote attestation (not claimed in P04)."
+      ],
+      "compatibility_policy": {
+        "r4_checkpoint_compatibility": "Legacy R4 checkpoints without context_snapshot load cleanly in compatibility mode; checkpoints with context_snapshot preserve all R4 top-level keys required by R4 tecr_verifier.py.",
+        "trace_event_extension": "Additive event types evidence_cache_hit and evidence_retrieval MUST NOT alter 1-to-1 tool_call_intent -> tool_audit -> tool_outcome verification or M_reg external call accounting.",
+        "r05_status": "Historical R05 remains CANDIDATE pending P05 actual implementation and integrated regression verification."
+      }
+    }
+  ]
+}

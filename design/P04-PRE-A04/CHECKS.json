@@ -1,0 +1,127 @@
+{
+  "schema_version": "omega.p04.checks/v1-candidate",
+  "window_id": "A04",
+  "work_package_id": "P04-PRE-A04",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "design_checks": [
+    {
+      "check_id": "DC-A04-01",
+      "name": "Handoff Contract SHA-256 & Formal Baseline G Verification",
+      "category": "GOVERNANCE_PRECONDITION",
+      "status": "PASS",
+      "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
+      "detail": "Verified origin/main == 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (PR #3 merged 04568dc446fff2b4f5013cbb51876479582069e6) and P04_HANDOFF_CONTRACT.json raw SHA-256 == 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43."
+    },
+    {
+      "check_id": "DC-A04-02",
+      "name": "Contract & Artifact Schema Completeness Check",
+      "category": "STATIC_CONTRACT_SCHEMA",
+      "status": "PASS",
+      "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
+      "detail": "Validated JSON syntax and all required fields across CONTRACT.json (9 required fields x 3 owned interfaces), DEPENDENCIES.json (5 required fields x 10 cross-window dependencies), CHECKS.json (3 required sections), and VERSION.json (6 required fields, non-circular)."
+    },
+    {
+      "check_id": "DC-A04-03",
+      "name": "Single-Owner Interface Boundary & R4 Symbol Inheritance Check",
+      "category": "STATIC_ARCHITECTURE_BOUNDARY",
+      "status": "PASS",
+      "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
+      "detail": "Confirmed A04 declares ONLY ToolGatewayContract, ContextManagerContract, and StateStoreWALContract; verified every referenced R4 file path and symbol exists verbatim at d45f8e69039cce4f940e86f9213261e368220d6b."
+    },
+    {
+      "check_id": "DC-A04-04",
+      "name": "Three-Tier State Authority, Cache/Indirect-Write Rules & 4-Phase Recovery Order Check",
+      "category": "STATIC_DESIGN_INVARIANT",
+      "status": "PASS",
+      "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
+      "detail": "Verified explicit separation of authoritative durable state vs. derived cache vs. context view, strict read-only cache admission + write-epoch + conservative indirect-write invalidation, fixed WAL -> checkpoint -> evidence -> context recovery order, 32 KB ceiling, and pinned overflow fail-closed rule."
+    },
+    {
+      "check_id": "DC-A04-05",
+      "name": "Epistemic Honesty, R05-CANDIDATE & Immutable Gate Inheritance Check",
+      "category": "STATIC_GOVERNANCE_INVARIANT",
+      "status": "PASS",
+      "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
+      "detail": "Verified historical P02-PREP-A04 metrics (92.62% context bytes, 100% key facts, 88.93% checkpoint bytes, 9->0 duplicate calls) carry explicit non-token-conversion prohibition, historical R05 stays CANDIDATE, formal progress stays 18%, and D001-D015/D013/D007 gates remain intact."
+    },
+    {
+      "check_id": "DC-A04-06",
+      "name": "21-Test Repository Governance & Whitelist Regression Suite (Dual-OS Verbatim Evidence)",
+      "category": "GOVERNANCE_REGRESSION",
+      "status": "PARTIAL_EXTERNAL_HARNESS_FIXTURE_CONFLICT",
+      "command": "python -m unittest tests/validate_p01_specs.py -v",
+      "expected_count": 21,
+      "live_repo_validate_all_windows": "PASS",
+      "live_repo_validate_all_wsl2": "PASS",
+      "windows_ntfs_result": "20/21 PASS, 1 FAIL (test_p04_gov_07: pre-existing design/ causes case-insensitive NTFS merge of Design/ into design/; test_p04_gov_06 PASS)",
+      "wsl2_linux_result": "20/21 PASS, 1 ERROR (test_p04_gov_06: hardcoded os.symlink to design/P04-PRE-A04/DESIGN.md raises FileExistsError on copied live file; test_p04_gov_07 PASS)",
+      "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
+      "tracked_conflict_id": "CONF-A04-A01-04",
+      "detail": "All 6 live-repo governance tests (TestLiveRepositorySpecs, validating exact 6 files under design/P04-PRE-A04/ and zero locked-file edits), all 8 TestMutationInterception tests, and test_p04_gov_01..05 (19/19) PASS on BOTH Windows and WSL2 Linux; test_p04_gov_06 PASSES on Windows and test_p04_gov_07 PASSES on WSL2 Linux. Both single-OS fixture failures originate in read-only tests/validate_p01_specs.py (04568dc4) lacking shutil.rmtree(root/'design') before isolated mutation setup; A04 strictly did NOT edit tests/validate_p01_specs.py."
+    }
+  ],
+  "runtime_tests": {
+    "p04_candidate_runtime_status": "NOT_RUN_DESIGN_STAGE_ONLY",
+    "reason": "P04-PRE-A04 is a candidate architecture and interface design work package ONLY. Zero production src/ runtime code or R4 modifications were performed; integrated runtime verification is deferred to P05.",
+    "historical_p02_prep_a04_reference_only": {
+      "commit": "614b1f7b84d56a5c0f6a0070af4c457ff8a56df8",
+      "suite": "tests/p02_prep_a04/test_context_mechanisms.py",
+      "historical_result": "9/9 PASS (research prototype only; NOT P05 integrated production verification)",
+      "historical_r05_status": "CANDIDATE"
+    },
+    "planned_p05_verification_matrix": [
+      {
+        "test_id": "T-A04-CACHE-INVALIDATION",
+        "target_mechanism": "Read-only cache admission, canonical key normalization, write_epoch invalidation, batch timeout invalidation, 100% write churn",
+        "status": "NOT_RUN_DEFERRED_TO_P05",
+        "acceptance_invariant": "stale_reads == 0 and unauthorized calls never served from cache"
+      },
+      {
+        "test_id": "T-A04-CRASH-RECOVERY-4PHASE",
+        "target_mechanism": "Real SIGKILL across before_write / after_write_before_commit / after_commit with WAL -> checkpoint -> evidence -> context order + 4 tamper controls",
+        "status": "NOT_RUN_DEFERRED_TO_P05",
+        "acceptance_invariant": "duplicate_non_idempotent_effects == 0, 100% context equivalence, 4/4 tamper controls fail-closed"
+      },
+      {
+        "test_id": "T-A04-CROSS-TASK-ISOLATION",
+        "target_mechanism": "Interleaved tasks sharing relative filenames, cross-task evidence_id probe, task_id traversal & symlink/junction rejection",
+        "status": "NOT_RUN_DEFERRED_TO_P05",
+        "acceptance_invariant": "cross_task_leaks == 0, cross_task_cache_contamination == false, 100% adversarial probes fail-closed"
+      },
+      {
+        "test_id": "T-A04-INDIRECT-WRITE-CONSERVATIVE",
+        "target_mechanism": "run_unittest indirect file mutation inside READ_WRITE sandbox triggers conservative cache invalidation vs MS_RDONLY verify_contract control",
+        "status": "NOT_RUN_DEFERRED_TO_P05",
+        "acceptance_invariant": "stale_reads == 0 after indirect workspace mutation"
+      },
+      {
+        "test_id": "T-A04-EVIDENCE-INTEGRITY",
+        "target_mechanism": "EvidenceAnchor source_sha256 + locator + excerpt_sha256 verification, 4 tamper controls, boundary_nonce framing, 32 KB cap & PINNED_BUDGET_OVERFLOW fail-closed",
+        "status": "NOT_RUN_DEFERRED_TO_P05",
+        "acceptance_invariant": "100% verified citations, 4/4 tamper rejections, 0 control_plane mutations, 0 secret leaks, 0 silent constraint drops"
+      },
+      {
+        "test_id": "T-A04-A03-A05-INTEGRATION",
+        "target_mechanism": "A03 unified verify_contract through ToolGateway.execute() (closing R02/R03) and A05 strict M7 TECR / M_reg accounting separation for evidence_cache_hit & evidence_retrieval",
+        "status": "NOT_RUN_DEFERRED_TO_P05",
+        "acceptance_invariant": "TECR == 100%, SRVR == 0%, FSR == 0%, M_reg uncorrupted"
+      }
+    ]
+  },
+  "non_implementation_declaration": {
+    "design_only": true,
+    "src_runtime_implemented": false,
+    "r4_modified": false,
+    "r05_closed": false,
+    "r05_current_status": "CANDIDATE",
+    "official_18_task_benchmark_status": "NOT_RUN",
+    "layer2_real_model_status": "BLOCKED",
+    "p03_p08_upstream_status": "BLOCKED / GATED BY UPSTREAM",
+    "target_hardware_metrics": "UNKNOWN",
+    "accepted_rd_progress": "18%",
+    "byte_reduction_is_not_real_token_reduction": true,
+    "statement": "All PASS entries under design_checks represent static architecture, schema, and governance validation of candidate design documents ONLY. They DO NOT represent implemented production engineering capabilities, DO NOT pass P05 runtime gates, DO NOT close historical R05 (which remains CANDIDATE), and DO NOT authorize stage PASS or progress increase beyond 18%."
+  }
+}

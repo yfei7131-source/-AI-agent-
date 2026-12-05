@@ -1,0 +1,38 @@
+{
+  "schema_version": "omega.p04.version/v1-candidate",
+  "window_id": "A04",
+  "work_package_id": "P04-PRE-A04",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "governance_pr_head_commit": "04568dc446fff2b4f5013cbb51876479582069e6",
+  "delivery_branch": "agy/p04-pre-a04-context",
+  "delivery_version": "p04-pre-a04-v1.0-candidate",
+  "handoff_contract_reference": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "entry": "P04_HANDOFF_CONTRACT.json",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "formal_approval_override": "PR #3 merged as 403964bce93a5c38d039c7b7c7b8bc3c05319f9f overrides pre-merge formal_g_status='PENDING_GPT_AUDIT_AND_USER_MERGE_TO_MAIN'."
+  },
+  "historical_a04_research_commit": "614b1f7b84d56a5c0f6a0070af4c457ff8a56df8",
+  "historical_r05_status": "CANDIDATE",
+  "accepted_rd_progress": "18%",
+  "non_circular_manifest_rule": "source_files_lf_sha256 hashes authored design artifacts (DESIGN.md, CONTRACT.json, DEPENDENCIES.json, CHECKS.json) and fixed baseline inputs ONLY; VERSION.json, VALIDATION.log, and the future delivery commit SHA are strictly excluded to prevent hash circularity.",
+  "source_files_lf_sha256": {
+    "design/P04-PRE-A04/DESIGN.md": "f6e93a3a81d2d148891c997c4fcb99fe69170eba2dfddc648c29c8199f321ba6",
+    "design/P04-PRE-A04/CONTRACT.json": "a81ab1bd06410fdabe32ea1d204c757df9c35cd689bb9772d334b3be5d4387e1",
+    "design/P04-PRE-A04/DEPENDENCIES.json": "e0b4405ee389ad44b106c05dcb32c6845168d3f687405eec9756f26b827f099e",
+    "design/P04-PRE-A04/CHECKS.json": "05a39b5700867bd19f174a74f789f6d2077321c915e91671f642ed6fc44a773f",
+    "experiments/P02-01/runner/contracts.py": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+    "experiments/P02-01/runner/tool_gateway.py": "a8b8600ba4e3fa23fb373fafc303dfb9ccfddb59ad5ab00aa0d1c25919c5eb33",
+    "experiments/P02-01/runner/state_store.py": "387f1e08c522803eeef5c392591735c185f78a58ba84b887c318b65aa2280422",
+    "experiments/P02-01/runner/path_guard.py": "cc78ed647dd076c2bbfc469fb59330e853467c31b1d849dbcc92adf3fdcaf0e7",
+    "experiments/P02-01/runner/runtime.py": "40df637181554519922bda7e16d1f640061c25f6219fe688bf2cfe9b0a57744b",
+    "experiments/P02-01/runner/tecr_verifier.py": "85f6468fb30ebbf9691422e1c4de04e644b734e4bc21791fb25de0c2b984b8a4",
+    "experiments/P02-01/runner/approval.py": "f90a572604f80e8b67033c7a490e36bd95d1399a47e44f043a65fbca086e7c2a",
+    "experiments/P02-01/runner/budget.py": "3ed206383023765b51552fc3ebcb31eeb2154130a4ecd6afe5e3b009a7a31166",
+    "experiments/P02-01/runner/sandbox.py": "f5aaf4c51cb084f674dbfe27a89973bbdc9c1ed56ad90a435b83eb09622642e7",
+    "research/P02-PREP-A04/CANDIDATE_INTERFACES.md": "b756e12cf08aa70993db8cfc3c06d8589ec04bc3d5c43418bea02365e4e9b46d",
+    "experiments/P02-PREP-A04/results/ablation_and_comparison_raw.json": "0d866589d13c79c3d88a1c2cfe43f8a3653b159fcac4c4a0918eab816cb4d0f6",
+    "tests/validate_p01_specs.py": "1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0"
+  }
+}
