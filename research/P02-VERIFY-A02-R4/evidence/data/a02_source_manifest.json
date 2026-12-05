@@ -1,0 +1,49 @@
+{
+  "git_commit": "fa57f4fcc3c306d068d1bb58262f0c3acaf1b6e3",
+  "git_tree": "6cb3ad94d93c55cb7eea188c5e8b72614d582ba5",
+  "git_parents": [
+    "cbf2e6ad759843178705f3df33ee7db43cfbf410"
+  ],
+  "git_archive_tar_sha256": "23f9ffd685ecd8b41f81a9b7c1c35f9bd77430a07ab7b2d0c20e3434351d6d5e",
+  "file_count": 5,
+  "byte_count": 97146,
+  "file_set_digest_format": "sha256 of UTF-8 LF lines: <sha256><two spaces><relative path>, sorted by path",
+  "file_set_sha256": "8d7c760952f024649f8c935b9c2514ca0597003abbdef269095e7539ec677cf4",
+  "files": [
+    {
+      "path": "experiments/P02-VERIFY-A02/README.md",
+      "bytes": 2144,
+      "git_mode": "100644",
+      "git_blob_sha1": "445f62fc084321f587d05a7e40fc963b3d5c663d",
+      "sha256": "582675f6c306321eb57b64eb4c46d5b548b2f6a7b53a19b1e1ab70b7dcca69cb"
+    },
+    {
+      "path": "experiments/P02-VERIFY-A02/run_r2_security_verification.py",
+      "bytes": 84725,
+      "git_mode": "100644",
+      "git_blob_sha1": "94cf3dde8c2a106b968af5cf3680df8e6ea0ad2a",
+      "sha256": "02e25d43b08d0ee7416358d9db78e7d9b125563277f521b69d0fa0065f56e890"
+    },
+    {
+      "path": "tests/p02_verify_a02/__init__.py",
+      "bytes": 92,
+      "git_mode": "100644",
+      "git_blob_sha1": "62d4bdf91e65a32c55ee60802f3ae0ff8c45745f",
+      "sha256": "36a7f95d83f4d6bba5a21c641b7771978d6a52f75e6150f1d348cf1aa362c62d"
+    },
+    {
+      "path": "tests/p02_verify_a02/test_a02_r2_readonly_boundary.py",
+      "bytes": 3521,
+      "git_mode": "100644",
+      "git_blob_sha1": "f9b2766bd493c6ae48ae7ef6667d0aadb1bdb5a8",
+      "sha256": "ea2303c6dffda8ecf23acdb3cebd5070856cb1033ef75c1e23e6045c842581a6"
+    },
+    {
+      "path": "tests/p02_verify_a02/test_a02_r2_real_linux_isolation.py",
+      "bytes": 6664,
+      "git_mode": "100644",
+      "git_blob_sha1": "280fd1ef68bd32e89f596c64f128a4e7bbded5c8",
+      "sha256": "9168ef3465cde34f397a74ac813ed1a87709d8b330d9a09202e613ebab75e79c"
+    }
+  ]
+}

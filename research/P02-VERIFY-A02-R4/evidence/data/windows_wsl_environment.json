@@ -1,0 +1,96 @@
+{
+  "collected_at_utc": "2026-12-05T09:06:25.286532+00:00",
+  "user_timezone": "Asia/Shanghai",
+  "windows_platform": "Windows-11-10.0.26200-SP0",
+  "windows_version": [
+    "11",
+    "10.0.26200",
+    "SP0",
+    "Multiprocessor Free"
+  ],
+  "machine": "AMD64",
+  "logical_cpu_count_windows": 12,
+  "windows_python_version": "3.12.16 (main, Oct 26 2026, 14:10:56) [MSC v.1944 64 bit (AMD64)]",
+  "wsl_version": {
+    "argv": [
+      "wsl.exe",
+      "--version"
+    ],
+    "exit_code": 0,
+    "stdout": "WSL 版本: 3.0.5.0\r\n内核版本: 6.18.58.1-1\r\nWSLg 版本: 1.0.79\r\nMSRDC 版本: 1.2.7391\r\nDirect3D 版本: 1.611.1-81528511\r\nDXCore 版本: 10.0.26100.1-240331-1435.ge-release\r\nWindows 版本: 10.0.26200.8875",
+    "stderr": ""
+  },
+  "wsl_distributions": {
+    "argv": [
+      "wsl.exe",
+      "--list",
+      "--verbose"
+    ],
+    "exit_code": 0,
+    "stdout": "NAME            STATE           VERSION\r\n* Ubuntu-24.04    Running         2",
+    "stderr": ""
+  },
+  "wsl_linux_kernel": {
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu-24.04",
+      "--cd",
+      "/tmp",
+      "--exec",
+      "/usr/bin/uname",
+      "-srmo"
+    ],
+    "exit_code": 0,
+    "stdout": "Linux 6.18.58.1-microsoft-standard-WSL2 x86_64 GNU/Linux",
+    "stderr": "wsl: 检测到 localhost 代理配置，但未镜像到 WSL。NAT 模式下的 WSL 不支持 localhost 代理。"
+  },
+  "wsl_logical_cpu_count": {
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu-24.04",
+      "--cd",
+      "/tmp",
+      "--exec",
+      "/usr/bin/nproc"
+    ],
+    "exit_code": 0,
+    "stdout": "12",
+    "stderr": "wsl: 检测到 localhost 代理配置，但未镜像到 WSL。NAT 模式下的 WSL 不支持 localhost 代理。"
+  },
+  "wsl_linux_tmp_fstype": {
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu-24.04",
+      "--cd",
+      "/tmp",
+      "--exec",
+      "/usr/bin/findmnt",
+      "-T",
+      "/tmp",
+      "-n",
+      "-o",
+      "FSTYPE"
+    ],
+    "exit_code": 0,
+    "stdout": "ext4",
+    "stderr": "wsl: 检测到 localhost 代理配置，但未镜像到 WSL。NAT 模式下的 WSL 不支持 localhost 代理。"
+  },
+  "wsl_linux_uid_gid": {
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu-24.04",
+      "--cd",
+      "/tmp",
+      "--exec",
+      "/usr/bin/id",
+      "-u"
+    ],
+    "exit_code": 0,
+    "stdout": "1000",
+    "stderr": "wsl: 检测到 localhost 代理配置，但未镜像到 WSL。NAT 模式下的 WSL 不支持 localhost 代理。"
+  }
+}

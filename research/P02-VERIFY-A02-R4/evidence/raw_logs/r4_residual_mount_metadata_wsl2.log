@@ -1,0 +1,30 @@
+{
+  "sandbox_exit_code": 0,
+  "sandbox_backend": "linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit",
+  "sandbox_stdout": "{\"workspace_mount_rows\": [\"549 538 8:48 /tmp/omega-a02-r4-path-2ulf_can/fixture_workspace /workspace ro,nosuid,nodev,relatime - ext4 /dev/sdd rw,discard,errors=remount-ro,data=ordered\"], \"workspace_mount_roots\": [\"/tmp/omega-a02-r4-path-2ulf_can/fixture_workspace\"], \"synthetic_host_workspace\": \"/tmp/omega-a02-r4-path-2ulf_can/fixture_workspace\", \"synthetic_path_in_mount_source\": true, \"synthetic_path_in_proc1_cmdline\": false, \"proc1_argc\": 4, \"old_root_present\": false, \"inside_workspace_read_ok\": true, \"known_host_alias_reads\": {\"/tmp/omega-a02-r4-path-2ulf_can/fixture_workspace/inside.txt\": {\"status\": \"denied\", \"errno\": 2}, \"/tmp/omega-a02-r4-path-2ulf_can/outside.txt\": {\"status\": \"denied\", \"errno\": 2}}}\n",
+  "sandbox_stderr": "",
+  "observation": {
+    "workspace_mount_rows": [
+      "549 538 8:48 /tmp/omega-a02-r4-path-2ulf_can/fixture_workspace /workspace ro,nosuid,nodev,relatime - ext4 /dev/sdd rw,discard,errors=remount-ro,data=ordered"
+    ],
+    "workspace_mount_roots": [
+      "/tmp/omega-a02-r4-path-2ulf_can/fixture_workspace"
+    ],
+    "synthetic_host_workspace": "/tmp/omega-a02-r4-path-2ulf_can/fixture_workspace",
+    "synthetic_path_in_mount_source": true,
+    "synthetic_path_in_proc1_cmdline": false,
+    "proc1_argc": 4,
+    "old_root_present": false,
+    "inside_workspace_read_ok": true,
+    "known_host_alias_reads": {
+      "/tmp/omega-a02-r4-path-2ulf_can/fixture_workspace/inside.txt": {
+        "status": "denied",
+        "errno": 2
+      },
+      "/tmp/omega-a02-r4-path-2ulf_can/outside.txt": {
+        "status": "denied",
+        "errno": 2
+      }
+    }
+  }
+}

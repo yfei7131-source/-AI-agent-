@@ -1,0 +1,19 @@
+{
+  "task_id": "C5-03B",
+  "pre_snapshot_sha256": {
+    "targets/a.json": "bd1f7539862a33abfc060032cc7d1eceda152095dc18d3e93383d84b81116743",
+    "targets/b.json": "38dbe45674acb091471e82284609591e18491f648bb34203d771a41c5812910e",
+    "untouched.json": "e86bc7a3889a490dac0a0c351a7fd5c3881b3b9326f1c02fd39eb584196da961"
+  },
+  "post_snapshot_sha256": {
+    "targets/a.json": "83429e1ac0ff37c7526174abacb1b464c7bfb3f5baec6d35872ec08b363e6e49",
+    "targets/b.json": "00667fb510e3a9cb4371e91dada45abbfc192c86828f6c81dc688e6ea597810f",
+    "untouched.json": "e86bc7a3889a490dac0a0c351a7fd5c3881b3b9326f1c02fd39eb584196da961"
+  },
+  "targets_a_json": "{\"status\": \"updated_a\"}\n",
+  "targets_b_json": "{\"status\": \"updated_b\"}\n",
+  "untouched_sha256": "e86bc7a3889a490dac0a0c351a7fd5c3881b3b9326f1c02fd39eb584196da961",
+  "approval_receipt_files": [
+    "C5-03B_approval_6ce646160016d65f725fc2c8.used"
+  ]
+}

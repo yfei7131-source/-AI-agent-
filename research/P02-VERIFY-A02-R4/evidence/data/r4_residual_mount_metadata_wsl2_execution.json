@@ -1,0 +1,19 @@
+{
+  "tested_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+  "command": [
+    "/usr/bin/python3",
+    "-B",
+    "/mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/observe_mount_metadata.py"
+  ],
+  "cwd": "/tmp/omega-a02-r4-w5u241mw/r4",
+  "started_at_utc": "2026-12-05T09:07:04.901541+00:00",
+  "finished_at_utc": "2026-12-05T09:07:05.174974+00:00",
+  "wall_seconds": 0.273447,
+  "exit_code": 0,
+  "execution_error": null,
+  "stdout_and_stderr": "raw_logs/r4_residual_mount_metadata_wsl2.log",
+  "log_sha256": "0e6b8da3940d02de5dfdef9800ac361f8816fbec0530cb0f9db828916320bd51",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python_version": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "environment_policy": "Explicit process environment with no inherited API or GitHub credentials"
+}

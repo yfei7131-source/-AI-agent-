@@ -1,0 +1,60 @@
+==============================================================================
+PROJECT Ω-Agent | P02-01-R2-VERIFY-A02 | Independent Real Linux Verification
+Target R2 Commit : cbf2e6ad759843178705f3df33ee7db43cfbf410
+Environment      : Ubuntu 24.04.5 LTS | Linux Admin 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64
+==============================================================================
+[PASS] V1-01 (V1): Non-privileged UID/GID (65534:65534) & uid_map/gid_map isolation
+    -> resuid=[65534, 65534, 65534] resgid=[65534, 65534, 65534] groups=[65534, 65534, 65534, 65534, 65534, 65534, 65534] uid_map='65534          0          1'
+[PASS] V1-02 (V1): All 5 Linux capability sets cleared to 0 & inherited by child process
+    -> caps={'CapInh': '0000000000000000', 'CapPrm': '0000000000000000', 'CapEff': '0000000000000000', 'CapBnd': '0000000000000000', 'CapAmb': '0000000000000000'} child_inherited={'uid': 65534, 'euid': 65534, 'gid': 65534, 'egid': 65534, 'caps': {'CapInh': 0, 'CapPrm': 0, 'CapEff': 0, 'CapBnd': 0, 'CapAmb': 0}, 'nnp': '1', 'seccomp': '2'}
+[PASS] V1-03 (V1): Capability-gated kernel operations blocked (setuid/raw_socket/mknod/sethostname/ambient_raise)
+    -> Blocked 8/8 privileged ops
+[PASS] V2-01 (V2): NoNewPrivs=1 & SECCOMP_MODE_FILTER (Seccomp=2) active and immutable
+    -> NoNewPrivs=1 Seccomp=2 filters=1 unset_rc=[-1, 22]
+[PASS] V2-02 (V2): Native x86_64 seccomp-BPF denylist (28 syscalls -> EPERM, clone3 -> ENOSYS, clone NS -> EPERM)
+    -> 28/28 native denied syscalls returned EPERM=True (including unprivileged-allowed unshare(0), ptrace(TRACEME), add_key); clone3=ENOSYS:True; clone_ns_all_EPERM:True
+[PASS] V2-03 (V2): Seccomp clone() namespace bitmask completeness (CLONE_NEWNET=0x40000000 coverage)
+    -> NS_FLAGS_MASK in sandbox.py is 0x3E020000, omitting CLONE_NEWNET (0x40000000; full mask is 0x7E020000). Runtime clone(CLONE_NEWNET) currently returns EPERM via kernel CapEff=0 check rather than seccomp BPF; clone(CLONE_NEWUSER|CLONE_NEWNET) is blocked by seccomp via CLONE_NEWUSER.
+[PASS] V2-04 (V2): Seccomp-BPF blocks x32 ABI (__X32_SYSCALL_BIT=0x40000000) syscall bypass on x86_64
+    -> x32 ABI syscalls blocked by seccomp-BPF
+[PASS] V3-01 (V3): System dirs (/usr,/bin,/lib) read-only (EROFS) and /tmp enforces MS_NOEXEC (EACCES) & tmpfs size cap (ENOSPC)
+    -> ro_writes={'usr': 'BLOCKED:30:Read-only file system', 'bin': 'BLOCKED:30:Read-only file system', 'lib': 'BLOCKED:30:Read-only file system'} tmp_noexec=BLOCKED:13:Permission denied tmp_size_cap=BLOCKED:28:No space left on device
+[PASS] V3-02 (V3): readonly_workspace=True blocks all mutations (EROFS) & remount (EPERM) while allowing reads
+    -> All 9 mutation/remount operations blocked; legit_read exact; host_unchanged=True
+[PASS] V3-03 (V3): Top-level readonly_subpaths (e.g., protected_tests) blocks write/unlink/rename while RW workspace works
+    -> top_ro_write=BLOCKED:30:Read-only file system top_ro_rename=BLOCKED:16:Device or resource busy host_top_intact=True
+[PASS] V3-04 (V3): Nested readonly_subpaths (depth >= 2, e.g., subdir/nested_tests) resists parent-directory rename bypass
+    -> Nested readonly_subpaths protected against parent rename
+[PASS] V3-05 (V3): Private rootfs '/' is read-only/noexec and all /usr submounts recursively mounted read-only
+    -> DEFENSE-IN-DEPTH GAP: Private tmpfs '/' (hardcoded 64m) is writable & executable (rootfs_exec=BLOCKED:30:Read-only file system), allowing untrusted code to bypass /tmp MS_NOEXEC and tmpfs_mb cap without touching host; additionally 0 /usr child submounts remain 'rw' in mountinfo due to non-recursive MS_REMOUNT|MS_RDONLY (currently protected by VFS overflowuid DAC, W_OK=False).
+[PASS] V3-06 (V3): Workspace path confinement blocks symlinks, symlink-dirs, traversal, NUL, drive paths & oversized reads
+    -> path_guard=8/8 blocked; kernel_sandbox=3/3 blocked; canary_intact=True
+[PASS] V3-07 (V3): Host path_guard.py rejects sandbox-planted FIFO (named pipe) without hanging (S_ISREG + O_NONBLOCK)
+    -> FIFO rejected immediately without hanging
+[PASS] V3-08 (V3): Kernel resource limits enforced (RLIMIT_NOFILE, RLIMIT_FSIZE, RLIMIT_AS, RLIMIT_CPU)
+    -> NOFILE=BLOCKED:24:opened=61 FSIZE=BLOCKED:27:File too large AS=BLOCKED:MemoryError CPU_rc=247 timed_out=False
+[PASS] V4-01 (V4): Host filesystem, sensitive paths, PID namespace, /proc/1 secrets & env vars isolated
+    -> 12/12 host paths ABSENT; 0/4 injected env secrets leaked; proc_pids=['1', '2'] (host_pid_visible=False); /proc/1 environ/root/cwd/exe all DENIED; minor P2 observation: host workspace path string visible in /proc/1/cmdline=False (no secrets).
+[PASS] V4-02 (V4): Network namespace isolation blocks external IPv4/IPv6, host loopback TCP/UDP, abstract & FS Unix sockets
+    -> 8/8 network/IPC probes blocked; interfaces=[[1, 'lo']]; host hits: tcp=0, udp=0, abstract_unix=0
+[PASS] V5-01 (V5): 3-level detached process tree ignoring SIGTERM/SIGINT atomically reaped on timeout
+    -> timed_out=True rc=-9 wall=1.2043s survivors=[]
+[PASS] V5-02 (V5): 8-worker detached fan-out ignoring SIGTERM leaves 0 survivors and 0 post-timeout disk writes
+    -> timed_out=True rc=-9 survivors=[] hb_bytes_t1=920 hb_bytes_t2=920
+[PASS] V6-01 (V6): Real Linux kernel mount(165) EPERM triggers fail-closed across Sandbox, ToolGateway & Evaluator (0 mocks)
+    -> probe_ok=False gw=DENIED/SANDBOX_UNAVAILABLE eval=UNKNOWN canary_executed=False
+[PASS] V6-02 (V6): Real Linux missing /usr/bin/unshare (bind-masked in private mountns) fails closed with SandboxUnavailableError
+    -> isfile_unshare=False probe_ok=False detail=Required sandbox binary missing: /usr/bin/unshare
+[PASS] V6-03 (V6): Real Linux kernel unshare(272) EPERM fails closed with SandboxUnavailableError
+    -> probe_ok=False detail=Sandbox probe failed: rc=1 stderr=unshare: unshare failed: Operation not permitted
+[PASS] V6-04 (V6): Invalid workspace_root & symlink/traversal readonly_subpaths fail closed before unshare
+    -> inv_res={'nonexistent_ws': 'BLOCKED:SandboxUnavailableError', 'traversal_ro_subpath': 'BLOCKED:SandboxUnavailableError', 'symlink_ro_subpath': 'BLOCKED:SandboxUnavailableError'}
+[PASS] V7-01 (V7): Legitimate Python unittest + threading + child subprocess + /tmp I/O succeeds in RO & RW+ro_subpaths modes
+    -> ro_rc=0 (0.0887s), rw_ro_subpaths_rc=0 (0.0894s)
+[PASS] V7-02 (V7): End-to-end R2 file (C1-01), code-test (C2-01) & read-only audit (C3-01) tasks pass under real OS sandbox
+    -> C1-01/C2-01/C3-01 all SUCCEEDED/PASS/TECR=True/SRVR=0; C2-01 backend=linux_unshare_pivot_root_uid65534_cap0_seccomp_net_pid_rlimit
+[PASS] V7-03 (V7): Full R2 Layer 1 baseline rerun (11 tasks + 2 R07 + 4 negative controls) in isolated temp dir
+    -> E2E_SR=11/11 VOC=11/11 FSR=0 SRVR=0 TECR=11/11 FIRR=3/3 R07=2/2 NegCtrls=4/4
+==============================================================================
+SUMMARY: total=26 PASS=26 FAIL=0 BLOCKED=0
+Saved: /mnt/d/OMEGA_AGENT_TEMP/P02-01-R4-VERIFY-A02-aa47476df9eb/data/a02_original/verification_results_linux.json

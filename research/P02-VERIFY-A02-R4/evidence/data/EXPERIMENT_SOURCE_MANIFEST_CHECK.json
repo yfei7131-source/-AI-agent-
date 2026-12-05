@@ -1,0 +1,21 @@
+{
+  "tested_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+  "verified_tracked_manifests": [
+    {
+      "tracked_artifact": "experiments/P02-01/results/layer1_results.json",
+      "base_commit_sha": "3a2e9f21b352e4f920abca50f414466b94f5a7b5",
+      "binding_mode": "BASE_COMMIT_PLUS_SOURCE_MANIFEST_NON_CIRCULAR",
+      "verified_file_count": 17,
+      "manifest_sha256": "6cf54344abbb7f5e9e0d089dcc6d732f3d29295562e1cbd6cc6957b5908e2c92",
+      "verdict": "PASS"
+    },
+    {
+      "tracked_artifact": "experiments/P02-01/results/layer2_external_status.json",
+      "base_commit_sha": "3a2e9f21b352e4f920abca50f414466b94f5a7b5",
+      "binding_mode": "BASE_COMMIT_PLUS_SOURCE_MANIFEST_NON_CIRCULAR",
+      "verified_file_count": 17,
+      "manifest_sha256": "6cf54344abbb7f5e9e0d089dcc6d732f3d29295562e1cbd6cc6957b5908e2c92",
+      "verdict": "PASS"
+    }
+  ]
+}
