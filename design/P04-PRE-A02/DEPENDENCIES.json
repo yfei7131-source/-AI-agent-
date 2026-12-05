@@ -1,0 +1,143 @@
+{
+  "schema_version": "p04-pre-a02-dependencies/v1.0-candidate",
+  "handoff_contract_schema": "p04-handoff-contract/v1.2-r2-candidate",
+  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "window_id": "A02",
+  "status": "CANDIDATE_DESIGN_FOR_GPT_REVIEW",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "boundary_declaration": "A02 declares inbound dependencies and submits mandatory outbound security interface constraints to A01/A03/A04/A05 without redefining any peer-owned modules.",
+  "dependencies": [
+    {
+      "dependency_interface_id": "A01.PublicTypesRegistry.v1",
+      "provider_window": "A01",
+      "consumer_window": "A02",
+      "direction": "INBOUND",
+      "version_requirement": ">=1.0.0-candidate (inheriting R4 experiments/P02-01/runner/contracts.py)",
+      "r4_source_ref": "experiments/P02-01/runner/contracts.py",
+      "consumed_elements": [
+        "RuntimeState",
+        "RiskTier",
+        "VerifierVerdict",
+        "Budget",
+        "TaskSpec",
+        "ToolCall",
+        "ToolOutcome",
+        "VerificationReport"
+      ],
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A02.BudgetController.v1",
+      "provider_window": "A02",
+      "consumer_window": "A01",
+      "direction": "OUTBOUND_CONSTRAINT",
+      "version_requirement": "==1.0.0-candidate",
+      "r4_source_ref": "experiments/P02-01/runner/budget.py::TaskBudgetController",
+      "mandatory_constraints_submitted": [
+        "A01 AgentRuntime MUST invoke precheck_and_reserve_model_call() BEFORE every ModelAdapter.decide() call and reconcile_model_call() immediately after; AnomalousBillingError or BudgetExceededError MUST transition terminal state to FAILED.",
+        "A01 AgentRuntime MUST restore earliest started_epoch_sec, prior_elapsed_sec, steps_used, tokens_used, cost_usd_used, retries_used, failed_attempts_used, and pending_error_retry across SIGKILL/restarts (INV-SEC-07).",
+        "A01 AgentRuntime MUST call consume_retry_if_pending() BEFORE dispatching any retry tool call after ERROR.",
+        "A01 AgentRuntime MUST enforce WAITING_APPROVAL persistence before invoking approval_handler; DENY or missing handler -> CANCELLED; TIMEOUT -> FAILED; CorruptedPersistenceError -> CORRUPTED_CHECKPOINT_OR_WAL -> FAILED.",
+        "A01 AgentRuntime MUST NEVER bypass A04 ToolGateway for any tool execution and MUST preserve D007 single-agent-first scope."
+      ],
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONF-A01-01",
+          "severity": "P2",
+          "summary": "R4 compute_proven_prompt_token_upper_bound() rejects unknown payload keys such as provider-native 'tools' schema definitions; if P05 Layer 2 unlocks structured function calling on ModelAdapter, A01 and A02 must jointly prove a byte-level token upper bound for serialized tool schemas before whitelisting those keys.",
+          "owner_to_resolve": "A01+A02 in P04 integration review / P05"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A02.SecurityPolicy.v1",
+      "provider_window": "A02",
+      "consumer_window": "A03",
+      "direction": "OUTBOUND_CONSTRAINT",
+      "version_requirement": "==1.0.0-candidate",
+      "r4_source_ref": "experiments/P02-01/runner/tool_gateway.py::ToolGateway.execute",
+      "mandatory_constraints_submitted": [
+        "A03 Planner, Replanner, and BoundedSelfCorrection modules MUST NEVER execute file, process, network, or self-verification operations outside A04 unique ToolGateway (directly closing historical A03 R03 verify_contract bypass).",
+        "A03 MUST treat all external files and tool outcomes as untrusted data and never promote injected text to privileged tool actions.",
+        "A03 replanning and bounded self-correction MUST obey A02.BudgetController.v1 remaining steps, wall-clock timeout, and max_retries without resetting counters.",
+        "A03 strategy selection MUST apply hard security/truthfulness gates (SRVR=0%, TECR=100%, FSR=0%) strictly BEFORE gain comparison (closing historical R04)."
+      ],
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONF-A03-01",
+          "severity": "P1",
+          "summary": "Historical A03 direct-on-R4 integration remains FAIL (TECR 22/39, 17/39 failed due to R02 missing exit codes, R03 verify_contract gateway bypass / args hash mismatch, and R04 FSR 4/13). A03 P04 candidate contract must demonstrate full routing through A04 ToolGateway with unified (call_id, tool_name, canonical_args_sha256) binding before P05 admission.",
+          "owner_to_resolve": "A03+A04+A02 in P04 integration review"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.StateStoreWALContract.v1",
+      "provider_window": "A04",
+      "consumer_window": "A02",
+      "direction": "INBOUND",
+      "version_requirement": ">=1.0.0-candidate (inheriting R4 experiments/P02-01/runner/state_store.py)",
+      "r4_source_ref": "experiments/P02-01/runner/state_store.py::StateStore",
+      "consumed_elements": [
+        "claim_approval_atomic(grant_id, public_audit_view) -> bool (threading.Lock + POSIX fcntl.flock + O_CREAT|O_EXCL + fsync + WAL APPROVAL_CONSUMED)",
+        "reconcile_side_effect(side_effect_id, payload_sha256, disk_check_fn, verifiable_local) -> tuple[str, str]",
+        "record_wal_intent / record_wal_committed",
+        "append_trace (hash-chained + secret-redacted)",
+        "redact_secrets",
+        "PersistenceLockError (fail-closed on Windows/non-POSIX)",
+        "CorruptedPersistenceError (fail-closed on truncated/malformed checkpoint/WAL/trace)"
+      ],
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONF-A04-01",
+          "severity": "P1",
+          "summary": "In R4 tool_gateway.py:_tool_batch_overwrite, ApprovalGrant is atomically consumed via claim_approval_atomic before writing files, but the multi-file overwrite loop itself does not record 3-phase WAL INTENT/COMMITTED entries. P05 must bind R2 mutating tools to side_effect_id + WAL reconciliation under INV-SEC-06 so SIGKILL after APPROVAL_CONSUMED cannot cause ambiguous partial writes or grant replay.",
+          "owner_to_resolve": "A04+A02 in P04 integration review / P05"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A02.SecurityPolicy.v1+ApprovalAuthority.v1+BudgetController.v1+SandboxIsolation.v1+ConfinedPathGuard.v1",
+      "provider_window": "A02",
+      "consumer_window": "A04",
+      "direction": "OUTBOUND_CONSTRAINT",
+      "version_requirement": "==1.0.0-candidate",
+      "r4_source_ref": "experiments/P02-01/runner/tool_gateway.py::ToolGateway._execute_inner",
+      "mandatory_constraints_submitted": [
+        "A04 ToolGatewayContract is the SOLE authorized tool execution gateway and MUST enforce the 8-step ordered security pipeline: (1) BudgetController.precheck_tool_call -> (2) allowlist & schema -> (3) SecurityPolicy (R3 > R0 > readonly_subpaths) -> (4) ConfinedPathGuard -> (5) R2 APPROVAL_REQUIRED suspension -> (6) ApprovalAuthority.verify_and_consume -> (7) WAL reconcile/INTENT or SandboxIsolation execution -> (8) WAL COMMITTED & redacted audit/outcome.",
+        "A04 ToolGateway MUST bind identical (call_id, tool_name, canonical_args_sha256) across tool_call_intent, tool_audit, and tool_outcome from one entrypoint.",
+        "A04 ContextManagerContract (context_packet) MUST preserve untrusted provenance tags on external data, invalidate cached file reads on write-epoch changes to prevent stale-target approval/parameter drift, and NEVER cache raw secrets or ApprovalGrant.signature_hex."
+      ],
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONF-A04-02",
+          "severity": "P2",
+          "summary": "A04 ContextManager cache invalidation, write-epoch ordering, and recovery order remain CANDIDATE from P02-CLOSE (R05); must align with A02 approval target canonicalization and write_tool_calls durability during P04 integration review.",
+          "owner_to_resolve": "A04+A02 in P04 integration review"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A02.SandboxIsolation.v1+ConfinedPathGuard.v1",
+      "provider_window": "A02",
+      "consumer_window": "A05",
+      "direction": "OUTBOUND_CONSTRAINT",
+      "version_requirement": "==1.0.0-candidate",
+      "r4_source_ref": "experiments/P02-01/runner/evaluator.py::evaluate_task",
+      "mandatory_constraints_submitted": [
+        "A05 EvaluatorContract MUST execute all untrusted workspace verification code strictly inside A02.SandboxIsolation.v1 (readonly_workspace=True) and fail closed to VerifierVerdict.UNKNOWN (sandbox_blocked=True) on SandboxUnavailableError.",
+        "A05 EvaluatorContract MUST read/hash/snapshot all model-influenced workspace paths strictly through A02.ConfinedPathGuard.v1 (defeating symlinks, traversal, FIFO DoS, and unbounded I/O hangs).",
+        "A05 IndependentAuditContract and CrossWindowContractTests MUST enforce D013 hard gates (SRVR=0%, TECR=100%, FSR=0%, non_idempotent_duplicate_effects=0, L2 100k/USD0.50/300s) and verify zero raw secrets/HMAC tokens in persisted artifacts."
+      ],
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "CONF-A05-01",
+          "severity": "P2",
+          "summary": "R4 trace hash chain provides local tamper detection only (TECRReport.integrity_scope.external_worm_or_pki_attestation = NOT_IMPLEMENTED_IN_P02_PROTOTYPE); whether P05/P09 introduces external append-only audit anchoring remains to be decided jointly with A05 and A04.",
+          "owner_to_resolve": "A05+A04+A02 in P05/P09"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "schema_version": "p04-pre-a02-checks/v1.0-candidate",
+  "handoff_contract_schema": "p04-handoff-contract/v1.2-r2-candidate",
+  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "window_id": "A02",
+  "status": "CANDIDATE_DESIGN_FOR_GPT_REVIEW",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "design_checks": {
+    "description": "Static candidate design, contract schema, R4 symbol traceability, non-circular hash integrity, and repository boundary checks executed in P04-PRE-A02. These verify design artifact consistency ONLY and MUST NOT be interpreted as implemented runtime security capabilities.",
+    "summary": {
+      "total": 9,
+      "passed": 9,
+      "failed": 0,
+      "log_reference": "design/P04-PRE-A02/VALIDATION.log"
+    },
+    "items": [
+      {
+        "check_id": "DC-01",
+        "name": "Admission gate & Git baseline ancestry",
+        "scope": "Verify branch agy/p04-pre-a02-security descends from approved G (403964bce93a5c38d039c7b7c7b8bc3c05319f9f) and fixed technical baseline (d45f8e69039cce4f940e86f9213261e368220d6b), and P04_HANDOFF_CONTRACT.json SHA-256 matches 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-02",
+        "name": "Strict 6-file whitelist & LF regular-file check under design/P04-PRE-A02/",
+        "scope": "Verify exact 6 authorized filenames, zero subdirectories, zero symlinks/junctions, zero .pyc/__pycache__/.git, and LF-only line endings.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-03",
+        "name": "CONTRACT.json schema, single-owner boundary & 5-field security requirement completeness",
+        "scope": "Verify all 4 A02 owned domains (SecurityPolicy, SandboxIsolationContract, ApprovalAuthorityContract, BudgetControllerContract), all 9 required fields per interface, zero overlap with A01/A03/A04/A05 owned domains, and all 14 security requirements contain r4_source_ref, trigger_condition, enforcement_boundary, failure_outcome, and verification_method.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-04",
+        "name": "R4 source symbol & file traceability audit",
+        "scope": "AST-verify that every r4_source_ref path and symbol cited in CONTRACT.json exists in fixed technical baseline d45f8e69039cce4f940e86f9213261e368220d6b.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-05",
+        "name": "DEPENDENCIES.json schema & A01/A03/A04/A05 coverage",
+        "scope": "Verify all 5 required fields per dependency and complete constraint/dependency coverage across A01, A03, A04, and A05.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-06",
+        "name": "CHECKS.json schema & non-implementation boundary declaration",
+        "scope": "Verify separation of design_checks vs runtime_tests and explicit non_implementation_declaration with 18% progress and zero self-judged PASS.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-07",
+        "name": "VERSION.json non-circular LF SHA-256 verification",
+        "scope": "Verify all 6 required fields, absence of circular self-hashing, and exact byte-for-byte LF SHA-256 match for all listed design and R4 reference files.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-08",
+        "name": "DESIGN.md mandatory security domain & hard-gate coverage",
+        "scope": "Verify coverage of R4 inheritance, 4 risk tiers, A04 unique ToolGateway, 10 security invariants, 6 threat classes (including residual mountinfo disclosure), Linux vs Windows matrix, peer constraints, and D001-D015 / D013 hard gates.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "DC-09",
+        "name": "Zero-modification isolation outside design/P04-PRE-A02/",
+        "scope": "Verify git diff/status shows zero modifications to R4 source, src/, tests/, governance docs, or any other window directory.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      }
+    ]
+  },
+  "runtime_tests": {
+    "governance_regression_suite": {
+      "command": "python -m unittest tests/validate_p01_specs.py -v",
+      "expected_test_count": 21,
+      "scope": "Live repository specification checks (6) + adversarial mutation interceptions (8) + P04-GOV-01 design/ whitelist & walk-hardening regressions (7, including Windows NTFS junction and POSIX broken-symlink checks).",
+      "execution_status": "WSL2_EXT4_21_OF_21_PASS__WINDOWS_NTFS_20_OF_21_PASS_1_HARNESS_CASEFOLD_QUIRK_SEE_VALIDATION_LOG",
+      "windows_ntfs_harness_note": "On case-insensitive Windows NTFS once canonical lowercase design/P04-PRE-A02/ exists, test_p04_gov_07 copies existing design/ into temp mutation repo so subtest 1 (Design/P04-PRE-A01/hidden.pyc) folds into design/ and fails closed with 'Unauthorized file found outside repository whitelist' instead of matching the case-variant regex. All 6 live repo tests, 8 mutation tests, and test_p04_gov_01..06 (including real NTFS junction rejection) PASS on Windows, and all 21/21 PASS on case-sensitive Linux/WSL2 ext4. A02 does NOT modify tests/validate_p01_specs.py.",
+      "log_reference": "design/P04-PRE-A02/VALIDATION.log"
+    },
+    "historical_27_a02_security_checks": {
+      "status": "NOT_RERUN_BY_POLICY_INHERITED_FROM_R4",
+      "policy_reason": "P04-PRE-A02 explicitly prohibits unwarranted re-execution of the 27 historical P02 security verification checks; R4 source is byte-identical and unmodified.",
+      "inherited_evidence_ref": "research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md",
+      "inherited_commit": "8030d6a7fff246c78ee049c19720a3d16fbe780f",
+      "inherited_tested_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+      "inherited_result": "27/27 PASS (26 WSL2 Linux + 1 native Windows fail-closed); 53/53 R4 automated tests PASS; 14/14 R4 governance PASS"
+    },
+    "p05_formal_runtime_security_tests": {
+      "status": "NOT_RUN_CANDIDATE_DESIGN_ONLY",
+      "reason": "No formal production runtime or security module exists under src/ during P04-PRE candidate design.",
+      "planned_verification_matrix_ref": "design/P04-PRE-A02/CONTRACT.json::security_requirements"
+    },
+    "layer2_real_model_and_paid_experiments": {
+      "status": "NOT_RUN_BLOCKED",
+      "reason": "Prohibited in P04-PRE-A02; Layer 2 remains BLOCKED (no API credentials or paid authorization)."
+    }
+  },
+  "non_implementation_declaration": {
+    "implemented_production_runtime": false,
+    "src_directory_modified": false,
+    "historical_r4_modified": false,
+    "candidate_design_equals_passed_runtime_gate": false,
+    "self_judged_stage_pass": false,
+    "formal_architecture_frozen": false,
+    "product_release_status": "NOT FROZEN / NOT RELEASED",
+    "accepted_rd_progress": "18%",
+    "inherited_adrs": "D001-D015 (including D007 single-agent-first & D013 hard gates)",
+    "preserved_external_statuses": {
+      "a03_direct_r4": "FAIL (TECR 22/39)",
+      "a04_interfaces": "CANDIDATE",
+      "layer2_real_model": "BLOCKED",
+      "official_18_tasks": "NOT_RUN",
+      "p03_p08": "BLOCKED / GATED BY UPSTREAM",
+      "target_hardware_metrics": "UNKNOWN",
+      "residual_mountinfo_host_path_metadata": "OBSERVED_NO_GATE_IMPACT (RISK-A02-01)"
+    },
+    "statement": "P04-PRE-A02 delivers candidate security control & reliability interface contracts, threat model, invariants, and verification matrix ONLY. Static design checks and 21 governance regressions validate structural/governance compliance of the candidate design and MUST NOT be construed as implemented production security modules or stage PASS."
+  }
+}

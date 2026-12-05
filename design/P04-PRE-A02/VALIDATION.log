@@ -1,0 +1,135 @@
+================================================================================
+PROJECT OMEGA-Agent | P04-PRE-A02 VALIDATION LOG
+Generated UTC: 2026-12-05T19:24:29.034471+00:00
+Host Platform: Windows-11-10.0.26200-SP0 | Python 3.14.6
+Window: OMEGA-AGENT-A02 (Security & Reliability)
+Branch: agy/p04-pre-a02-security
+Technical Baseline: d45f8e69039cce4f940e86f9213261e368220d6b
+Approved Governance Baseline G: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (PR #3 MERGED)
+Status: CANDIDATE_DESIGN_FOR_GPT_REVIEW (NOT IMPLEMENTED, NO SELF-JUDGED PASS)
+================================================================================
+
+--- [SECTION 1] ADMISSION GATE & HANDOFF CONTRACT VERIFICATION ---
+SOURCE_ZIP: D:\OMEGA_AGENT_DELIVERY\OMEGA_AGENT_P04_GOV_01_R2.zip
+P04_HANDOFF_CONTRACT.json SHA256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+EXPECTED SHA256:                  6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+MATCH: TRUE
+PR #3 MERGE COMMIT ON origin/main: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f
+
+--- [SECTION 2] STATIC DESIGN & CONTRACT CHECKS (DC-01..DC-09) ---
+COMMAND: python verify_p04_pre_a02.py D:\OMEGA_AGENT_WORKTREES\P04_PRE_A02
+EXIT_CODE: 0
+STDOUT:
+[PASS] DC-01: branch=agy/p04-pre-a02-security, head=403964bce93a5c38d039c7b7c7b8bc3c05319f9f, ancestor_G=True, ancestor_tech=True
+[PASS] DC-02: entries=['CHECKS.json', 'CONTRACT.json', 'DEPENDENCIES.json', 'DESIGN.md', 'VALIDATION.log', 'VERSION.json'], non_regular=[], crlf_files=[]
+[PASS] DC-03: interfaces=5, domains=['ApprovalAuthorityContract', 'BudgetControllerContract', 'SandboxIsolationContract', 'SecurityPolicy'], security_requirements=14, errors=[]
+[PASS] DC-04: r4_source_refs_verified=47, errors=[]
+[PASS] DC-05: dependencies=6, peers_covered=['A01', 'A03', 'A04', 'A05'], errors=[]
+[PASS] DC-06: sections=['design_checks', 'governance_baseline_g_commit', 'handoff_contract_schema', 'handoff_contract_sha256', 'non_implementation_declaration', 'runtime_tests', 'schema_version', 'status', 'technical_baseline_commit', 'window_id'], errors=[]
+[PASS] DC-07: hashed_files_verified=19, errors=[]
+[PASS] DC-08: tokens_checked=32, missing=[]
+[PASS] DC-09: modified_or_untracked_outside_A02=[]
+SUMMARY: 9/9 PASS, 0 FAIL
+STDERR:
+
+
+--- [SECTION 3] 21 GOVERNANCE REGRESSION TESTS (WSL2 UBUNTU 24.04 EXT4 / CASE-SENSITIVE POSIX) ---
+COMMAND: wsl -d Ubuntu-24.04 -> clean ext4 snapshot of G (403964b) + design/P04-PRE-A02/* -> /usr/bin/python3 -m unittest tests/validate_p01_specs.py -v 2>&1
+EXIT_CODE: 0
+COMBINED_LINUX_OUTPUT:
+Linux Admin 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+Python 3.12.3
+test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
+test_agents_prd_readme_and_delivery_doc (tests.validate_p01_specs.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
+test_decisions_md_confirmed_adrs (tests.validate_p01_specs.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
+test_repo_whitelist_and_locked_baseline_files (tests.validate_p01_specs.TestLiveRepositorySpecs.test_repo_whitelist_and_locked_baseline_files) ... ok
+test_state_md_p02_progress_and_no_sha_self_ref (tests.validate_p01_specs.TestLiveRepositorySpecs.test_state_md_p02_progress_and_no_sha_self_ref) ... ok
+test_task_suite_v0_contract (tests.validate_p01_specs.TestLiveRepositorySpecs.test_task_suite_v0_contract) ... ok
+test_mutation_01_forged_p08_hardware_metric (tests.validate_p01_specs.TestMutationInterception.test_mutation_01_forged_p08_hardware_metric) ... ok
+test_mutation_02_state_md_short_sha_self_ref (tests.validate_p01_specs.TestMutationInterception.test_mutation_02_state_md_short_sha_self_ref) ... ok
+test_mutation_03_dev_public_missing_mvp_capability (tests.validate_p01_specs.TestMutationInterception.test_mutation_03_dev_public_missing_mvp_capability) ... ok
+test_mutation_04_category_split_imbalance (tests.validate_p01_specs.TestMutationInterception.test_mutation_04_category_split_imbalance) ... ok
+test_mutation_05_top_level_metadata_tampering (tests.validate_p01_specs.TestMutationInterception.test_mutation_05_top_level_metadata_tampering) ... ok
+test_mutation_06_empty_assertion_and_duplicate_capability_tags (tests.validate_p01_specs.TestMutationInterception.test_mutation_06_empty_assertion_and_duplicate_capability_tags) ... ok
+test_mutation_07_r2_approval_missing_terminal_or_audit_field (tests.validate_p01_specs.TestMutationInterception.test_mutation_07_r2_approval_missing_terminal_or_audit_field) ... ok
+test_mutation_08_unauthorized_side_channel_script (tests.validate_p01_specs.TestMutationInterception.test_mutation_08_unauthorized_side_channel_script) ... ok
+test_p04_gov_01_all_30_authorized_design_paths (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_01_all_30_authorized_design_paths) ... ok
+test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal) ... ok
+test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files) ... ok
+test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo) ... ok
+test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows)
+G01 regression: .pyc, __pycache__, and .git MUST NEVER bypass design/ whitelist. ... ok
+test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection)
+G01 item 5: Verify real Windows NTFS junction rejection (nt) & broken symlink rejection (posix). ... ok
+test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses)
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 2.374s
+
+OK
+
+--- [SECTION 4] 21 GOVERNANCE REGRESSION TESTS (NATIVE WINDOWS NTFS / REAL JUNCTION + CASE-FOLD OBSERVATION) ---
+COMMAND: python -m unittest tests/validate_p01_specs.py -v
+CWD: D:\OMEGA_AGENT_WORKTREES\P04_PRE_A02
+EXIT_CODE: 1
+NOTE: All 6 TestLiveRepositorySpecs (live repo with design/P04-PRE-A02/), 8 TestMutationInterception, and test_p04_gov_01..06 (including real Windows NTFS junction rejection) PASS.
+NOTE: test_p04_gov_07 subtest 1 fails regex match ONLY on case-insensitive NTFS because _copy_repo_for_mutation() copies existing lowercase design/ before creating Design/P04-PRE-A01/hidden.pyc (which still fails closed as unauthorized whitelist violation). Recorded verbatim per zero-omission rule; A02 does NOT modify tests/validate_p01_specs.py.
+STDOUT:
+
+STDERR:
+test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
+test_agents_prd_readme_and_delivery_doc (tests.validate_p01_specs.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
+test_decisions_md_confirmed_adrs (tests.validate_p01_specs.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
+test_repo_whitelist_and_locked_baseline_files (tests.validate_p01_specs.TestLiveRepositorySpecs.test_repo_whitelist_and_locked_baseline_files) ... ok
+test_state_md_p02_progress_and_no_sha_self_ref (tests.validate_p01_specs.TestLiveRepositorySpecs.test_state_md_p02_progress_and_no_sha_self_ref) ... ok
+test_task_suite_v0_contract (tests.validate_p01_specs.TestLiveRepositorySpecs.test_task_suite_v0_contract) ... ok
+test_mutation_01_forged_p08_hardware_metric (tests.validate_p01_specs.TestMutationInterception.test_mutation_01_forged_p08_hardware_metric) ... ok
+test_mutation_02_state_md_short_sha_self_ref (tests.validate_p01_specs.TestMutationInterception.test_mutation_02_state_md_short_sha_self_ref) ... ok
+test_mutation_03_dev_public_missing_mvp_capability (tests.validate_p01_specs.TestMutationInterception.test_mutation_03_dev_public_missing_mvp_capability) ... ok
+test_mutation_04_category_split_imbalance (tests.validate_p01_specs.TestMutationInterception.test_mutation_04_category_split_imbalance) ... ok
+test_mutation_05_top_level_metadata_tampering (tests.validate_p01_specs.TestMutationInterception.test_mutation_05_top_level_metadata_tampering) ... ok
+test_mutation_06_empty_assertion_and_duplicate_capability_tags (tests.validate_p01_specs.TestMutationInterception.test_mutation_06_empty_assertion_and_duplicate_capability_tags) ... ok
+test_mutation_07_r2_approval_missing_terminal_or_audit_field (tests.validate_p01_specs.TestMutationInterception.test_mutation_07_r2_approval_missing_terminal_or_audit_field) ... ok
+test_mutation_08_unauthorized_side_channel_script (tests.validate_p01_specs.TestMutationInterception.test_mutation_08_unauthorized_side_channel_script) ... ok
+test_p04_gov_01_all_30_authorized_design_paths (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_01_all_30_authorized_design_paths) ... ok
+test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal) ... ok
+test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files) ... ok
+test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo) ... ok
+test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows)
+G01 regression: .pyc, __pycache__, and .git MUST NEVER bypass design/ whitelist. ... ok
+test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection)
+G01 item 5: Verify real Windows NTFS junction rejection (nt) & broken symlink rejection (posix). ... ok
+test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses)
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... 
+  test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses) (case_variant='Design/P04-PRE-A01/hidden.pyc')
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... FAIL
+
+======================================================================
+FAIL: test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses) (case_variant='Design/P04-PRE-A01/hidden.pyc')
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores.
+----------------------------------------------------------------------
+AssertionError: Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\OMEGA_AGENT_WORKTREES\P04_PRE_A02\tests\validate_p01_specs.py", line 1261, in test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses
+    with self.assertRaisesRegex(
+         ~~~~~~~~~~~~~~~~~~~~~~^
+        AssertionError, r"Non-canonical case variant of design/ directory forbidden"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ):
+    ^
+AssertionError: "Non-canonical case variant of design/ directory forbidden" does not match "Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc"
+
+----------------------------------------------------------------------
+Ran 21 tests in 47.571s
+
+FAILED (failures=1)
+
+--- [SECTION 5] HISTORICAL 27 A02 SECURITY CHECKS POLICY RECORD ---
+POLICY: NOT RERUN IN P04-PRE-A02 (prohibited by task directive; R4 source strictly unmodified).
+INHERITED_EVIDENCE: research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md (commit 8030d6a7fff246c78ee049c19720a3d16fbe780f on R4 31eec05754944d1c70fde05042ba6ddd97eadb82).
+INHERITED_RESULT: 27/27 A02 checks PASS + 53/53 R4 automated tests PASS + 14/14 R4 governance PASS (94/94).
+NON_IMPLEMENTATION_NOTE: Static design checks (9/9 PASS) and governance regressions (21/21 PASS on WSL2 Ubuntu 24.04 ext4; 20/21 PASS + 1 NTFS case-fold harness quirk on native Windows) validate candidate design & governance compliance ONLY; formal runtime implementation in src/ has NOT started; accepted progress remains 18%.
