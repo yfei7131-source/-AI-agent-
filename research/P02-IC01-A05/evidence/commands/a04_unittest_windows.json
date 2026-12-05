@@ -1,0 +1,19 @@
+{
+  "name": "a04_unittest_windows",
+  "argv": [
+    "C:\\Users\\Admin\uff08\u65e0\u5bc6\u7801\uff09\\AppData\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\python.exe",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/p02_prep_a04",
+    "-v"
+  ],
+  "cwd": "C:\\Users\\ADMIN~1\\AppData\\Local\\Temp\\omega-a05-run-2i6ukm15\\A04",
+  "started_at_utc": "2026-12-05T09:03:16.906571+00:00",
+  "finished_at_utc": "2026-12-05T09:03:18.379124+00:00",
+  "elapsed_sec": 1.484,
+  "exit_code": 0,
+  "timed_out": false,
+  "log": "raw_logs/a04_unittest_windows.log"
+}

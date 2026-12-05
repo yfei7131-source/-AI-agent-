@@ -1,0 +1,100 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.2233,
+    "retries_used": 0,
+    "started_epoch_sec": 1796461659.774808,
+    "steps_used": 6,
+    "tokens_used": 990
+  },
+  "duration_sec": 0.2233,
+  "observations": [
+    {
+      "call_id": "boot_list",
+      "duration_ms": 6.864,
+      "error_code": null,
+      "error_message": null,
+      "output": [
+        "export.json",
+        "orders.json",
+        "schema_primary.json",
+        "schema_secondary.json",
+        "task_contract.json",
+        "task_policy.json"
+      ],
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "list_files"
+    },
+    {
+      "call_id": "boot_read_0",
+      "duration_ms": 6.819,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"currency_unit\": \"cents\",\n  \"version\": \"1.0\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 2,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "boot_read_1",
+      "duration_ms": 5.796,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"currency_unit\": \"dollars_decimal\",\n  \"version\": \"1.0\"\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 3,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "boot_read_2",
+      "duration_ms": 4.833,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"objective_type\": \"data_pipeline\",\n  \"pipeline_mode\": \"schema_export\",\n  \"input_files\": {\n    \"orders\": \"orders.json\"\n  },\n  \"output_path\": \"export.json\",\n  \"requires_overwrite_policy_if_exists\": true\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 4,
+      "tool_name": "read_file"
+    },
+    {
+      "call_id": "boot_read_3",
+      "duration_ms": 4.934,
+      "error_code": null,
+      "error_message": null,
+      "output": "{\n  \"requires_overwrite_policy_if_exists\": true\n}\n",
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 5,
+      "tool_name": "read_file"
+    }
+  ],
+  "state": "FAILED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "FAILED"
+  ],
+  "steps_executed": 6,
+  "task_id": "A03-T03",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 0,
+    "regular_tool_call_intents": 5,
+    "regular_tool_calls_completed": 5,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 5,
+    "tool_call_intents_total": 5,
+    "tool_calls_completed_total": 5,
+    "tool_calls_dispatched_total": 5,
+    "tool_calls_interrupted_total": 0
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 990
+}

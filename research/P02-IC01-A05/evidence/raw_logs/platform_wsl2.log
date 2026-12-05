@@ -1,0 +1,12 @@
+wsl: 检测到 localhost 代理配置，但未镜像到 WSL。NAT 模式下的 WSL 不支持 localhost 代理。
+Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+Python 3.12.3
+Filesystem     Type  1K-blocks    Used Available Use% Mounted on
+/dev/sdd       ext4 1055762868 7014808 995044588   1% /
+/usr/bin/unshare
+/usr/bin/setpriv

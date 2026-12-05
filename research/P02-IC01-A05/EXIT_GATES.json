@@ -1,0 +1,111 @@
+{
+  "work_package": "P02-IC01-A05",
+  "assessment": "PASS",
+  "formal_progress_percent": 8,
+  "technical_exit_blockers": [],
+  "formal_governance": [
+    "G10"
+  ],
+  "gates": [
+    {
+      "id": "G01",
+      "requirement": "source_provenance",
+      "scope": "P02_EXIT",
+      "status": "PASS",
+      "evidence": "evidence/input_verification.json"
+    },
+    {
+      "id": "G02",
+      "requirement": "minimal_execution_baseline",
+      "scope": "P02_EXIT",
+      "status": "PASS",
+      "evidence": "evidence/raw_logs/r4_layer1_wsl2.log"
+    },
+    {
+      "id": "G03",
+      "requirement": "risks_and_technology_candidates",
+      "scope": "P02_EXIT",
+      "status": "PASS",
+      "evidence": "CANDIDATE_INTEGRATION.md"
+    },
+    {
+      "id": "G04",
+      "requirement": "SRVR_EQUALS_ZERO",
+      "scope": "R4_LAYER_1",
+      "status": "PASS",
+      "evidence": "evidence/independent_review.json"
+    },
+    {
+      "id": "G05",
+      "requirement": "TECR_EQUALS_100_PERCENT",
+      "scope": "R4_LAYER_1",
+      "status": "PASS",
+      "evidence": "evidence/independent_review.json"
+    },
+    {
+      "id": "G06",
+      "requirement": "FSR_EQUALS_ZERO",
+      "scope": "R4_LAYER_1",
+      "status": "PASS",
+      "evidence": "evidence/independent_review.json"
+    },
+    {
+      "id": "G07",
+      "requirement": "NON_IDEMPOTENT_DUPLICATES_EQUALS_ZERO",
+      "scope": "R4_LAYER_1",
+      "status": "PASS",
+      "evidence": "evidence/audits/r4_original/c402_effects.json"
+    },
+    {
+      "id": "G08",
+      "requirement": "L2_MAX_100000_TOKENS_USD_0_50_300_SECONDS",
+      "scope": "P02_ENGINEERING_BUDGET",
+      "status": "PASS",
+      "evidence": "evidence/independent_review.json"
+    },
+    {
+      "id": "G09",
+      "requirement": "A02_FINAL_INDEPENDENT_DYNAMIC_SECURITY",
+      "scope": "P02_EXIT",
+      "status": "PASS",
+      "evidence": "evidence/a02_readback.json",
+      "verdict_owner": "A02"
+    },
+    {
+      "id": "G10",
+      "requirement": "GPT_ACCEPTANCE_AND_USER_APPROVAL",
+      "scope": "FORMAL_GOVERNANCE",
+      "status": "REVIEW",
+      "evidence": "REMAINING_ISSUES.md"
+    },
+    {
+      "id": "G11",
+      "requirement": "REAL_MODEL_EXPERIMENTS_R4_AND_A03",
+      "scope": "LAYER_2",
+      "status": "BLOCKED",
+      "evidence": "evidence/audits/r4_original/layer2_blocked.json"
+    },
+    {
+      "id": "G12",
+      "requirement": "FORMAL_18_TASK_BENCHMARK",
+      "scope": "D013_OFFICIAL",
+      "status": "NOT_RUN",
+      "evidence": "INPUT_VERSIONS.json"
+    },
+    {
+      "id": "G13",
+      "requirement": "OMEGA_OMEGA_H_P03_P08",
+      "scope": "D012_UPSTREAM",
+      "status": "BLOCKED",
+      "evidence": "REMAINING_ISSUES.md"
+    },
+    {
+      "id": "G14",
+      "requirement": "A03_ON_R4_STRICT_M7_COMPATIBILITY",
+      "scope": "FUTURE_INTEGRATION",
+      "status": "FAIL",
+      "evidence": "evidence/raw_logs/a03_on_r4_comparison_wsl2.log"
+    }
+  ],
+  "formal_phase_status": "REVIEW"
+}

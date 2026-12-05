@@ -1,0 +1,15 @@
+{
+  "windows": {
+    "Caption": "Microsoft Windows 11 专业版",
+    "Version": "10.0.26200",
+    "BuildNumber": "26200"
+  },
+  "processor": {
+    "Name": "Intel(R) Core(TM) 5 210H",
+    "NumberOfCores": 8,
+    "NumberOfLogicalProcessors": 12
+  },
+  "git_windows": "git version 2.56.0.windows.4",
+  "powershell": "7.6.9",
+  "uv": "uv 0.13.7 (316c827e0 2026-11-03 x86_64-pc-windows-msvc)"
+}

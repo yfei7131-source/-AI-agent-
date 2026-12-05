@@ -1,0 +1,14 @@
+{
+  "name": "a03_comparison_wsl2",
+  "argv": [
+    "/usr/bin/python3",
+    "experiments/P02-PREP-A03/run_a03_comparison.py"
+  ],
+  "cwd": "/tmp/omega-a05-run-q88zc4n9/A03-run",
+  "started_at_utc": "2026-12-05T09:03:41.461425+00:00",
+  "finished_at_utc": "2026-12-05T09:03:53.411195+00:00",
+  "elapsed_sec": 11.949787,
+  "exit_code": 0,
+  "timed_out": false,
+  "log": "raw_logs/a03_comparison_wsl2.log"
+}

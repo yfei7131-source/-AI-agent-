@@ -1,0 +1,5 @@
+P02-PREP-A04 experiments completed. Results written to: C:\Users\Admin（无密码）\AppData\Local\Temp\omega-a05-run-2i6ukm15\A04\experiments\P02-PREP-A04\results
+  [A_FULL_HISTORY] peak=241347B cum=8682542B ckpt=748200B fact_ret=100.0% cit_acc=0.0% dup_calls=9 stale=0 rec_acc=100.0%
+  [B_SLIDING_WINDOW_W6] peak=208160B cum=7132139B ckpt=530956B fact_ret=82.6% cit_acc=0.0% dup_calls=15 stale=0 rec_acc=87.5%
+  [B_SLIDING_WINDOW_W4] peak=207628B cum=5344798B ckpt=349452B fact_ret=73.9% cit_acc=0.0% dup_calls=15 stale=0 rec_acc=62.5%
+  [C_STRUCTURED_COMPACT] peak=15232B cum=640554B ckpt=82821B fact_ret=100.0% cit_acc=100.0% dup_calls=0 stale=0 rec_acc=100.0%

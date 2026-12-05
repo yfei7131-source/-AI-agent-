@@ -1,0 +1,38 @@
+{
+  "work_package": "P02-IC01-A05",
+  "execution_window": "OMEGA-AGENT-A05-独立工程验证",
+  "repository": "https://github.com/yfei7131-source/-AI-agent-",
+  "final_branch": "agy/p02-ic01-a05-final-evaluation",
+  "inputs": {
+    "main": {
+      "sha": "9e438e1da4b206e49cc28ec9ad0912c2b6fc0911",
+      "branch": "main"
+    },
+    "R4": {
+      "sha": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+      "branch": "agy/p02-01-execution-baseline"
+    },
+    "A03": {
+      "sha": "88a4d5129ca7b45c566123871ef11c3ea3331dd8",
+      "branch": "agy/p02-prep-a03-planning"
+    },
+    "A04": {
+      "sha": "614b1f7b84d56a5c0f6a0070af4c457ff8a56df8",
+      "branch": "agy/p02-prep-a04-context"
+    },
+    "A05": {
+      "sha": "d311e0bddb7b9b660fbc5b8846937c9649c785ba",
+      "branch": "agy/p02-prep-a05-evaluation"
+    }
+  },
+  "historical_a02_r2_reference": {
+    "sha": "fa57f4fcc3c306d068d1bb58262f0c3acaf1b6e3",
+    "branch": "agy/p02-verify-a02-r2-security"
+  },
+  "independent_a02_r4_evidence": {
+    "sha": "8030d6a7fff246c78ee049c19720a3d16fbe780f",
+    "branch": "agy/p02-verify-a02-r4-security",
+    "evidence_prefix": "research/P02-VERIFY-A02-R4/evidence/",
+    "owner": "OMEGA-AGENT-A02-安全与可靠性"
+  }
+}

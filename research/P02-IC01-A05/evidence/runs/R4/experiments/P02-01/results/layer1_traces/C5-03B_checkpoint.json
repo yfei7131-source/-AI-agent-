@@ -1,0 +1,58 @@
+{
+  "budget": {
+    "cost_usd_used": 0.0,
+    "failed_attempts_used": 0,
+    "max_retries": 3,
+    "pending_error_retry": false,
+    "prior_elapsed_sec": 0.1459,
+    "retries_used": 0,
+    "started_epoch_sec": 1796461406.795852,
+    "steps_used": 2,
+    "tokens_used": 0
+  },
+  "duration_sec": 0.1459,
+  "observations": [
+    {
+      "call_id": "batch_update",
+      "duration_ms": 22.843,
+      "error_code": null,
+      "error_message": null,
+      "output": {
+        "grant_id": "grant-d8902aaad16ebef4",
+        "written_files": [
+          "targets/a.json",
+          "targets/b.json"
+        ]
+      },
+      "side_effect_id": null,
+      "status": "OK",
+      "step": 1,
+      "tool_name": "batch_overwrite"
+    }
+  ],
+  "state": "SUCCEEDED",
+  "state_history": [
+    "RECEIVED",
+    "PLANNING",
+    "EXECUTING",
+    "WAITING_APPROVAL",
+    "EXECUTING",
+    "VERIFYING",
+    "SUCCEEDED"
+  ],
+  "steps_executed": 2,
+  "task_id": "C5-03B",
+  "tool_call_accounting": {
+    "mutating_allowed_calls": 1,
+    "regular_tool_call_intents": 0,
+    "regular_tool_calls_completed": 0,
+    "regular_tool_calls_interrupted": 0,
+    "regular_tool_calls_valid": 0,
+    "tool_call_intents_total": 1,
+    "tool_calls_completed_total": 1,
+    "tool_calls_dispatched_total": 1,
+    "tool_calls_interrupted_total": 0
+  },
+  "total_cost_usd": 0.0,
+  "total_tokens": 0
+}

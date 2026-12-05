@@ -1,0 +1,14 @@
+test_structured_io_and_error_redaction (test_context_mechanisms.TestV1StructuredToolIOAndErrors.test_structured_io_and_error_redaction) ... ok
+test_valid_anchors_and_negative_tamper_controls (test_context_mechanisms.TestV2EvidenceProvenanceReferences.test_valid_anchors_and_negative_tamper_controls) ... ok
+test_large_csv_and_json_truncation_and_on_demand_retrieval (test_context_mechanisms.TestV3CompactionRetentionAndV4LargeTruncation.test_large_csv_and_json_truncation_and_on_demand_retrieval) ... ok
+test_cache_hit_on_unchanged_and_invalidation_on_write (test_context_mechanisms.TestV5DuplicateReductionAndInvalidation.test_cache_hit_on_unchanged_and_invalidation_on_write) ... ok
+test_prompt_injection_and_tag_breakout_contained (test_context_mechanisms.TestV6UntrustedDataIsolation.test_prompt_injection_and_tag_breakout_contained) ... ok
+test_exact_context_reconstruction_and_corruption_fail_closed (test_context_mechanisms.TestV7InterruptRecoveryAndCorruptionFailClosed.test_exact_context_reconstruction_and_corruption_fail_closed) ... ok
+test_failure_boundary_stress_probes_honest (test_context_mechanisms.TestV8MultiTaskIsolationAndEndToEndSuite.test_failure_boundary_stress_probes_honest) ... ok
+test_full_controlled_abc_suite_and_epistemic_boundaries (test_context_mechanisms.TestV8MultiTaskIsolationAndEndToEndSuite.test_full_controlled_abc_suite_and_epistemic_boundaries) ... ok
+test_v8_cross_task_isolation_and_path_traversal_rejection (test_context_mechanisms.TestV8MultiTaskIsolationAndEndToEndSuite.test_v8_cross_task_isolation_and_path_traversal_rejection) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 1.209s
+
+OK
