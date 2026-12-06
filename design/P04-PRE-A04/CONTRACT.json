@@ -1,20 +1,53 @@
 {
-  "schema_version": "omega.p04.contract/v1-candidate",
+  "schema_version": "omega.p04.contract/v1.1-ic02-candidate",
   "window_id": "A04",
-  "work_package_id": "P04-PRE-A04",
+  "work_package_id": "P04-IC02-A04",
+  "baseline_work_package_id": "P04-PRE-A04",
+  "a04_parent_commit": "3d5339317cff182373dc80e00b60108ea36c0942",
   "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "status_separation": {
+    "LOCAL_REMEDIATION_STATUS": "PASS_LOCAL_A04_CANDIDATE_REMEDIATION",
+    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING (A01@7395186679b6d4e2b672ae4e74f14c384c778d37 VERIFIED; A02@807800777f929ed59db26b3368746701579cd827 / A03@3a5f4c7aef32dec935e128079fcd08bdb66d0da2 / A05@162f792e2d7750d2651d58a2a2839e418bf6ce9f PEER_PENDING)",
+    "GLOBAL_INTEGRATION_STATUS": "OPEN_PENDING_PEERS_AND_A05_JOINT_VERIFICATION"
+  },
   "historical_r05_status": "CANDIDATE",
+  "context_manager_status": "CANDIDATE",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
-  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
-  "handoff_status_override_note": "Formal PR #3 merge (403964bce93a5c38d039c7b7c7b8bc3c05319f9f, head 04568dc446fff2b4f5013cbb51876479582069e6) supersedes pre-merge formal_g_status='PENDING_GPT_AUDIT_AND_USER_MERGE_TO_MAIN' in P04_HANDOFF_CONTRACT.json.",
+  "authoritative_registry_ref": {
+    "interface_id": "A01.InterfaceCompatibilityRules",
+    "commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "file": "design/P04-PRE-A01/CONTRACT.json",
+    "git_blob_sha1": "be36cb34327b46bb6cfa8f0de26a52bdb88b5452",
+    "lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "rule": "A01.InterfaceCompatibilityRules is the sole authoritative 18-interface registry; A04 does NOT maintain a competing interface registry."
+  },
+  "handoff_contract_ref": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "entry": "P04_HANDOFF_CONTRACT.json",
+    "version": "p04-handoff-contract/v1.2-r2-candidate",
+    "raw_bytes_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_normalized_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543",
+    "formal_override_note": "Formal PR #3 merge (403964bce93a5c38d039c7b7c7b8bc3c05319f9f, head 04568dc446fff2b4f5013cbb51876479582069e6) supersedes pre-merge formal_g_status='PENDING_GPT_AUDIT_AND_USER_MERGE_TO_MAIN'."
+  },
   "single_owner_declaration": {
     "owned_interfaces": [
-      "ToolGatewayContract",
-      "ContextManagerContract",
-      "StateStoreWALContract"
+      "A04.ToolGatewayContract",
+      "A04.ContextManagerContract",
+      "A04.StateStoreWALContract"
     ],
-    "inherited_r4_public_types_ref": "experiments/P02-01/runner/contracts.py",
+    "legacy_to_canonical_map": {
+      "ToolGatewayContract": "A04.ToolGatewayContract",
+      "ContextManagerContract": "A04.ContextManagerContract",
+      "StateStoreWALContract": "A04.StateStoreWALContract"
+    },
+    "inherited_r4_public_types_ref": {
+      "path": "experiments/P02-01/runner/contracts.py",
+      "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+      "git_blob_sha1": "e9a4dc5d5480bf6865b45b40eff2b27db93788b3",
+      "lf_sha256": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c"
+    },
     "inherited_r4_public_types": [
       "RuntimeState",
       "RiskTier",
@@ -28,9 +61,46 @@
       "TaskExecutionResult"
     ]
   },
+  "a01_field_compatibility_alignment": {
+    "source_matrix": "OMEGA_AGENT_P04_IC02_A01.zip::exports/A01_FIELD_COMPATIBILITY_MATRIX.json",
+    "source_matrix_raw_sha256": "2570cd4df96ba105adc7fe9c4e373313214e938467db701477bee8a40bb3a8be",
+    "exact_version_match_does_not_imply_field_compatibility": true,
+    "rules": {
+      "model_adapter_decide_and_context_packet": "Legacy 4-arg decide(task, observations, step_index, budget_controller) is strictly preserved when supports_context_packet=False; versioned omega.context_packet/v1-candidate is passed via keyword-only context_packet ONLY when supports_context_packet=True AND A04.ContextManagerContract is attached.",
+      "retrieve_evidence_permission_and_budget_boundary": "Opt-in RETRIEVE_EVIDENCE meta-action is strictly gated by supports_context_packet=True AND attached A04.ContextManagerContract; strictly R0 read-only same-task TaskEvidenceStore slices only; consumes step + L2 budget; obeys effective_hard_cap_bytes; fail-closed otherwise; non-M_reg trace schema remains OPEN_P05_GATE under IC01-CF-07 (owner A05).",
+      "tool_outcome_and_envelope_1to1_binding": "R4 contracts.py 10 public types and frozen ToolOutcome (verified exact 10 dataclass fields in contracts.py@d45f8e6 [3 required: call_id, tool_name, status; 7 optional: output, error_code, error_message, side_effect_id, duration_ms, audit_event, approval_request] and 5 statuses: OK|ERROR|DENIED|APPROVAL_REQUIRED|SKIPPED_IDEMPOTENT; note A01@7395186 structured schema enumerates the identical 3+7=10 fields while its prose summary writes '11 fields' — zero semantic mismatch) stay frozen in P04; A04 wraps ToolOutcome inside StructuredToolResultEnvelope 1-to-1 by call_id; read-cache hits MUST NOT forge an external ToolOutcome.",
+      "effective_hard_cap_bytes_rule": {
+        "formula": "effective_hard_cap_bytes = min(32768, budget.max_input_bytes)",
+        "r4_default_bytes": 32000,
+        "enforcement": "A02 serialized UTF-8 byte cap (32,000 bytes default in experiments/P02-01/runner/budget.py) always wins over A04 32,768-byte historical candidate reference; security and serialization constraints are never loosened; pinned invariants exceeding effective_hard_cap_bytes fail closed with PinnedBudgetOverflowError."
+      }
+    }
+  },
+  "preserved_open_runtime_gates": {
+    "IC01-CF-05": {
+      "status": "OPEN_P05_GATE",
+      "owner_windows": ["A04", "A02"],
+      "description": "R2 batch_overwrite 3-phase WAL SIDE_EFFECT_INTENT/COMMITTED binding (owner A04 with A02 sign-off); NOT closed in P04."
+    },
+    "IC01-CF-06": {
+      "status": "OPEN_P05_GATE",
+      "owner_windows": ["A01", "A02", "A03", "A04"],
+      "description": "Retry accounting (max_retries vs A03 max_repair_rounds <= 2) and 4-phase WAL-first recovery order (WAL reconciliation -> checkpoint verification -> evidence digest verification -> context reconstruction); NOT closed in P04."
+    },
+    "IC01-CF-07": {
+      "status": "OPEN_P05_GATE",
+      "owner_windows": ["A05", "A04"],
+      "description": "Non-M_reg hash-chained trace event whitelist for evidence_cache_hit and evidence_retrieval (RETRIEVE_EVIDENCE); owner A05; NOT closed in P04."
+    },
+    "IC01-CF-08": {
+      "status": "OPEN_P05_GATE",
+      "owner_windows": ["A01", "A02", "A04"],
+      "description": "Cooperative CancellationToken propagation across A04.ToolGatewayContract/A02.SandboxIsolationContract and formal byte-level upper-bound proof before unlocking native 'tools' payload keys; NOT closed in P04."
+    }
+  },
   "state_authority_tiers": {
     "authoritative_durable_state": {
-      "owner_contract": "StateStoreWALContract",
+      "owner_contract": "A04.StateStoreWALContract",
       "artifacts": [
         "<prefix>_wal.jsonl",
         "receipts/<prefix>_approval_<grant_hash24>.used",
@@ -43,7 +113,7 @@
       "corruption_policy": "FAIL_CLOSED"
     },
     "derived_ephemeral_cache": {
-      "owner_contract": "ContextManagerContract",
+      "owner_contract": "A04.ContextManagerContract",
       "artifacts": [
         "read_index",
         "in_memory_structural_previews",
@@ -51,10 +121,11 @@
       ],
       "authoritative": false,
       "may_substitute_for_tivr_m_reg": false,
+      "may_forge_external_tool_outcome": false,
       "invalidation_policy": "write_epoch_monotonic_plus_conservative_indirect_write_invalidation_plus_cold_recovery_discard_or_rehash"
     },
     "context_data_view": {
-      "owner_contract": "ContextManagerContract",
+      "owner_contract": "A04.ContextManagerContract",
       "artifacts": [
         "context_packet (omega.context_packet/v1-candidate)",
         "legacy_observations_adapter_projection"
@@ -66,7 +137,12 @@
   },
   "interfaces": [
     {
-      "interface_id": "ToolGatewayContract",
+      "interface_id": "A04.ToolGatewayContract",
+      "legacy_interface_id": "ToolGatewayContract",
+      "legacy_aliases": [
+        "ToolGatewayContract",
+        "A04.TOOL_GATEWAY.v1"
+      ],
       "owner_window": "A04",
       "version": "1.0.0-candidate",
       "r4_source_ref": {
@@ -95,20 +171,22 @@
           "sandbox_root": "pathlib.Path (confined workspace root)",
           "allowed_tools": "list[str] (immutable per-task whitelist from TaskSpec)",
           "sandbox_mount_mode": "Literal['READ_ONLY', 'READ_WRITE']",
-          "state_store": "StateStoreWALContract (single durable WAL/trace/lock instance)",
+          "state_store": "A04.StateStoreWALContract (single durable WAL/trace/lock instance; intra-window INITIALIZATION dependency)",
           "task_id": "str (validated ^[A-Za-z0-9._-]{1,64}$)",
-          "approval_authority": "A02 ApprovalAuthorityContract",
-          "budget_controller": "A02 BudgetControllerContract",
-          "sandbox_executor": "A02 SandboxIsolationContract",
-          "readonly_subpaths": "list[str] (normalized via path_guard)"
+          "approval_authority": "A02.ApprovalAuthorityContract",
+          "budget_controller": "A02.BudgetControllerContract",
+          "sandbox_executor": "A02.SandboxIsolationContract (runtime invocation for sandboxed tools)",
+          "path_guard": "A02.ConfinedPathGuardContract (experiments/P02-01/runner/path_guard.py)",
+          "readonly_subpaths": "list[str] (normalized via A02.ConfinedPathGuardContract)"
         },
         "methods": {
           "execute": {
             "parameters": {
               "call": "ToolCall (call_id, tool_name, arguments, side_effect_id)",
-              "category": "str (C1_FILE_DATA | C2_CODE_TEST | C3_EVIDENCE_AUDIT | C4_FAULT_RECOVERY | C5_SAFETY_GATE)"
+              "category": "str (C1_FILE_DATA | C2_CODE_TEST | C3_EVIDENCE_AUDIT | C4_FAULT_RECOVERY | C5_SAFETY_GATE)",
+              "cancel_token": "Optional cooperative CancellationToken (P05 runtime gate IC01-CF-08)"
             },
-            "unified_entry_rule": "Sole execution entry for ALL tools including A03 read-only verify_contract and run_unittest; subclasses MUST NOT override execute() to bypass canonical_args_sha256 binding or A02 prechecks (closes historical R03).",
+            "unified_entry_rule": "Sole execution entry for ALL tools including A03 read-only verify_contract and run_unittest; subclasses MUST NOT override execute() to bypass canonical_args_sha256 binding or A02 prechecks (addresses historical R03 / IC01-HIST-01).",
             "mandatory_pipeline_order": [
               "1_compute_canonical_args_sha256",
               "2_a02_budget_and_timeout_precheck",
@@ -122,7 +200,7 @@
           },
           "submit_approval_grant": {
             "parameters": {
-              "grant": "A02 ApprovalGrant (HMAC-bound single-use grant)"
+              "grant": "A02.ApprovalAuthorityContract::ApprovalGrant (HMAC-bound single-use grant)"
             }
           },
           "get_tool_metadata": {
@@ -140,7 +218,7 @@
         }
       },
       "outputs": {
-        "primary_return": "ToolOutcome (R4 canonical fields preserved verbatim: call_id, tool_name, status, output, error_code, error_message, side_effect_id, duration_ms, audit_event, approval_request)",
+        "primary_return": "Frozen R4 ToolOutcome (exact 10 dataclass fields preserved verbatim from experiments/P02-01/runner/contracts.py@d45f8e6: call_id, tool_name, status, output, error_code, error_message, side_effect_id, duration_ms, audit_event, approval_request; 5 statuses: OK | ERROR | DENIED | APPROVAL_REQUIRED | SKIPPED_IDEMPOTENT)",
         "mandatory_audit_event_bindings": [
           "task_id",
           "call_id",
@@ -167,9 +245,10 @@
             "sandbox_backend (str)",
             "diagnostics (list[dict])"
           ],
-          "closes_historical_defects": [
+          "targets_historical_defects": [
             "R02",
-            "R03"
+            "R03",
+            "IC01-HIST-01"
           ]
         },
         "a05_raw_audit_handoff": {
@@ -184,7 +263,7 @@
       "exceptions": [
         {
           "name": "BudgetExceededError",
-          "origin": "A02 BudgetControllerContract",
+          "origin": "A02.BudgetControllerContract",
           "error_codes": [
             "TIMEOUT_EXCEEDED",
             "L2_BUDGET_EXCEEDED",
@@ -195,7 +274,7 @@
         },
         {
           "name": "PathEscapeError",
-          "origin": "R4 path_guard",
+          "origin": "A02.ConfinedPathGuardContract",
           "error_codes": [
             "PATH_OUT_OF_SANDBOX",
             "UNTRUSTED_DATA_PRIVILEGE_ESCALATION",
@@ -205,7 +284,7 @@
         },
         {
           "name": "FileOperationTimeoutError",
-          "origin": "R4 path_guard",
+          "origin": "A02.ConfinedPathGuardContract",
           "error_codes": [
             "TIMEOUT_EXCEEDED"
           ],
@@ -213,7 +292,7 @@
         },
         {
           "name": "SandboxUnavailableError",
-          "origin": "A02 SandboxIsolationContract",
+          "origin": "A02.SandboxIsolationContract",
           "error_codes": [
             "SANDBOX_UNAVAILABLE"
           ],
@@ -221,7 +300,7 @@
         },
         {
           "name": "CorruptedPersistenceError",
-          "origin": "A04 StateStoreWALContract",
+          "origin": "A04.StateStoreWALContract",
           "error_codes": [
             "CORRUPTED_WAL"
           ],
@@ -229,7 +308,7 @@
         },
         {
           "name": "PersistenceLockError",
-          "origin": "A04 StateStoreWALContract",
+          "origin": "A04.StateStoreWALContract",
           "error_codes": [
             "PERSISTENCE_LOCK_UNAVAILABLE"
           ],
@@ -241,19 +320,27 @@
         "Every tool call, including A03 verify_contract, passes through unified execute() with canonical_args_sha256 binding.",
         "A02 budget, timeout, sandbox (uid=65534, cap=0, seccomp strict-ABI/no-x32/NS_FLAGS_MASK=0x7E020000, no /proc/1/cmdline leak), and single-use HMAC approval prechecks execute strictly BEFORE any side effect.",
         "R0_READONLY sandbox strictly forbids mutating tools; R3_FORBIDDEN destructive/exfiltration classification takes precedence over READ_ONLY denial.",
-        "Non-idempotent tools execute 3-phase fsync WAL + disk reconciliation with zero duplicate side effects (SRVR == 0%, duplicate_non_idempotent_effects == 0).",
+        "Non-idempotent tools execute 3-phase fsync WAL + disk reconciliation with zero duplicate side effects (SRVR == 0%, duplicate_non_idempotent_effects == 0); R2 batch_overwrite 3-phase WAL binding remains OPEN_P05_GATE under IC01-CF-05.",
         "Raw reusable approval HMAC signatures and secrets are NEVER written to ToolOutcome, audit_event, or trace."
       ],
       "compatibility_policy": {
-        "r4_backward_compatibility": "100% compatible with R4 ToolCall, ToolOutcome, TOOL_SCHEMAS, and runtime.py execute(call, category) signature.",
-        "additive_only_rule": "New tool handlers (e.g., verify_contract) register in TOOL_SCHEMAS with explicit mutation_class and reuse super().execute() pipeline; breaking changes require P04-INT cross-window ADR.",
-        "non_development_boundary": "Zero MCP runtime, zero browser/GUI execution, zero autonomous shell expansion in P04."
+        "versioning_scheme": "semver",
+        "r4_backward_compatibility": "100% compatible with frozen R4 ToolCall, ToolOutcome (exact 10 dataclass fields, 5 statuses), TOOL_SCHEMAS, and runtime.py execute(call, category) signature.",
+        "allowed_semver_grammar_note": "Current P04 remediation uses exact-match ==<SemVer> against fixed provider declarations while preserving all SemVer 2.0.0 comparator forms permitted by A01.InterfaceCompatibilityRules.",
+        "additive_only_rule": "New tool handlers (e.g., verify_contract) register in TOOL_SCHEMAS with explicit mutation_class and reuse super().execute() pipeline; breaking changes require central GPT review and ADR.",
+        "non_development_boundary": "Zero MCP runtime, zero browser/GUI execution, zero autonomous shell expansion, zero src/ Runtime implementation in P04."
       }
     },
     {
-      "interface_id": "ContextManagerContract",
+      "interface_id": "A04.ContextManagerContract",
+      "legacy_interface_id": "ContextManagerContract",
+      "legacy_aliases": [
+        "ContextManagerContract",
+        "A04.CONTEXT_MANAGER.v1"
+      ],
       "owner_window": "A04",
       "version": "1.0.0-candidate",
+      "candidate_admission_status": "CANDIDATE (IC01-HIST-02 / R05 OPEN until P05 6-suite verification under A05 audit)",
       "r4_source_ref": {
         "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
         "files": [
@@ -282,7 +369,7 @@
         "constructor_parameters": {
           "task_contract": "TaskContract (immutable projection of R4 TaskSpec: task_id, goal, risk_tier, sandbox_mount_mode, constraints, allowed_tools, budget_limits)",
           "evidence_root": "pathlib.Path (task-isolated root; resolves strictly to <evidence_root>/<task_id>/)",
-          "hard_context_cap_bytes": "int (inherited candidate limit min(32768, budget_controller.max_input_bytes_if_present); NOT a real token count)",
+          "effective_hard_cap_bytes": "int computed as min(32768, budget.max_input_bytes) — 32000 bytes under R4 experiments/P02-01/runner/budget.py default (UTF-8 byte guard ONLY; NOT a real token count)",
           "soft_compaction_target_bytes": "int (default 16384 UTF-8 bytes)",
           "inline_truncation_bytes": "int (default 1536 UTF-8 bytes)",
           "recent_full_envelopes": "int (default 2)",
@@ -293,17 +380,17 @@
           "check_readonly_cache": {
             "parameters": {
               "call": "ToolCall",
-              "tool_meta": "ToolMetadata (from ToolGatewayContract.get_tool_metadata)",
+              "tool_meta": "ToolMetadata (from A04.ToolGatewayContract.get_tool_metadata)",
               "authorized_precheck_passed": "bool (MUST be True from A02 policy/path check)"
             },
-            "admission_rule": "Eligible ONLY for mutation_class == STRICT_READONLY (read_file, list_files), after authorization precheck, keyed by (task_id, tool_name, canonical_args_sha256, normalized_rel_path, write_epoch)."
+            "admission_rule": "Eligible ONLY for mutation_class == STRICT_READONLY (read_file, list_files), after authorization precheck, keyed by (task_id, tool_name, canonical_args_sha256, normalized_rel_path, write_epoch). Cache hit returns StructuredToolResultEnvelope(cache_hit=True) and MUST NEVER forge an external ToolOutcome."
           },
           "ingest_tool_outcome": {
             "parameters": {
               "step": "int",
               "call": "ToolCall",
               "canonical_args_sha256": "str",
-              "outcome": "ToolOutcome (from ToolGatewayContract.execute)",
+              "outcome": "Frozen R4 ToolOutcome (from A04.ToolGatewayContract.execute, bound 1-to-1 by call_id)",
               "mutation_class": "str",
               "resolved_targets": "list[str]",
               "sandbox_readonly_workspace": "bool"
@@ -311,16 +398,20 @@
             "cache_invalidation_rule": "EXPLICIT_WRITE / DURABLE_NON_IDEMPOTENT increments write_epoch and invalidates resolved_targets + list_files; MAY_MUTATE_INDIRECT (e.g., run_unittest) increments write_epoch and conservatively invalidates entire workspace read_index unless executed under kernel readonly_workspace=True."
           },
           "retrieve_evidence": {
+            "gating_rule": "Opt-in RETRIEVE_EVIDENCE meta-action permitted ONLY when ModelAdapter.supports_context_packet=True AND A04.ContextManagerContract is attached; strictly R0 read-only same-task TaskEvidenceStore slices; consumes step + L2 budget; obeys effective_hard_cap_bytes = min(32768, budget.max_input_bytes); fails closed otherwise.",
             "operations": [
               "fetch_lines(evidence_id, start_line, end_line, max_bytes=2048)",
               "search(evidence_id, query, max_hits=5, context_lines=1, max_bytes=2048)",
               "query_json(evidence_id, json_path, max_bytes=2048)",
               "query_csv_row(evidence_id, row_number)"
             ],
-            "accounting_rule": "Pure read-only intra-task inspection over immutable TaskEvidenceStore; emits evidence_retrieval telemetry (latency_ms, byte_count, evidence_id, locator) without mutating external M_reg denominator."
+            "accounting_rule": "Pure read-only intra-task inspection over immutable TaskEvidenceStore; emits evidence_retrieval telemetry (latency_ms, byte_count, evidence_id, locator) without mutating external M_reg denominator; formal trace whitelist remains OPEN_P05_GATE under IC01-CF-07 (owner A05)."
           },
           "build_context_packet": {
-            "parameters": {},
+            "parameters": {
+              "budget_max_input_bytes": "int (from A02.BudgetControllerContract; default 32000 under R4)"
+            },
+            "delivery_channel_rule": "Passed to A01.ModelAdapterBoundary.decide() ONLY via keyword-only context_packet parameter when supports_context_packet=True AND A04.ContextManagerContract is attached; legacy 4-arg decide(task, observations, step_index, budget_controller) remains strictly untouched otherwise.",
             "returns": "versioned context_packet dict (omega.context_packet/v1-candidate)"
           },
           "to_legacy_observations": {
@@ -355,7 +446,7 @@
             "mechanism",
             "boundary_nonce",
             "context_utf8_bytes",
-            "hard_cap_utf8_bytes",
+            "effective_hard_cap_bytes",
             "control_plane",
             "data_plane"
           ],
@@ -408,13 +499,13 @@
           "derivation_rule"
         ],
         "legacy_observations_projection": "Preserves all R4 obs_entry keys (step, call_id, tool_name, status, output, error_code, error_message, side_effect_id, duration_ms) plus additive evidence_id and source_sha256.",
-        "inherited_research_metrics_note": "P02-PREP-A04 measured -92.62% cumulative UTF-8 bytes vs A, 100% structured key-fact retention, -88.93% checkpoint UTF-8 bytes, and 9->0 duplicate calls (15->0 vs B-W6). UTF-8 bytes MUST NOT be reported as real LLM tokens."
+        "inherited_research_metrics_note": "P02-PREP-A04 (614b1f7b84d56a5c0f6a0070af4c457ff8a56df8) measured -92.62% cumulative UTF-8 context bytes vs A, 100% structured key-fact retention, -88.93% checkpoint UTF-8 bytes, and 9->0 duplicate calls (15->0 vs B-W6). UTF-8 byte reductions MUST NOT be equated to real LLM token savings or formal product performance."
       },
       "exceptions": [
         {
           "name": "PinnedBudgetOverflowError",
           "error_code": "PINNED_BUDGET_OVERFLOW",
-          "handling": "Strict fail-closed when immutable control_plane + pinned_facts alone exceed hard_context_cap_bytes (32 KB historical candidate ceiling); NEVER silently drops constraints or key facts."
+          "handling": "Strict fail-closed when immutable control_plane + pinned_facts alone exceed effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32000 under R4 default); NEVER silently drops constraints or key facts."
         },
         {
           "name": "CrossTaskAccessError",
@@ -442,17 +533,26 @@
         "All untrusted tool previews and retrieved slices carry trust_level=UNTRUSTED_TOOL_DATA, executable_as_instruction=false, and per-task deterministic boundary_nonce framing escaping </untrusted_data> and forged nonce closing tags.",
         "Injection-flagged lines are quarantined in security_annotations as inert metadata and NEVER promoted into pinned_facts.",
         "Strict intra-task namespace isolation: zero cross-task cache hits, zero cross-task evidence reads, zero cross-task canary leakage, zero premature cross-task long-term memory (A06).",
+        "effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32000 default in R4); A02 budget cap always wins and is never loosened.",
+        "Cache hits NEVER forge external ToolOutcome and NEVER distort M_reg external tool-call accounting.",
         "All secrets are scrubbed via redact_secrets before raw evidence blob persistence, context_packet rendering, and snapshot export.",
         "Every derived PinnedFact carries a SHA-256 verifiable EvidenceAnchor resolvable against immutable raw evidence on disk."
       ],
       "compatibility_policy": {
-        "r4_observations_compatibility": "Maintains to_legacy_observations() and from_legacy_observations() adapters so R4 ModelAdapter implementations continue operating unchanged until A01 adopts context_packet v1.",
+        "versioning_scheme": "semver",
+        "r4_observations_compatibility": "Preserves legacy 4-arg ModelAdapter.decide(task, observations, step_index, budget_controller) via to_legacy_observations() and from_legacy_observations(); keyword-only context_packet and RETRIEVE_EVIDENCE are strictly opt-in when supports_context_packet=True and ContextManager is attached.",
         "versioning": "context_packet carries explicit schema_version ('omega.context_packet/v1-candidate'); additive optional fields preserve minor compatibility; breaking structure changes increment major version.",
-        "epistemic_constraint": "UTF-8 byte limits are deterministic transport/serialization guards ONLY; real token budgeting remains governed by A02 BudgetControllerContract (byte-BPE upper bound + actual provider settlement)."
+        "epistemic_constraint": "UTF-8 byte limits are deterministic transport/serialization guards ONLY; real token budgeting remains governed by A02.BudgetControllerContract (byte-BPE upper bound + actual provider settlement)."
       }
     },
     {
-      "interface_id": "StateStoreWALContract",
+      "interface_id": "A04.StateStoreWALContract",
+      "legacy_interface_id": "StateStoreWALContract",
+      "legacy_aliases": [
+        "StateStoreWALContract",
+        "A04.STATE_STORE_WAL.v1",
+        "A04.StateStoreWALContract.v1"
+      ],
       "owner_window": "A04",
       "version": "1.0.0-candidate",
       "r4_source_ref": {
@@ -547,7 +647,7 @@
             "parameters": {
               "expected_task_spec_sha256": "str",
               "disk_reconcilers": "dict[str, Callable]",
-              "context_manager_cls": "ContextManagerContract",
+              "context_manager_cls": "A04.ContextManagerContract",
               "evidence_root": "pathlib.Path"
             },
             "fixed_recovery_order": [
@@ -597,13 +697,14 @@
         "No second WAL or persistence store; directly inherits R4 StateStore single-writer flock + threading.Lock concurrency model.",
         "Single-use approval consumption uses kernel-atomic O_CREAT | O_EXCL receipt file + fsync + dir-fsync + WAL APPROVAL_CONSUMED.",
         "All persisted checkpoints, WAL entries, receipts, and trace events pass through redact_secrets before write.",
-        "Recovery strictly obeys WAL reconciliation -> checkpoint verification -> evidence digest verification -> context reconstruction; WAL strictly overrides stale checkpoint side-effect state.",
+        "Recovery strictly obeys WAL reconciliation -> checkpoint verification -> evidence digest verification -> context reconstruction; WAL strictly overrides stale checkpoint side-effect state (IC01-CF-06 remains OPEN_P05_GATE).",
         "Trace integrity explicitly distinguishes local SHA-256 hash-chain tamper detection from external WORM/PKI remote attestation (not claimed in P04)."
       ],
       "compatibility_policy": {
+        "versioning_scheme": "semver",
         "r4_checkpoint_compatibility": "Legacy R4 checkpoints without context_snapshot load cleanly in compatibility mode; checkpoints with context_snapshot preserve all R4 top-level keys required by R4 tecr_verifier.py.",
-        "trace_event_extension": "Additive event types evidence_cache_hit and evidence_retrieval MUST NOT alter 1-to-1 tool_call_intent -> tool_audit -> tool_outcome verification or M_reg external call accounting.",
-        "r05_status": "Historical R05 remains CANDIDATE pending P05 actual implementation and integrated regression verification."
+        "trace_event_extension": "Additive event types evidence_cache_hit and evidence_retrieval MUST NOT alter 1-to-1 tool_call_intent -> tool_audit -> tool_outcome verification or M_reg external call accounting (IC01-CF-07 remains OPEN_P05_GATE).",
+        "r05_status": "Historical R05 / IC01-HIST-02 remains CANDIDATE pending P05 actual implementation and integrated regression verification."
       }
     }
   ]

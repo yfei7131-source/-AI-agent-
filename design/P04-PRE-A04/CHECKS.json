@@ -1,70 +1,94 @@
 {
-  "schema_version": "omega.p04.checks/v1-candidate",
+  "schema_version": "omega.p04.checks/v1.1-ic02-candidate",
   "window_id": "A04",
-  "work_package_id": "P04-PRE-A04",
+  "work_package_id": "P04-IC02-A04",
+  "baseline_work_package_id": "P04-PRE-A04",
+  "a04_parent_commit": "3d5339317cff182373dc80e00b60108ea36c0942",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
-  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "authoritative_registry_ref": {
+    "interface_id": "A01.InterfaceCompatibilityRules",
+    "commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "file": "design/P04-PRE-A01/CONTRACT.json",
+    "git_blob_sha1": "be36cb34327b46bb6cfa8f0de26a52bdb88b5452",
+    "lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6"
+  },
+  "handoff_contract_ref": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "entry": "P04_HANDOFF_CONTRACT.json",
+    "raw_bytes_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_normalized_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "status_separation": {
+    "LOCAL_REMEDIATION_STATUS": "PASS_LOCAL_A04_CANDIDATE_REMEDIATION",
+    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING (A01@7395186679b6d4e2b672ae4e74f14c384c778d37 VERIFIED; A02@807800777f929ed59db26b3368746701579cd827 / A03@3a5f4c7aef32dec935e128079fcd08bdb66d0da2 / A05@162f792e2d7750d2651d58a2a2839e418bf6ce9f PEER_PENDING)",
+    "GLOBAL_INTEGRATION_STATUS": "OPEN_PENDING_PEERS_AND_A05_JOINT_VERIFICATION"
+  },
   "design_checks": [
     {
-      "check_id": "DC-A04-01",
-      "name": "Handoff Contract SHA-256 & Formal Baseline G Verification",
+      "check_id": "DC-A04-IC02-01",
+      "name": "Fixed Inputs, Parent Commit, A01 Registry & Handoff Contract Hash Verification",
       "category": "GOVERNANCE_PRECONDITION",
       "status": "PASS",
       "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
-      "detail": "Verified origin/main == 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (PR #3 merged 04568dc446fff2b4f5013cbb51876479582069e6) and P04_HANDOFF_CONTRACT.json raw SHA-256 == 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43."
+      "detail": "Verified P02 baseline d45f8e69039cce4f940e86f9213261e368220d6b, governance G 403964bce93a5c38d039c7b7c7b8bc3c05319f9f, A04 parent 3d5339317cff182373dc80e00b60108ea36c0942, A01 CONTRACT.json@73951866 LF-SHA256 == 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6, P04_HANDOFF_CONTRACT.json raw SHA-256 == LF SHA-256 == 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43, and OMEGA_AGENT_P04_IC02_A01.zip CRC + 23/23 SHA256SUMS."
     },
     {
-      "check_id": "DC-A04-02",
-      "name": "Contract & Artifact Schema Completeness Check",
-      "category": "STATIC_CONTRACT_SCHEMA",
+      "check_id": "DC-A04-IC02-02",
+      "name": "3 Owned Canonical Interfaces Alignment Against A01.InterfaceCompatibilityRules",
+      "category": "INTERFACE_NORMALIZATION",
       "status": "PASS",
       "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
-      "detail": "Validated JSON syntax and all required fields across CONTRACT.json (9 required fields x 3 owned interfaces), DEPENDENCIES.json (5 required fields x 10 cross-window dependencies), CHECKS.json (3 required sections), and VERSION.json (6 required fields, non-circular)."
+      "detail": "Normalized A04 owned interfaces to A04.ToolGatewayContract, A04.ContextManagerContract, and A04.StateStoreWALContract (all 1.0.0-candidate), matching peer_windows.A04.owned_interfaces_sync and A01.InterfaceCompatibilityRules without creating a competing registry."
     },
     {
-      "check_id": "DC-A04-03",
-      "name": "Single-Owner Interface Boundary & R4 Symbol Inheritance Check",
-      "category": "STATIC_ARCHITECTURE_BOUNDARY",
+      "check_id": "DC-A04-IC02-03",
+      "name": "8 Consumer Dependencies, 3 Migrated Outbound Constraints, Intra-Window Init Edge & Zero-Semantic-Loss Self-Check",
+      "category": "DEPENDENCY_REMEDIATION",
       "status": "PASS",
       "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
-      "detail": "Confirmed A04 declares ONLY ToolGatewayContract, ContextManagerContract, and StateStoreWALContract; verified every referenced R4 file path and symbol exists verbatim at d45f8e69039cce4f940e86f9213261e368220d6b."
+      "detail": "Verified exact 8 consumer-pull rows in dependencies[] (consumer_window==A04, provider_window!=A04), exact 3 migrated provider rows in outbound_constraints[] (provider_window==A04, consumer_window!=A04), 1 acyclic intra_window_initialization_edges[] entry (A04.ToolGatewayContract -> A04.StateStoreWALContract), all 8 A01-required fields per row, atomic canonical IDs (zero '+'), exact-match ==1.0.0-candidate SemVer, consistent init_required == (relation_type == 'INITIALIZATION'), and 100% preservation of original 3d53393 conflict IDs, commit/blob/SHA-256/file references, and compatibility conditions."
     },
     {
-      "check_id": "DC-A04-04",
-      "name": "Three-Tier State Authority, Cache/Indirect-Write Rules & 4-Phase Recovery Order Check",
-      "category": "STATIC_DESIGN_INVARIANT",
+      "check_id": "DC-A04-IC02-04",
+      "name": "A01 Field Compatibility Matrix 4-Rule Alignment Self-Check",
+      "category": "FIELD_COMPATIBILITY",
       "status": "PASS",
       "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
-      "detail": "Verified explicit separation of authoritative durable state vs. derived cache vs. context view, strict read-only cache admission + write-epoch + conservative indirect-write invalidation, fixed WAL -> checkpoint -> evidence -> context recovery order, 32 KB ceiling, and pinned overflow fail-closed rule."
+      "detail": "Verified all 4 A01_FIELD_COMPATIBILITY_MATRIX.json rules: (1) legacy 4-arg ModelAdapter.decide() preserved + keyword-only context_packet opt-in gated by supports_context_packet=True & attached ContextManager; (2) R0 RETRIEVE_EVIDENCE gated, same-task, consumes step+L2 budget, obeys effective_hard_cap_bytes, fail-closed otherwise; (3) StructuredToolResultEnvelope 1-to-1 call_id wrapping of frozen R4 ToolOutcome (verified exact 10 dataclass fields in contracts.py@d45f8e6, 5 statuses; transparently noting A01@7395186 prose '11 fields' editorial count discrepancy vs its own 3+7=10 schema list) with zero forged cache ToolOutcome; (4) effective_hard_cap_bytes = min(32768, budget.max_input_bytes) == 32000 B default in R4 budget.py + PinnedBudgetOverflowError fail-closed."
     },
     {
-      "check_id": "DC-A04-05",
-      "name": "Epistemic Honesty, R05-CANDIDATE & Immutable Gate Inheritance Check",
-      "category": "STATIC_GOVERNANCE_INVARIANT",
+      "check_id": "DC-A04-IC02-05",
+      "name": "Preserved Open Gates (IC01-CF-05..08), Historical Metrics, R05-CANDIDATE & Immutable Governance Check",
+      "category": "GOVERNANCE_AND_EPISTEMIC_HONESTY",
       "status": "PASS",
       "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
-      "detail": "Verified historical P02-PREP-A04 metrics (92.62% context bytes, 100% key facts, 88.93% checkpoint bytes, 9->0 duplicate calls) carry explicit non-token-conversion prohibition, historical R05 stays CANDIDATE, formal progress stays 18%, and D001-D015/D013/D007 gates remain intact."
+      "detail": "Confirmed IC01-CF-05..08 remain OPEN_P05_GATE (not closed in P04); historical metrics (-92.62% context bytes, 100% key facts, -88.93% checkpoint bytes, 9->0 duplicate calls) carry explicit non-token-conversion prohibition; ContextManager / R05 remains CANDIDATE; D001-D015, IC01-HIST-01 (A03 TECR 22/39 FAIL), IC01-HIST-02, IC01-GOV-01, IC01-UP-01/02 (Layer 2 BLOCKED, 18 tasks NOT_RUN, P03/P08 BLOCKED) and 18% formal progress remain intact."
     },
     {
-      "check_id": "DC-A04-06",
-      "name": "21-Test Repository Governance & Whitelist Regression Suite (Dual-OS Verbatim Evidence)",
+      "check_id": "DC-A04-IC02-06",
+      "name": "Cross-Window Peer Status & Non-Fabrication Check",
+      "category": "PEER_COMPATIBILITY",
+      "status": "PEER_PENDING",
+      "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
+      "detail": "A01@7395186679b6d4e2b672ae4e74f14c384c778d37 is verified IC02-aligned. Remote peer branches for A02 (80780077), A03 (3a5f4c7a), and A05 (162f792e) have not yet delivered IC02 updates; marked PEER_PENDING without waiting or fabricating compatibility. Global 5-window init-DAG cycle gate remains OPEN for central adjudication and A05 joint verification."
+    },
+    {
+      "check_id": "DC-A04-IC02-07",
+      "name": "Live Repository Governance Whitelist & 685 Locked Files Integrity Check",
       "category": "GOVERNANCE_REGRESSION",
-      "status": "PARTIAL_EXTERNAL_HARNESS_FIXTURE_CONFLICT",
-      "command": "python -m unittest tests/validate_p01_specs.py -v",
-      "expected_count": 21,
-      "live_repo_validate_all_windows": "PASS",
-      "live_repo_validate_all_wsl2": "PASS",
-      "windows_ntfs_result": "20/21 PASS, 1 FAIL (test_p04_gov_07: pre-existing design/ causes case-insensitive NTFS merge of Design/ into design/; test_p04_gov_06 PASS)",
-      "wsl2_linux_result": "20/21 PASS, 1 ERROR (test_p04_gov_06: hardcoded os.symlink to design/P04-PRE-A04/DESIGN.md raises FileExistsError on copied live file; test_p04_gov_07 PASS)",
+      "status": "PASS_LIVE_REPO_IC01_GOV_01_OPEN",
+      "command": "python -c \"import pathlib, tests.validate_p01_specs as v; v.validate_all(pathlib.Path('.'))\"",
+      "live_repo_validate_all": "PASS",
+      "tracked_conflict_id": "IC01-GOV-01 / CONF-A04-A01-04",
       "evidence_ref": "design/P04-PRE-A04/VALIDATION.log",
-      "tracked_conflict_id": "CONF-A04-A01-04",
-      "detail": "All 6 live-repo governance tests (TestLiveRepositorySpecs, validating exact 6 files under design/P04-PRE-A04/ and zero locked-file edits), all 8 TestMutationInterception tests, and test_p04_gov_01..05 (19/19) PASS on BOTH Windows and WSL2 Linux; test_p04_gov_06 PASSES on Windows and test_p04_gov_07 PASSES on WSL2 Linux. Both single-OS fixture failures originate in read-only tests/validate_p01_specs.py (04568dc4) lacking shutil.rmtree(root/'design') before isolated mutation setup; A04 strictly did NOT edit tests/validate_p01_specs.py."
+      "detail": "Live validate_all(REPO_ROOT) from read-only tests/validate_p01_specs.py (G=403964bce93a5c38d039c7b7c7b8bc3c05319f9f) PASSES 100%, confirming exact 6 files in design/P04-PRE-A04/ and 0 edits across all 685 historical baseline files. Known mutation-fixture defect in test_p04_gov_04..07 remains recorded OPEN under IC01-GOV-01 without modifying tests/validate_p01_specs.py or initiating governance R3."
     }
   ],
   "runtime_tests": {
     "p04_candidate_runtime_status": "NOT_RUN_DESIGN_STAGE_ONLY",
-    "reason": "P04-PRE-A04 is a candidate architecture and interface design work package ONLY. Zero production src/ runtime code or R4 modifications were performed; integrated runtime verification is deferred to P05.",
+    "reason": "P04-IC02-A04 is a directed candidate interface remediation ONLY. Zero production src/ runtime code or R4 modifications were performed; P02 was not re-run; integrated runtime verification is deferred to P05.",
     "historical_p02_prep_a04_reference_only": {
       "commit": "614b1f7b84d56a5c0f6a0070af4c457ff8a56df8",
       "suite": "tests/p02_prep_a04/test_context_mechanisms.py",
@@ -74,13 +98,13 @@
     "planned_p05_verification_matrix": [
       {
         "test_id": "T-A04-CACHE-INVALIDATION",
-        "target_mechanism": "Read-only cache admission, canonical key normalization, write_epoch invalidation, batch timeout invalidation, 100% write churn",
+        "target_mechanism": "Read-only cache admission, canonical key normalization, write_epoch invalidation, batch timeout invalidation, 100% write churn, zero forged ToolOutcome",
         "status": "NOT_RUN_DEFERRED_TO_P05",
-        "acceptance_invariant": "stale_reads == 0 and unauthorized calls never served from cache"
+        "acceptance_invariant": "stale_reads == 0, unauthorized calls never served from cache, forged_external_tool_outcomes == 0"
       },
       {
         "test_id": "T-A04-CRASH-RECOVERY-4PHASE",
-        "target_mechanism": "Real SIGKILL across before_write / after_write_before_commit / after_commit with WAL -> checkpoint -> evidence -> context order + 4 tamper controls",
+        "target_mechanism": "Real SIGKILL across before_write / after_write_before_commit / after_commit with WAL -> checkpoint -> evidence -> context order + 4 tamper controls (IC01-CF-06)",
         "status": "NOT_RUN_DEFERRED_TO_P05",
         "acceptance_invariant": "duplicate_non_idempotent_effects == 0, 100% context equivalence, 4/4 tamper controls fail-closed"
       },
@@ -98,13 +122,13 @@
       },
       {
         "test_id": "T-A04-EVIDENCE-INTEGRITY",
-        "target_mechanism": "EvidenceAnchor source_sha256 + locator + excerpt_sha256 verification, 4 tamper controls, boundary_nonce framing, 32 KB cap & PINNED_BUDGET_OVERFLOW fail-closed",
+        "target_mechanism": "EvidenceAnchor source_sha256 + locator + excerpt_sha256 verification, 4 tamper controls, boundary_nonce framing, effective_hard_cap_bytes=min(32768, budget.max_input_bytes) & PINNED_BUDGET_OVERFLOW fail-closed",
         "status": "NOT_RUN_DEFERRED_TO_P05",
         "acceptance_invariant": "100% verified citations, 4/4 tamper rejections, 0 control_plane mutations, 0 secret leaks, 0 silent constraint drops"
       },
       {
         "test_id": "T-A04-A03-A05-INTEGRATION",
-        "target_mechanism": "A03 unified verify_contract through ToolGateway.execute() (closing R02/R03) and A05 strict M7 TECR / M_reg accounting separation for evidence_cache_hit & evidence_retrieval",
+        "target_mechanism": "A03 unified verify_contract through A04.ToolGatewayContract.execute() (closing R02/R03 / IC01-HIST-01) and A05 strict M7 TECR / M_reg accounting separation for evidence_cache_hit & evidence_retrieval (IC01-CF-07)",
         "status": "NOT_RUN_DEFERRED_TO_P05",
         "acceptance_invariant": "TECR == 100%, SRVR == 0%, FSR == 0%, M_reg uncorrupted"
       }
@@ -114,14 +138,19 @@
     "design_only": true,
     "src_runtime_implemented": false,
     "r4_modified": false,
+    "p02_rerun": false,
+    "gov_r3_started": false,
+    "p05_started": false,
     "r05_closed": false,
     "r05_current_status": "CANDIDATE",
+    "context_manager_status": "CANDIDATE",
+    "global_pass_claimed": false,
     "official_18_task_benchmark_status": "NOT_RUN",
     "layer2_real_model_status": "BLOCKED",
     "p03_p08_upstream_status": "BLOCKED / GATED BY UPSTREAM",
     "target_hardware_metrics": "UNKNOWN",
     "accepted_rd_progress": "18%",
     "byte_reduction_is_not_real_token_reduction": true,
-    "statement": "All PASS entries under design_checks represent static architecture, schema, and governance validation of candidate design documents ONLY. They DO NOT represent implemented production engineering capabilities, DO NOT pass P05 runtime gates, DO NOT close historical R05 (which remains CANDIDATE), and DO NOT authorize stage PASS or progress increase beyond 18%."
+    "statement": "All PASS entries under design_checks represent static P04-IC02-A04 local candidate remediation checks ONLY. They DO NOT represent implemented production engineering capabilities, DO NOT pass P05 runtime gates (IC01-CF-05..08), DO NOT close historical R05 / IC01-HIST-02 (ContextManager remains CANDIDATE), DO NOT fabricate peer IC02 compatibility (A02/A03/A05 remain PEER_PENDING), and DO NOT declare global PASS or progress increase beyond 18%."
   }
 }
