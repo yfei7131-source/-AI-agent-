@@ -1,0 +1,146 @@
+{
+  "schema_version": "p04-pre-a02-checks/v1.1-ic02-candidate",
+  "window_id": "A02",
+  "work_package": "P04-IC02-A02",
+  "baseline_work_package": "P04-PRE-A02",
+  "a02_remediation_parent_commit": "807800777f929ed59db26b3368746701579cd827",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "authoritative_a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+  "handoff_contract_raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "remediation_status_trio": {
+    "LOCAL_REMEDIATION_STATUS": "LOCAL_REMEDIATION_COMPLETE_CANDIDATE",
+    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+    "GLOBAL_INTEGRATION_STATUS": "OPEN_PENDING_PEERS_AND_A05_GLOBAL_CHECK"
+  },
+  "checker_scope_boundary": "A02 runs ONLY self-checks covering A02 structure, 4->9->16 migration coverage, interface ownership, exact version syntax, field semantics (A01_FIELD_COMPATIBILITY_MATRIX), local intra-window init consistency, historical provenance, and repo isolation. A02 does NOT duplicate a generic SemVer parser, global 5-window DAG checker, or generic cross-window checker (solely owned by A05).",
+  "design_checks": {
+    "description": "Scoped A02 P04-IC02-A02 static self-checks executed from external scratch script (outside repo). Verify candidate design artifact conformance ONLY; MUST NOT be interpreted as runtime acceptance, field behavioral proof, or global PASS.",
+    "summary": {
+      "total": 10,
+      "passed": 10,
+      "failed": 0,
+      "log_reference": "design/P04-PRE-A02/VALIDATION.log"
+    },
+    "items": [
+      {
+        "check_id": "SC-01",
+        "name": "Fixed input provenance, parent commit, A01 LF-SHA256, Handoff raw SHA256 & IC02_A01 ZIP SHA256SUMS",
+        "scope": "Verify parent commit 807800777f929ed59db26b3368746701579cd827, G=403964b, tech=d45f8e6, A01 CONTRACT.json LF-SHA256 7aa01d1b..., P04_HANDOFF_CONTRACT.json raw SHA256 6c3e5ef8..., IC02_A01 ZIP CRC+SHA256SUMS, and zero export vs A01.InterfaceCompatibilityRules conflicts.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-02",
+        "name": "Strict 6-file whitelist & LF regular-file check under design/P04-PRE-A02/",
+        "scope": "Verify exact 6 authorized filenames, zero subdirectories, zero symlinks/junctions, zero .pyc/__pycache__/.git, and LF-only line endings.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-03",
+        "name": "CONTRACT.json canonical 5 A02 interfaces, single-owner boundary, version 1.0.0-candidate & 15 security requirements",
+        "scope": "Verify exact 5 canonical version-free IDs (A02.SecurityPolicy, A02.ApprovalAuthorityContract, A02.BudgetControllerContract, A02.SandboxIsolationContract, A02.ConfinedPathGuardContract), version==1.0.0-candidate, zero peer overlap, and 5-field completeness on all 15 security requirements.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-04",
+        "name": "DEPENDENCIES.json consumer/provider split, 4->9->16 migration coverage, atomic IDs & 8 required fields",
+        "scope": "Verify dependencies[] has ONLY 2 consumer rows (consumer_window==A02, provider_window!=A02), outbound_constraints[] has ONLY provider rows (provider_window==A02, consumer_window!=A02) covering all 4 original groups -> 9 atomic provider targets -> 16 atomic rows, zero '+' compound IDs, all 8 A01 required fields, and relation_type<->init_required consistency.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-05",
+        "name": "Exact version strings (zero prose), intra_window_initialization_edges[] & PEER_PENDING honesty",
+        "scope": "Verify every version_requirement is pure exact match '==1.0.0-candidate' with zero prose/delimiters, intra_window_initialization_edges[] has valid R4 basis and local acyclicity, and A03/A04/A05 historical fixed commits are honestly marked PEER_PENDING (never conflating registry expectations with verified peer delivery).",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-06",
+        "name": "A01_FIELD_COMPATIBILITY_MATRIX security & gate semantics inheritance",
+        "scope": "Verify full inheritance of RETRIEVE_EVIDENCE 7 admission & fail-closed rules, effective_hard_cap_bytes=min(32768,budget.max_input_bytes) (R4 default 32000), frozen ToolOutcome, provider-native 'tools' budget proof gate IC01-CF-08 NOT lifted, and all D001-D015 + IC01-CF-05..08/HIST-01..02/GOV-01/UP-01..02 preserved OPEN/BLOCKED.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-07",
+        "name": "Historical provenance & R4 AST symbol traceability",
+        "scope": "Verify preserved Commit/Blob/SHA256/legacy_alias provenance across CONTRACT.json & DEPENDENCIES.json and AST-verify every r4_source_ref symbol against d45f8e69039cce4f940e86f9213261e368220d6b.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-08",
+        "name": "CHECKS.json trio status separation & non-implementation declaration",
+        "scope": "Verify LOCAL_REMEDIATION_STATUS / PEER_COMPATIBILITY_STATUS / GLOBAL_INTEGRATION_STATUS separation, design vs runtime distinction, 18% progress, and zero global PASS claim.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-09",
+        "name": "VERSION.json non-circular raw/LF SHA-256 verification",
+        "scope": "Verify all required fields, explicit raw vs LF distinction, zero circular self-hash, and byte-for-byte SHA-256 match on all listed files.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      },
+      {
+        "check_id": "SC-10",
+        "name": "Strict repository boundary isolation (zero modifications outside design/P04-PRE-A02/)",
+        "scope": "Verify all 685 baseline G historical files, main, tests/validate_p01_specs.py, src/, R4 code, and peer window directories are 100% untouched.",
+        "status": "EXECUTED_IN_VALIDATION_LOG"
+      }
+    ]
+  },
+  "runtime_tests": {
+    "governance_regression_suite": {
+      "command": "python -m unittest tests/validate_p01_specs.py -v",
+      "expected_test_count": 21,
+      "scope": "Live repository specification checks (6) + adversarial mutation interceptions (8) + P04-GOV-01 design/ whitelist & walk-hardening regressions (7).",
+      "execution_status": "WSL2_EXT4_21_OF_21_PASS__WINDOWS_NTFS_20_OF_21_PASS_1_KNOWN_IC01_GOV_01_FIXTURE_QUIRK_SEE_VALIDATION_LOG",
+      "ic01_gov_01_note": "Frozen tests/validate_p01_specs.py is strictly unmodified (no governance R3 authorized). On case-sensitive WSL2 Ubuntu 24.04 ext4 all 21/21 PASS; on case-insensitive Windows NTFS 20/21 PASS with known IC01-GOV-01 fixture quirk on test_p04_gov_07 subtest 1.",
+      "log_reference": "design/P04-PRE-A02/VALIDATION.log"
+    },
+    "historical_27_a02_security_checks": {
+      "status": "NOT_RERUN_BY_POLICY_INHERITED_FROM_R4",
+      "policy_reason": "P04-IC02-A02 explicitly prohibits rerunning P02 tests; R4 source is 100% unmodified.",
+      "inherited_evidence_ref": "research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md",
+      "inherited_commit": "8030d6a7fff246c78ee049c19720a3d16fbe780f",
+      "inherited_tested_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
+      "inherited_result": "27/27 A02 checks PASS + 53/53 R4 automated tests PASS + 14/14 R4 governance PASS (94/94)"
+    },
+    "p05_formal_runtime_security_tests": {
+      "status": "NOT_RUN_CANDIDATE_DESIGN_ONLY",
+      "reason": "P05 has NOT started; zero production runtime code exists in src/."
+    },
+    "a05_global_cross_window_verification": {
+      "status": "OPEN_DELEGATED_TO_A05",
+      "reason": "Unified SemVer parser, 5-window dynamic init DAG cycle check, and cross-window verification are owned by A05 and run after parallel peer remediation completes."
+    },
+    "layer2_real_model_and_paid_experiments": {
+      "status": "NOT_RUN_BLOCKED",
+      "reason": "Layer 2 remains BLOCKED (cost_usd == 0.0) and official 18 tasks remain NOT_RUN (IC01-UP-02)."
+    }
+  },
+  "non_implementation_declaration": {
+    "implemented_production_runtime": false,
+    "src_directory_modified": false,
+    "historical_r4_modified": false,
+    "governance_r3_started": false,
+    "p05_started": false,
+    "p02_rerun": false,
+    "candidate_design_equals_passed_runtime_gate": false,
+    "global_pass_claimed": false,
+    "self_judged_stage_pass": false,
+    "formal_architecture_frozen": false,
+    "product_release_status": "NOT FROZEN / NOT RELEASED",
+    "accepted_rd_progress": "18%",
+    "inherited_adrs": "D001-D015 (including D007 single-agent-first & D013 hard gates)",
+    "preserved_open_gates": [
+      "IC01-CF-05 (OPEN_P05_GATE: R2 batch_overwrite 3-phase WAL binding)",
+      "IC01-CF-06 (OPEN_P05_GATE: retry accounting & 4-phase WAL-first recovery order)",
+      "IC01-CF-07 (OPEN_P05_GATE: non-M_reg trace event whitelist for evidence_cache_hit / RETRIEVE_EVIDENCE)",
+      "IC01-CF-08 (OPEN_P05_GATE: CancellationToken propagation & provider-native tools byte-level token upper-bound proof)",
+      "IC01-HIST-01 (OPEN_HISTORICAL_FAIL: A03 direct-to-R4 TECR 22/39 FAIL)",
+      "IC01-HIST-02 (OPEN_CANDIDATE: A04 ContextManager CANDIDATE)",
+      "IC01-GOV-01 (OPEN_NO_GOV_R3_AUTHORIZED: validate_p01_specs.py mutation fixture isolation)",
+      "IC01-UP-01 (BLOCKED_BY_UPSTREAM: P03/P08 PROJECT Omega & Omega-H)",
+      "IC01-UP-02 (BLOCKED_EXTERNAL: Layer 2 BLOCKED & official 18 tasks NOT_RUN)"
+    ],
+    "statement": "P04-IC02-A02 delivers targeted candidate design remediation for A02 ONLY. Design alignment and self-checks MUST NOT be equated with runtime acceptance, peer verification, or global PASS."
+  }
+}

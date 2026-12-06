@@ -1,0 +1,48 @@
+========================================================================
+PROJECT OMEGA-AGENT | P04-IC02-R2-A04 MINIMAL PATCH VALIDATION LOG
+Timestamp (UTC): 2026-12-06T15:55:55Z
+Worktree:        D:\OMEGA_AGENT_WORKTREES\A04_P04
+Branch:          agy/p04-pre-a04-context
+Parent Commit:   6049cafafaf2ba5a4df173fa924a06b9258c520d
+========================================================================
+
+--- 1. Fixed Inputs & V3.1 Checker Integrity ---
+[PASS] Governance G:   403964bce93a5c38d039c7b7c7b8bc3c05319f9f
+[PASS] P02 Tech Base:  d45f8e69039cce4f940e86f9213261e368220d6b
+[PASS] A01 Fixed:      7395186679b6d4e2b672ae4e74f14c384c778d37 (CONTRACT LF-SHA256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6)
+[PASS] A02 Fixed:      8f31ceefe1d29aeda35380967dd2e1464e0c5da2
+[PASS] A03 Fixed:      40f202ac7a68eaa510d391fe37abd629dfbcc268
+[PASS] A04 Parent:     6049cafafaf2ba5a4df173fa924a06b9258c520d
+[PASS] A05 Fixed:      1090637439b47bf6b31698e6b205f459d255d159
+[PASS] Handoff V1.2R2: raw==lf SHA-256 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+[PASS] A05 R1 ZIP:     D:\OMEGA_AGENT_DELIVERY\OMEGA_AGENT_P04_IC02_R1_A05.zip (SHA-256 7f615370139f631db7857023aec0c82ce5f9f830e8f41b699195b85f0f5965da, CRC=PASS, 45/45 SHA256SUMS PASS)
+[PASS] V3.1 Checker:   13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf (matches A05@10906374 CHECKS.json verbatim; unmodified)
+[PASS] V3.1 Test File: 9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846 (matches A05@10906374 CHECKS.json verbatim; unmodified)
+
+--- 2. Pre-Patch C03-B Reproduction (Fixed V3.1 on A04@6049cafa) ---
+  [ic02_exact] GLOBAL=FAIL LOCAL(A04)=FAIL errors={'A01': 0, 'A02': 0, 'A03': 0, 'A04': 1, 'A05': 0}
+  [generic]    GLOBAL=FAIL LOCAL(A04)=FAIL errors={'A01': 0, 'A02': 0, 'A03': 0, 'A04': 1, 'A05': 0}
+  Sole blocking defect: UNMATCHED_MANDATORY_INIT_OUTBOUND_CONSTRAINT:A02:outbound_constraints[11](A02.ConfinedPathGuardContract->A04/A04.ToolGatewayContract,relation_type=INITIALIZATION,init_required=True)
+  Pre-patch DAG: edges=24, cycles=[]
+
+--- 3. Minimal Patch 7-Point Acceptance Verification ---
+[PASS] ACC-01: Original 8 consumer dependencies verbatim unchanged; appended exact 9th dependency A02.ConfinedPathGuardContract -> A04.ToolGatewayContract.
+[PASS] ACC-02: 3 owned public interfaces unchanged (CONTRACT.json blob=0ad5b56a0ffb59c2b802e9078d7ca905267974a1 preserved verbatim), 3 outbound_constraints & 1 intra-window init edge verbatim unchanged.
+[PASS] ACC-03: Added dependency matches A02@8f31ceef provider version (1.0.0-candidate) and OUT-A02-07 INITIALIZATION security semantics.
+[PASS] ACC-04: Zero duplicate dependencies, zero unknown interfaces, zero wrong ownership (CW-01/CW-03 errors=[]).
+[PASS] ACC-05: C03-B bidirectional constraint conflict closed (conflicts 1 -> 0; OUT-A02-07 <-> A04.dependencies[8] EXACT_OR_COMPATIBLE; C03-A preserved as non-blocking governance advisory).
+[PASS] ACC-06: Dynamic 5-window init DAG built dynamically from real declarations (hardcoded_topology_used=False, edges 24 -> 25, cycles=[], windows=['A01', 'A02', 'A03', 'A04', 'A05']).
+[PASS] ACC-07: Zero degradation of immutable gates (D001-D015, D007, D013, IC01-CF-05..08 OPEN, HIST-01 FAIL, HIST-02 CANDIDATE, GOV-01 OPEN, UP-01/02 BLOCKED, 18% progress).
+[NOTE] DESIGN.md minimal sync: Only Section 1.1 lines 38-47 updated ('仅 8 条' -> '共 9 条' + A02.ConfinedPathGuardContract bullet) to resolve explicit textual conflict with added dependency.
+
+--- 4. Live Repository Governance Whitelist Check (validate_all) ---
+[PASS] tests/validate_p01_specs.py::validate_all(REPO_ROOT) PASS (685 G-baseline files untouched; IC01-GOV-01 preserved OPEN without governance R3).
+
+--- 5. Write Scope & Diff Boundary Audit ---
+  Modified files vs parent 6049caf (pre-VERSION.json): ['design/P04-PRE-A04/CHECKS.json', 'design/P04-PRE-A04/DEPENDENCIES.json', 'design/P04-PRE-A04/DESIGN.md']
+  CONTRACT.json: UNMODIFIED (blob 0ad5b56a0ffb59c2b802e9078d7ca905267974a1)
+  VERSION.json:  updated LAST (non-circular, excludes VERSION.json and future commit SHA).
+========================================================================
+PRE-COMMIT TARGETED REGRESSION SUMMARY: C03-B CLOSED | A04 LOCAL PASS | CW-03 PASS (55 consumer deps, 25 acyclic init edges, 0 conflicts)
+Post-commit full CW-01..CW-09 joint verification against the committed A04 SHA is executed immediately after push and packaged in OMEGA_AGENT_P04_IC02_R2_A04.zip.
+========================================================================

@@ -1,0 +1,80 @@
+{
+  "schema_version": "p04-window-version/v1.1-ic02-candidate",
+  "work_package": "P04-IC02-A03",
+  "baseline_work_package": "P04-PRE-A03",
+  "window_id": "A03",
+  "execution_window": "OMEGA-AGENT-A03-智能决策机制",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "technical_baseline_tree": "e44e6c4652d7bf73c84ddba87b86b30091996be5",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "governance_approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543",
+  "a03_parent_commit": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
+  "a01_authoritative_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+  "a01_authoritative_contract_raw_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+  "a01_authoritative_contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+  "fixed_peer_candidate_commits": {
+    "A02": "807800777f929ed59db26b3368746701579cd827",
+    "A04": "3d5339317cff182373dc80e00b60108ea36c0942",
+    "A05": "162f792e2d7750d2651d58a2a2839e418bf6ce9f"
+  },
+  "handoff_contract_source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip::P04_HANDOFF_CONTRACT.json",
+  "handoff_contract_raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "handoff_contract_lf_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "a01_delivery_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_A01.zip",
+  "a01_delivery_zip_raw_sha256": "9923a859bf901a3b3a11b83826d5d2cdd90f0ef69ca864ec8b7611dd38071b3e",
+  "delivery_branch": "agy/p04-pre-a03-planning",
+  "delivery_version": "0.1.0-p04-candidate",
+  "delivery_version_note": "A03 owned interface versions are strictly kept at 0.1.0-p04-candidate without artificial version bumping prior to 39/39 TECR closure.",
+  "non_circularity_note": "VERSION.json is updated last among content files and records exact raw-byte and LF-normalized SHA-256 digests of the 4 core design/contract files and immutable upstream baselines ONLY; VERSION.json itself and VALIDATION.log are NEVER self-hashed here and are hashed externally in SHA256SUMS.txt inside OMEGA_AGENT_P04_IC02_A03.zip, while commit/tree/blob SHAs are recorded in DELIVERY_COMMIT_RECEIPT.json.",
+  "status_triad": {
+    "LOCAL_REMEDIATION_STATUS": "PASS_LOCAL_A03_CANDIDATE",
+    "PEER_COMPATIBILITY_STATUS": "A01_ALIGNED__A02_A04_A05_PEER_PENDING",
+    "GLOBAL_INTEGRATION_STATUS": "OPEN_NOT_PASS_PENDING_A05_JOINT_VERIFICATION_AND_CENTRAL_GATE"
+  },
+  "source_files_raw_sha256": {
+    "design/P04-PRE-A03/DESIGN.md": "569377ac41dbb21a90608a82833d18c485c5687f5a6542113b8184ef0aeb56f8",
+    "design/P04-PRE-A03/CONTRACT.json": "67898589d500db43c4b36b71baa4dce9d4f49fd8dd2cedac97137e85a44ed3bb",
+    "design/P04-PRE-A03/DEPENDENCIES.json": "777891be46b8ba798e65d25f8c4753856b1a91526846996c9b2d6c2b9a3cfb86",
+    "design/P04-PRE-A03/CHECKS.json": "b55fd6061dd724d0c931bcdc8ad7d8516c3043a704e3bdc7b270389649d61330",
+    "experiments/P02-01/runner/contracts.py": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+    "tests/validate_p01_specs.py": "1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0",
+    "research/P02-IC01-A05/REMAINING_ISSUES.md": "d78652963e4e97783000d109601ecd51ff6a2d2af2f19e8d30e38bd068c0f563",
+    "experiments/P02-PREP-A03/preregistration.json": "0ce7cc1ade6e8f508dec1114c56867d9037d59bc7b934dd45beef9422dce5de5",
+    "73951866:design/P04-PRE-A01/CONTRACT.json": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "73951866:design/P04-PRE-A01/DEPENDENCIES.json": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834"
+  },
+  "source_files_lf_sha256": {
+    "design/P04-PRE-A03/DESIGN.md": "569377ac41dbb21a90608a82833d18c485c5687f5a6542113b8184ef0aeb56f8",
+    "design/P04-PRE-A03/CONTRACT.json": "67898589d500db43c4b36b71baa4dce9d4f49fd8dd2cedac97137e85a44ed3bb",
+    "design/P04-PRE-A03/DEPENDENCIES.json": "777891be46b8ba798e65d25f8c4753856b1a91526846996c9b2d6c2b9a3cfb86",
+    "design/P04-PRE-A03/CHECKS.json": "b55fd6061dd724d0c931bcdc8ad7d8516c3043a704e3bdc7b270389649d61330",
+    "experiments/P02-01/runner/contracts.py": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+    "tests/validate_p01_specs.py": "1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0",
+    "research/P02-IC01-A05/REMAINING_ISSUES.md": "d78652963e4e97783000d109601ecd51ff6a2d2af2f19e8d30e38bd068c0f563",
+    "experiments/P02-PREP-A03/preregistration.json": "0ce7cc1ade6e8f508dec1114c56867d9037d59bc7b934dd45beef9422dce5de5",
+    "73951866:design/P04-PRE-A01/CONTRACT.json": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "73951866:design/P04-PRE-A01/DEPENDENCIES.json": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834"
+  },
+  "governance_state_snapshot": {
+    "accepted_rd_progress": "18%",
+    "a03_on_r4_historical_tecr": "22/39 (17/39 FAIL)",
+    "defects_r02_r03_r04_status": "OPEN_DESIGNED_NOT_CLOSED_FAIL",
+    "a04_context_manager_status": "CANDIDATE",
+    "real_model_intelligence_status": "UNKNOWN",
+    "layer2_real_model": "BLOCKED",
+    "official_18_tasks": "NOT_RUN",
+    "p03_p08": "BLOCKED / GATED BY UPSTREAM",
+    "ic01_open_gates": [
+      "IC01-CF-05",
+      "IC01-CF-06",
+      "IC01-CF-07",
+      "IC01-CF-08",
+      "IC01-HIST-01",
+      "IC01-HIST-02",
+      "IC01-GOV-01",
+      "IC01-UP-01",
+      "IC01-UP-02"
+    ],
+    "product_release_status": "NOT FROZEN / NOT RELEASED"
+  }
+}

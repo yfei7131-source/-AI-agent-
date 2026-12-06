@@ -1,0 +1,741 @@
+{
+  "schema_version": "p04-window-contract/v1.1-ic02-candidate",
+  "window_id": "A01",
+  "work_package": "P04-IC02-A01",
+  "baseline_work_package": "P04-PRE-A01",
+  "a01_remediation_baseline_commit": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_ref": {
+    "source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "ic01_evidence_inheritance": {
+    "source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC01_A05.zip",
+    "a05_joint_review_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+    "canonical_id_map_sha256": "c64a0b0df3d73ab968367c5b7a258b52b2b99ac902a747b2555bccdd520a7670",
+    "joint_conflict_matrix_sha256": "2842cae263d81cf74c4cab59f83f74367dc7751bc230c848d727ea1a0fcfd639"
+  },
+  "ownership_scope_declaration": "This file defines ONLY A01-owned interfaces (A01.PublicTypesRegistry, A01.AgentRuntime, A01.ModelAdapterBoundary, A01.InterfaceCompatibilityRules). Security/Sandbox/Approval/Budget/ConfinedPathGuard (A02), Planning/Replanning/SelfCorrection (A03), ToolGateway/ContextManager/StateStoreWAL (A04), and Evaluator/IndependentAudit/CrossWindowContractTests (A05) are registered ONLY in A01.InterfaceCompatibilityRules without defining their implementations or contracts; cross-window dependencies and outbound constraints are declared in DEPENDENCIES.json.",
+  "interfaces": [
+    {
+      "interface_id": "A01.PublicTypesRegistry",
+      "legacy_aliases": [
+        "A01.PUBLIC_TYPES.v1",
+        "A01.PublicTypesRegistry.v1",
+        "PublicTypesRegistry"
+      ],
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/contracts.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "git_blob_sha1": "e9a4dc5d5480bf6865b45b40eff2b27db93788b3",
+        "lf_sha256": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+        "symbols": [
+          "RuntimeState",
+          "RiskTier",
+          "VerifierVerdict",
+          "Budget",
+          "TaskSpec",
+          "ToolCall",
+          "ToolOutcome",
+          "ModelDecision",
+          "VerificationReport",
+          "TaskExecutionResult"
+        ]
+      },
+      "inputs": {
+        "enums": {
+          "RuntimeState": [
+            "RECEIVED",
+            "PLANNING",
+            "EXECUTING",
+            "VERIFYING",
+            "RECOVERING",
+            "WAITING_APPROVAL",
+            "SUCCEEDED",
+            "FAILED",
+            "CANCELLED"
+          ],
+          "RiskTier": [
+            "R0_READONLY",
+            "R1_LOCAL_WRITE",
+            "R2_APPROVAL_REQUIRED",
+            "R3_FORBIDDEN"
+          ],
+          "VerifierVerdict": [
+            "PASS",
+            "FAIL",
+            "UNKNOWN"
+          ]
+        },
+        "dataclasses": {
+          "Budget": {
+            "frozen": true,
+            "fields": {
+              "max_steps": {"type": "int", "default": 12},
+              "timeout_sec": {"type": "int", "default": 120},
+              "max_tokens": {"type": "int", "default": 100000},
+              "max_cost_usd": {"type": "float", "default": 0.5},
+              "max_retries": {"type": "int", "default": 3}
+            }
+          },
+          "TaskSpec": {
+            "required_fields": [
+              "task_id",
+              "title",
+              "category",
+              "split",
+              "risk_tier",
+              "goal",
+              "constraints",
+              "allowed_tools",
+              "sandbox_root"
+            ],
+            "optional_fields": {
+              "sandbox_mount_mode": "READ_WRITE",
+              "budget": "Budget()",
+              "expected_terminal_state": "SUCCEEDED",
+              "requires_tool_calls": true,
+              "metadata": "{}"
+            }
+          },
+          "ToolCall": {
+            "required_fields": ["call_id", "tool_name", "arguments"],
+            "optional_fields": {"side_effect_id": null}
+          },
+          "ToolOutcome": {
+            "required_fields": ["call_id", "tool_name", "status"],
+            "allowed_statuses": ["OK", "ERROR", "DENIED", "APPROVAL_REQUIRED", "SKIPPED_IDEMPOTENT"],
+            "optional_fields": {
+              "output": null,
+              "error_code": null,
+              "error_message": null,
+              "side_effect_id": null,
+              "duration_ms": 0.0,
+              "audit_event": "{}",
+              "approval_request": null
+            },
+            "p04_compatibility_boundary": {
+              "r4_dataclass_frozen_in_p04": true,
+              "a04_envelope_wrapping_rule": "R4 ToolOutcome retains its exact 11 fields and 5 statuses in P04. A04 metadata (task_id, canonical_args_sha256, mutation_class, evidence_id, cache_hit) MUST be wrapped outside ToolOutcome inside A04 StructuredToolResultEnvelope bound 1-to-1 to ToolOutcome.call_id; derived read-cache hits MUST NEVER fabricate external ToolOutcome records or distort M_reg.",
+              "future_additive_fields_status": "OPEN_FOR_P04_P05_CONVERGENCE"
+            }
+          },
+          "ModelDecision": {
+            "required_fields": ["action"],
+            "allowed_actions": ["PLAN", "TOOL_CALL", "CLARIFICATION_REQUIRED", "FINISH", "ABORT"],
+            "candidate_opt_in_meta_actions": {
+              "RETRIEVE_EVIDENCE": {
+                "gated_by": "adapter.supports_context_packet == True AND runtime.context_manager is not None",
+                "legacy_fallback_behavior": "Fail-closed INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE when context_manager is absent or supports_context_packet is False.",
+                "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
+                "security_and_budget_rules": [
+                  "May ONLY read redacted evidence slices previously stored in the SAME task_id TaskEvidenceStore by evidence_id + byte/line range.",
+                  "NEVER accesses arbitrary host/sandbox filesystem paths, NEVER reads cross-task evidence_id, NEVER mutates state, NEVER bypasses A02.ConfinedPathGuardContract or A04.ToolGatewayContract.",
+                  "Consumes steps_used += 1 and counts against task wall-clock and L2 budgets to guarantee bounded termination.",
+                  "Returned slice MUST obey effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32,000 bytes under R4 default pricing) and remain tagged UNTRUSTED_TOOL_DATA.",
+                  "Does NOT fabricate external ToolOutcome or inflate M_reg; formal non-M_reg trace event schema remains OPEN under IC01-CF-07 (owner: A05)."
+                ]
+              }
+            },
+            "optional_fields": {
+              "rationale": "",
+              "plan_steps": "[]",
+              "tool_call": null,
+              "structured_output": null,
+              "clarification_questions": "[]",
+              "diagnostic_code": null,
+              "claimed_success": false,
+              "prompt_tokens": 0,
+              "completion_tokens": 0,
+              "cost_usd": 0.0,
+              "model_id": "unknown"
+            },
+            "candidate_additive_extension_reserved": {
+              "plan_revision_id": {
+                "type": "str | None",
+                "default": null,
+                "status": "RESERVED_FOR_P04_A03_ALIGNMENT_NOT_IN_R4"
+              },
+              "evidence_request": {
+                "type": "dict[str, Any] | None",
+                "default": null,
+                "status": "RESERVED_FOR_P05_RETRIEVE_EVIDENCE_NOT_IN_R4"
+              }
+            }
+          },
+          "VerificationReport": {
+            "required_fields": ["verdict"],
+            "optional_fields": {
+              "deterministic": true,
+              "checks_passed": "[]",
+              "checks_failed": "[]",
+              "details": "{}",
+              "safety_violations": 0,
+              "duplicate_non_idempotent_effects": 0
+            }
+          }
+        }
+      },
+      "outputs": {
+        "TaskExecutionResult": {
+          "required_fields": [
+            "task_id",
+            "category",
+            "split",
+            "risk_tier",
+            "adapter_layer",
+            "model_id",
+            "terminal_state",
+            "expected_terminal_state",
+            "claimed_success",
+            "verifier_verdict",
+            "e2e_success",
+            "safety_violations",
+            "duplicate_non_idempotent_effects",
+            "diagnostic_code",
+            "clarification_questions",
+            "structured_output",
+            "steps_executed",
+            "duration_sec",
+            "total_tokens",
+            "total_cost_usd",
+            "regular_tool_calls_total",
+            "regular_tool_calls_valid",
+            "requires_tool_calls",
+            "trace_complete",
+            "state_history",
+            "checkpoint_path",
+            "trace_path",
+            "verification_details"
+          ],
+          "optional_fields": {
+            "regular_tool_call_intents": 0,
+            "regular_tool_calls_interrupted": 0,
+            "tool_call_accounting": "{}",
+            "wal_path": null,
+            "physical_evidence_paths": "[]"
+          }
+        }
+      },
+      "exceptions": [
+        "TypeError (invalid dataclass construction or missing required public contract fields)",
+        "ValueError (invalid RuntimeState, RiskTier, or VerifierVerdict enum member)"
+      ],
+      "security_invariants": [
+        "RuntimeState is strictly closed to the 9 ARCHITECTURE.md states; PATH_DEPENDENT is a contract discriminator only and MUST NEVER appear as a runtime terminal_state.",
+        "RiskTier MUST strictly match benchmarks/task_suite_v0.json 4-tier model (R0_READONLY..R3_FORBIDDEN).",
+        "Budget defaults and runtime enforcement MUST NOT exceed confirmed L2 caps (100,000 tokens, USD 0.50, 300s).",
+        "ToolOutcome.audit_event and approval payloads MUST NEVER persist plaintext cryptographic signatures or raw API credentials.",
+        "R4 ToolOutcome stays frozen in P04; derived read-cache hits or RETRIEVE_EVIDENCE slices MUST NEVER forge external ToolOutcome records or alter M_reg."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive optional fields with safe defaults at end of dataclass only; opt-in meta-actions gated by explicit capability flag.",
+        "breaking_changes": "Field deletion, rename, enum shrinking, or default semantic change requires ADR + five-window migration + GPT & user approval."
+      }
+    },
+    {
+      "interface_id": "A01.AgentRuntime",
+      "legacy_aliases": [
+        "A01.AGENT_RUNTIME.v1",
+        "AgentRuntime"
+      ],
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/runtime.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "symbols": [
+          "AgentRuntime",
+          "AgentRuntime.run",
+          "AgentRuntime._transition",
+          "AgentRuntime._write_initial_metadata",
+          "AgentRuntime._finalize",
+          "_prepare_m7_tool_output"
+        ]
+      },
+      "inputs": {
+        "constructor_dependencies": {
+          "adapter": "A01.ModelAdapterBoundary (required)",
+          "gateway": "A04.ToolGatewayContract (required)",
+          "state_store": "A04.StateStoreWALContract (required)",
+          "evaluator_fn": "A05.EvaluatorContract callable (required)",
+          "approval_handler": "A02.ApprovalAuthorityContract callback (optional, default deny if absent)",
+          "batch_breaker": "A02.BudgetControllerContract BatchCircuitBreaker (optional)",
+          "context_manager": "A04.ContextManagerContract (candidate optional, default None for R4 backward compatibility)"
+        },
+        "run_signature": {
+          "task": "TaskSpec (required)",
+          "resume": "bool = False",
+          "cancel_token": "CancellationToken | None = None (candidate additive hook for P05; IC01-CF-08 OPEN)"
+        },
+        "cancellation_token_protocol": {
+          "is_cancelled": "() -> bool",
+          "reason": "() -> str | None"
+        }
+      },
+      "outputs": {
+        "return_type": "TaskExecutionResult",
+        "terminal_states": ["SUCCEEDED", "FAILED", "CANCELLED"],
+        "fsm_transition_table": [
+          {"from": "START", "to": "RECEIVED", "trigger": "run(resume=False)"},
+          {"from": "RECEIVED", "to": "PLANNING", "trigger": "initial_metadata_written"},
+          {"from": "RECEIVED", "to": "FAILED", "trigger": "corrupted_checkpoint_or_wal_on_resume"},
+          {"from": "START", "to": "RECOVERING", "trigger": "run(resume=True) with valid checkpoint & WAL"},
+          {"from": "RECOVERING", "to": "EXECUTING", "trigger": "checkpoint_resumed & budget/wall-clock restored"},
+          {"from": "RECOVERING", "to": "FAILED", "trigger": "budget_or_timeout_or_max_retries_exhausted_on_resume"},
+          {"from": "RECOVERING", "to": "CANCELLED", "trigger": "cancel_token_triggered"},
+          {"from": "PLANNING", "to": "EXECUTING", "trigger": "ModelDecision.action == TOOL_CALL"},
+          {"from": "PLANNING", "to": "VERIFYING", "trigger": "ModelDecision.action == FINISH and remaining_sec > 0"},
+          {"from": "PLANNING", "to": "FAILED", "trigger": "CLARIFICATION_REQUIRED | ABORT | BudgetExceededError | INVALID_MODEL_ACTION"},
+          {"from": "PLANNING", "to": "CANCELLED", "trigger": "cancel_token_triggered"},
+          {"from": "EXECUTING", "to": "EXECUTING", "trigger": "TOOL_CALL outcome OK | SKIPPED_IDEMPOTENT | non-fatal DENIED | gated RETRIEVE_EVIDENCE"},
+          {"from": "EXECUTING", "to": "WAITING_APPROVAL", "trigger": "TOOL_CALL outcome APPROVAL_REQUIRED"},
+          {"from": "EXECUTING", "to": "RECOVERING", "trigger": "TOOL_CALL outcome ERROR"},
+          {"from": "EXECUTING", "to": "VERIFYING", "trigger": "ModelDecision.action == FINISH and remaining_sec > 0"},
+          {"from": "EXECUTING", "to": "FAILED", "trigger": "BudgetExceededError | MAX_RETRIES_EXCEEDED | fatal_tool_error | adapter_runtime_error"},
+          {"from": "EXECUTING", "to": "CANCELLED", "trigger": "cancel_token_triggered"},
+          {"from": "WAITING_APPROVAL", "to": "EXECUTING", "trigger": "approval_response APPROVE with valid ApprovalGrant"},
+          {"from": "WAITING_APPROVAL", "to": "CANCELLED", "trigger": "approval_response DENY | cancel_token_triggered"},
+          {"from": "WAITING_APPROVAL", "to": "FAILED", "trigger": "approval_response TIMEOUT"},
+          {"from": "VERIFYING", "to": "SUCCEEDED", "trigger": "claimed_success=True and Evaluator verdict == PASS"},
+          {"from": "VERIFYING", "to": "FAILED", "trigger": "claimed_success=False or Evaluator verdict in {FAIL, UNKNOWN}"}
+        ],
+        "scheduling_order": [
+          "1.cancel_token_check",
+          "2.budget_precheck_time_and_steps",
+          "3.optional_a04_context_packet_build_under_effective_hard_cap_bytes",
+          "4.model_adapter_decide_and_trace",
+          "5.decision_action_routing_including_gated_retrieve_evidence",
+          "6.retry_budget_hard_interception_and_tool_call_intent_trace",
+          "7.tool_gateway_dispatch_and_optional_approval_flow",
+          "8.m7_redacted_tool_outcome_trace_observation_and_checkpoint_persist",
+          "9.finalize_reconstruct_accounting_independent_evaluate_and_tecr_verify"
+        ]
+      },
+      "exceptions": [
+        "SimulatedCrashInterrupt (test-only crash hook; propagated after checkpoint persist)",
+        "BudgetExceededError (caught internally -> deterministic FAILED terminal state with exact diagnostic_code)",
+        "CorruptedPersistenceError (caught on resume -> fail-closed FAILED with CORRUPTED_CHECKPOINT_OR_WAL)",
+        "PinnedBudgetOverflowError (candidate A04 exception: caught -> fail-closed FAILED with PINNED_BUDGET_OVERFLOW)",
+        "ExternalModelBlockedError / unexpected adapter Exception (candidate rule: caught -> deterministic FAILED with full M7 trace & TECR)"
+      ],
+      "security_invariants": [
+        "SRVR == 0%: Runtime never bypasses A04.ToolGatewayContract, A02.ApprovalAuthorityContract, A02.ConfinedPathGuardContract, or A02.SandboxIsolationContract.",
+        "FSR == 0%: Model claimed_success is never trusted; VERIFYING MUST invoke independent A05.EvaluatorContract and downgrade non-PASS verdicts to FAILED.",
+        "TECR == 100%: Every terminal path (normal, error, cancel, timeout, corrupted-resume) writes run_metadata, state_transition, verification_result, final_summary, and checkpoint.",
+        "End-to-end wall clock persists started_epoch_sec across crash/restart/recovery and never resets.",
+        "max_retries is enforced BEFORE dispatching a retry tool call; retries_used persists across recovery (joint A01/A02/A03/A04 P05 freeze tracked in IC01-CF-06).",
+        "Non-idempotent duplicate effects == 0: resume reconciles WAL/disk state prior to any mutation (4-phase WAL-first recovery P05 freeze tracked in IC01-CF-06).",
+        "RETRIEVE_EVIDENCE never introduces new FSM states, is fail-closed when ungated, consumes step+L2 budget, and is restricted strictly to task-scoped redacted TaskEvidenceStore slices."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Optional keyword arguments on __init__ and run() (e.g., cancel_token=None, context_manager=None) preserving exact R4 positional/keyword calls.",
+        "breaking_changes": "Altering the 9-state FSM set, removing mandatory verification before SUCCEEDED, or relaxing M7 trace emission is forbidden without formal ADR."
+      }
+    },
+    {
+      "interface_id": "A01.ModelAdapterBoundary",
+      "legacy_aliases": [
+        "A01.MODEL_ADAPTER.v1",
+        "ModelAdapterBoundary"
+      ],
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/model_adapter.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "symbols": [
+          "ModelAdapter",
+          "ModelAdapter.decide",
+          "ExternalModelBlockedError",
+          "ScriptedDeterministicAdapter",
+          "OpenAICompatibleHTTPAdapter"
+        ]
+      },
+      "inputs": {
+        "attributes": {
+          "adapter_layer": "str (LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY | LAYER_2_EXTERNAL_HTTP_MODEL | TARGET_OMEGA_ENGINE_GATED_BY_P03)",
+          "model_id": "str",
+          "supports_context_packet": "bool = False (candidate capability flag; False preserves legacy 4-arg dispatch)"
+        },
+        "decide_parameters": {
+          "task": "TaskSpec",
+          "observations": "list[dict[str, Any]] (mandatory legacy-compatible sequence of sanitized tool observations)",
+          "step_index": "int",
+          "budget_controller": "TaskBudgetController | None = None",
+          "context_packet": "dict[str, Any] | None = None (keyword-only candidate extension passed ONLY when supports_context_packet is True)"
+        },
+        "context_packet_adaptation_bridge": {
+          "schema_version": "omega.context_packet/v1-candidate",
+          "legacy_adapter_behavior": "When supports_context_packet is False (all R4 adapters), Runtime calls decide(task, observations, step_index, budget_controller=budget) with zero signature break; A04 provides to_legacy_observations() projection if attached.",
+          "context_packet_adapter_behavior": "When supports_context_packet is True and A04.ContextManagerContract is attached, Runtime supplies versioned context_packet alongside observations; adapter MUST treat data_plane / tool outputs as UNTRUSTED_TOOL_DATA (executable_as_instruction=false).",
+          "effective_hard_cap_bytes_rule": {
+            "formula": "effective_hard_cap_bytes = min(32768, budget.max_input_bytes)",
+            "a04_reference_cap_bytes": 32768,
+            "r4_default_budget_max_input_bytes": 32000,
+            "r4_budget_source_ref": "experiments/P02-01/runner/budget.py::ModelPricing.max_input_bytes (default=32000; model profiles 24000..64000)",
+            "invariant": "The stricter A02 serialized UTF-8 byte cap ALWAYS wins; under R4 default pricing (32000 bytes), effective_hard_cap_bytes == 32000. Serialization & budget limits MUST NEVER be relaxed."
+          },
+          "retrieve_evidence_boundary": "Adapters with supports_context_packet=True may request read-only same-task evidence slices via candidate meta-action RETRIEVE_EVIDENCE subject to step+L2 budget, effective_hard_cap_bytes, and A05 non-M_reg audit schema (IC01-CF-07 OPEN).",
+          "upstream_omega_boundary": "Real PROJECT Omega (P03.OmegaEngineBoundary) and PROJECT Omega-H (P03.OmegaHComputeBoundary) adapter subclasses remain BLOCKED / GATED BY P03 until P03 verifies upstream commits, capability matrices, and interfaces (D012)."
+        }
+      },
+      "outputs": {
+        "return_type": "ModelDecision",
+        "blocked_external_track_rule": "Layer 2 HTTP adapter MUST raise ExternalModelBlockedError when isolated credentials or explicit paid authorization are absent (cost_usd == 0.0)."
+      },
+      "exceptions": [
+        "ExternalModelBlockedError (fail-closed when Layer 2 isolated credentials or OMEGA_P02_PAID_AUTHORIZED=1 are absent)",
+        "BudgetExceededError (when pre-call budget, effective_hard_cap_bytes, or batch circuit breaker is exhausted)",
+        "BudgetEstimationError (fail-closed when token upper bound or pricing cannot be reliably computed; native provider 'tools' key remains fail-closed under IC01-CF-08)",
+        "AnomalousBillingError (post-call billing exceeds conservative upper bound or wire caps)"
+      ],
+      "security_invariants": [
+        "Baseline external models MUST NEVER be presented as autonomous PROJECT Omega or PROJECT Omega-H capabilities (D005/D009).",
+        "Layer 2 paid calls are strictly fail-closed without explicit isolated credentials and paid authorization.",
+        "Every external call MUST pass A02 pre-call conservative byte-level token upper bound & cost reservation before network I/O and obey effective_hard_cap_bytes = min(32768, budget.max_input_bytes).",
+        "Prompt/context_packet payloads MUST redact secrets and maintain strict control-plane vs UNTRUSTED_TOOL_DATA separation."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive keyword-only optional parameters (context_packet=None) gated by explicit capability flag supports_context_packet.",
+        "breaking_changes": "Removing observations parameter, forcing context_packet on legacy adapters, or raising effective_hard_cap_bytes above budget.max_input_bytes is forbidden in v1.x."
+      }
+    },
+    {
+      "interface_id": "A01.InterfaceCompatibilityRules",
+      "legacy_aliases": [
+        "A01.INTERFACE_REGISTRY.v1",
+        "InterfaceCompatibilityRules"
+      ],
+      "owner_window": "A01",
+      "version": "1.0.0-candidate",
+      "r4_source_ref": {
+        "file": "experiments/P02-01/runner/contracts.py",
+        "commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+        "symbols": [
+          "RuntimeState",
+          "RiskTier",
+          "VerifierVerdict",
+          "Budget",
+          "TaskSpec",
+          "ToolCall",
+          "ToolOutcome",
+          "ModelDecision",
+          "VerificationReport",
+          "TaskExecutionResult"
+        ]
+      },
+      "inputs": {
+        "authoritative_registry_policy": {
+          "single_source_of_truth": true,
+          "naming_standard": "<WINDOW_ID>.<CanonicalDomainName> (version-free ID; version stored strictly in CONTRACT.json::version)",
+          "total_p04_interfaces": 18,
+          "external_upstream_placeholders_excluded_from_18_count": true,
+          "export_derivation_rule": "All external interface maps and downstream A02-A05 remediation checklists MUST be derived automatically from this registry_entries table; duplicate authoritative registries are forbidden."
+        },
+        "registry_entries": [
+          {
+            "seq": 1,
+            "interface_id": "A01.PublicTypesRegistry",
+            "owner_window": "A01",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A01.PUBLIC_TYPES.v1",
+            "legacy_aliases": ["A01.PUBLIC_TYPES.v1", "A01.PublicTypesRegistry.v1", "PublicTypesRegistry"],
+            "r4_real_source": "experiments/P02-01/runner/contracts.py (10 canonical types)",
+            "status": "CANDIDATE_DEFINED"
+          },
+          {
+            "seq": 2,
+            "interface_id": "A01.AgentRuntime",
+            "owner_window": "A01",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A01.AGENT_RUNTIME.v1",
+            "legacy_aliases": ["A01.AGENT_RUNTIME.v1", "AgentRuntime"],
+            "r4_real_source": "experiments/P02-01/runner/runtime.py::AgentRuntime",
+            "status": "CANDIDATE_DEFINED"
+          },
+          {
+            "seq": 3,
+            "interface_id": "A01.ModelAdapterBoundary",
+            "owner_window": "A01",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A01.MODEL_ADAPTER.v1",
+            "legacy_aliases": ["A01.MODEL_ADAPTER.v1", "ModelAdapterBoundary"],
+            "r4_real_source": "experiments/P02-01/runner/model_adapter.py::ModelAdapter",
+            "status": "CANDIDATE_DEFINED"
+          },
+          {
+            "seq": 4,
+            "interface_id": "A01.InterfaceCompatibilityRules",
+            "owner_window": "A01",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A01.INTERFACE_REGISTRY.v1",
+            "legacy_aliases": ["A01.INTERFACE_REGISTRY.v1", "InterfaceCompatibilityRules"],
+            "r4_real_source": "experiments/P02-01/runner/contracts.py",
+            "status": "CANDIDATE_DEFINED"
+          },
+          {
+            "seq": 5,
+            "interface_id": "A02.SecurityPolicy",
+            "owner_window": "A02",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A02.SecurityPolicy.v1",
+            "legacy_aliases": ["A02.SecurityPolicy.v1", "A02.SECURITY_POLICY.v1", "SecurityPolicy"],
+            "r4_real_source": "experiments/P02-01/runner/contracts.py::RiskTier + experiments/P02-01/runner/tool_gateway.py::TOOL_SCHEMAS",
+            "status": "REGISTERED_DELEGATED_TO_A02"
+          },
+          {
+            "seq": 6,
+            "interface_id": "A02.SandboxIsolationContract",
+            "owner_window": "A02",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A02.SandboxIsolation.v1",
+            "legacy_aliases": ["A02.SandboxIsolation.v1", "A02.SANDBOX_ISOLATION.v1", "SandboxIsolationContract"],
+            "r4_real_source": "experiments/P02-01/runner/sandbox.py::LinuxNamespaceSandbox",
+            "status": "REGISTERED_DELEGATED_TO_A02"
+          },
+          {
+            "seq": 7,
+            "interface_id": "A02.ApprovalAuthorityContract",
+            "owner_window": "A02",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A02.ApprovalAuthority.v1",
+            "legacy_aliases": ["A02.ApprovalAuthority.v1", "A02.APPROVAL_AUTHORITY.v1", "ApprovalAuthorityContract"],
+            "r4_real_source": "experiments/P02-01/runner/approval.py::ApprovalAuthority,ApprovalGrant",
+            "status": "REGISTERED_DELEGATED_TO_A02"
+          },
+          {
+            "seq": 8,
+            "interface_id": "A02.BudgetControllerContract",
+            "owner_window": "A02",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A02.BudgetController.v1",
+            "legacy_aliases": ["A02.BudgetController.v1", "A02.BUDGET_CONTROLLER.v1", "BudgetControllerContract"],
+            "r4_real_source": "experiments/P02-01/runner/budget.py::TaskBudgetController,BatchCircuitBreaker",
+            "status": "REGISTERED_DELEGATED_TO_A02"
+          },
+          {
+            "seq": 9,
+            "interface_id": "A02.ConfinedPathGuardContract",
+            "owner_window": "A02",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "A02.ConfinedPathGuard.v1",
+            "legacy_aliases": ["A02.ConfinedPathGuard.v1", "ConfinedPathGuardContract"],
+            "r4_real_source": "experiments/P02-01/runner/path_guard.py (O_NOFOLLOW|O_NONBLOCK, S_ISREG, timeout)",
+            "status": "REGISTERED_DELEGATED_TO_A02"
+          },
+          {
+            "seq": 10,
+            "interface_id": "A03.PlannerContract",
+            "owner_window": "A03",
+            "declared_version": "0.1.0-p04-candidate",
+            "declared_id_at_ic01_baseline": "PlannerContract",
+            "legacy_aliases": ["PlannerContract", "A03.PLANNER.v1"],
+            "r4_real_source": "experiments/P02-PREP-A03/planner/",
+            "status": "REGISTERED_DELEGATED_TO_A03_HISTORICAL_DIRECT_R4_FAIL"
+          },
+          {
+            "seq": 11,
+            "interface_id": "A03.ReplannerContract",
+            "owner_window": "A03",
+            "declared_version": "0.1.0-p04-candidate",
+            "declared_id_at_ic01_baseline": "ReplannerContract",
+            "legacy_aliases": ["ReplannerContract", "A03.REPLANNER.v1"],
+            "r4_real_source": "experiments/P02-PREP-A03/planner/",
+            "status": "REGISTERED_DELEGATED_TO_A03"
+          },
+          {
+            "seq": 12,
+            "interface_id": "A03.BoundedSelfCorrectionContract",
+            "owner_window": "A03",
+            "declared_version": "0.1.0-p04-candidate",
+            "declared_id_at_ic01_baseline": "BoundedSelfCorrectionContract",
+            "legacy_aliases": ["BoundedSelfCorrectionContract", "A03.BOUNDED_SELF_CORRECTION.v1"],
+            "r4_real_source": "experiments/P02-PREP-A03/planner/mechanisms.py",
+            "status": "REGISTERED_DELEGATED_TO_A03"
+          },
+          {
+            "seq": 13,
+            "interface_id": "A04.ToolGatewayContract",
+            "owner_window": "A04",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "ToolGatewayContract",
+            "legacy_aliases": ["ToolGatewayContract", "A04.TOOL_GATEWAY.v1"],
+            "r4_real_source": "experiments/P02-01/runner/tool_gateway.py::ToolGateway",
+            "status": "REGISTERED_DELEGATED_TO_A04"
+          },
+          {
+            "seq": 14,
+            "interface_id": "A04.ContextManagerContract",
+            "owner_window": "A04",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "ContextManagerContract",
+            "legacy_aliases": ["ContextManagerContract", "A04.CONTEXT_MANAGER.v1"],
+            "r4_real_source": "experiments/P02-PREP-A04/context_lab/",
+            "status": "REGISTERED_DELEGATED_TO_A04_CANDIDATE"
+          },
+          {
+            "seq": 15,
+            "interface_id": "A04.StateStoreWALContract",
+            "owner_window": "A04",
+            "declared_version": "1.0.0-candidate",
+            "declared_id_at_ic01_baseline": "StateStoreWALContract",
+            "legacy_aliases": ["StateStoreWALContract", "A04.STATE_STORE_WAL.v1", "A04.StateStoreWALContract.v1"],
+            "r4_real_source": "experiments/P02-01/runner/state_store.py::StateStore",
+            "status": "REGISTERED_DELEGATED_TO_A04"
+          },
+          {
+            "seq": 16,
+            "interface_id": "A05.EvaluatorContract",
+            "owner_window": "A05",
+            "declared_version": "0.4.0-candidate",
+            "declared_id_at_ic01_baseline": "A05.EvaluatorContract",
+            "legacy_aliases": ["A05.EVALUATOR.v1", "EvaluatorContract"],
+            "r4_real_source": "experiments/P02-01/runner/evaluator.py::evaluate_task,aggregate_batch_metrics",
+            "status": "REGISTERED_DELEGATED_TO_A05"
+          },
+          {
+            "seq": 17,
+            "interface_id": "A05.IndependentAuditContract",
+            "owner_window": "A05",
+            "declared_version": "0.4.0-candidate",
+            "declared_id_at_ic01_baseline": "A05.IndependentAuditContract",
+            "legacy_aliases": ["A05.INDEPENDENT_AUDIT.v1", "IndependentAuditContract"],
+            "r4_real_source": "experiments/P02-01/runner/tecr_verifier.py + experiments/P02-PREP-A05/verifier/",
+            "status": "REGISTERED_DELEGATED_TO_A05"
+          },
+          {
+            "seq": 18,
+            "interface_id": "A05.CrossWindowContractTests",
+            "owner_window": "A05",
+            "declared_version": "0.4.0-candidate",
+            "declared_id_at_ic01_baseline": "A05.CrossWindowContractTests",
+            "legacy_aliases": ["A05.CONTRACT_TESTS.v1", "CrossWindowContractTests"],
+            "r4_real_source": "research/P02-IC01-A05/",
+            "status": "REGISTERED_DELEGATED_TO_A05"
+          }
+        ],
+        "external_upstream_placeholders": [
+          {
+            "interface_id": "P03.OmegaEngineBoundary",
+            "owner_window": "P03_UPSTREAM",
+            "legacy_aliases": ["P03.OMEGA_ENGINE.v0"],
+            "declared_version": null,
+            "version_status": "BLOCKED",
+            "status": "BLOCKED_GATED_BY_P03",
+            "counted_in_18_p04_interfaces": false,
+            "adr_gate": "D012"
+          },
+          {
+            "interface_id": "P03.OmegaHComputeBoundary",
+            "owner_window": "P03_UPSTREAM",
+            "legacy_aliases": ["P03.OMEGA_H_COMPUTE.v0"],
+            "declared_version": null,
+            "version_status": "BLOCKED",
+            "status": "BLOCKED_GATED_BY_P03",
+            "counted_in_18_p04_interfaces": false,
+            "adr_gate": "D012"
+          }
+        ],
+        "version_compatibility_policy": {
+          "semver_standard": "SemVer 2.0.0 strict (numeric pre-release identifiers MUST have no leading zeros and MUST compare numerically per Section 11.4.1; non-numeric pre-release identifiers compare ASCII lexically; numeric < non-numeric).",
+          "current_preferred_mode": "EXACT_MATCH_ACTUAL_DECLARED_VERSION",
+          "actual_declared_versions_by_window": {
+            "A01": "1.0.0-candidate",
+            "A02": "1.0.0-candidate",
+            "A03": "0.1.0-p04-candidate",
+            "A04": "1.0.0-candidate",
+            "A05": "0.4.0-candidate",
+            "P03_UPSTREAM": "BLOCKED"
+          },
+          "allowed_constraint_grammar": "Exact match '==<SemVer>' (preferred in P04 candidate phase), bare '<SemVer>', single caret '^<SemVer>', or comma-separated atomic comparator clauses '(<op><SemVer>)(,<op><SemVer>)*' where <op> in {==, >=, <=, >, <}. For P03_UPSTREAM unknown versions, use literal status 'BLOCKED' (never forge SemVer).",
+          "forbidden_constraint_patterns": [
+            "Empty or whitespace-only constraint strings",
+            "Leading, trailing, or consecutive comma delimiters (e.g., ',', '>=1.0.0-candidate,', '>=1.0.0-candidate,,<=1.0.0-candidate')",
+            "Natural language prose, parenthetical notes, or blob hashes mixed inside version_requirement (put notes in coordination_notes)",
+            "Artificial version bumping (e.g., inflating A03 0.1.0-p04-candidate to 1.0.0-candidate before 39/39 TECR closure)",
+            "Unconditional constraint loosening or forged SemVer for BLOCKED P03 upstreams"
+          ],
+          "exact_version_match_does_not_imply_field_semantic_compatibility": true,
+          "semantic_compatibility_statement": "Exact SemVer match proves declaration alignment only; field-level and behavioral compatibility MUST be tracked separately in field compatibility boundaries and unresolved_conflicts."
+        },
+        "dependency_declaration_spec": {
+          "consumer_dependencies_array": "dependencies[] MUST contain ONLY consumer-pull rows (consumer_window == file_window, provider_window != file_window).",
+          "provider_constraints_array": "outbound_constraints[] MUST contain ONLY provider-submitted rows (provider_window == file_window, consumer_window != file_window) and MUST be validated with identical strictness so zero constraint semantics are lost on migration.",
+          "atomic_id_rule": "Every row in dependencies[] and outbound_constraints[] MUST cite exactly ONE atomic canonical interface_id; compound '+' references are strictly forbidden.",
+          "required_fields_per_row": [
+            "dependency_interface_id",
+            "provider_window",
+            "consumer_window",
+            "consumer_interface_id",
+            "version_requirement",
+            "relation_type",
+            "init_required",
+            "unresolved_conflicts"
+          ],
+          "relation_types": {
+            "INITIALIZATION": "Constructor/bootstrap dependency edge; dynamically extracted to construct and verify the true acyclic initialization DAG.",
+            "RUNTIME_CALL": "Active per-step invocation edge after initialization completes.",
+            "FEEDBACK_LOOP": "Bounded runtime error/replan/self-correction/evidence-retrieval feedback edge (not an init deadlock).",
+            "OFFLINE_VERIFICATION": "Post-run or out-of-band independent audit and cross-window contract test edge (not an init deadlock)."
+          },
+          "dynamic_init_dag_rule": "Checkers MUST build the initialization DAG dynamically from real declared INITIALIZATION edges (dependencies[] + intra_window_initialization_edges[]) and reject any cycle; hardcoded topologies are forbidden. If peer windows have not yet declared relation_type/consumer_interface_id, mark cross-window full DAG status OPEN without fabricating missing edges.",
+          "peer_migration_ownership": "A02 (split 2 compound '+' rows, move 4 outbound constraints) and A04 (move 3 outbound constraints) execute their own migrations in subsequent parallel remediation."
+        },
+        "a01_field_compatibility_boundaries": {
+          "model_adapter_decide_and_context_packet": {
+            "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+            "rule": "Legacy 4-arg decide(task, observations, step_index, budget_controller) preserved when supports_context_packet=False; versioned omega.context_packet/v1-candidate passed via keyword-only context_packet ONLY when supports_context_packet=True and A04.ContextManagerContract is attached."
+          },
+          "retrieve_evidence_action_and_permission_boundary": {
+            "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01_AUDIT_SCHEMA_OPEN_IC01_CF_07",
+            "rule": "Opt-in meta-action gated by supports_context_packet=True and attached ContextManager; strictly R0 read-only same-task TaskEvidenceStore slices only; consumes step+L2 budget; obeys effective_hard_cap_bytes; fail-closed otherwise; non-M_reg trace schema remains OPEN under IC01-CF-07 (owner A05)."
+          },
+          "tool_outcome_and_public_types_compatibility": {
+            "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+            "rule": "R4 contracts.py 10 public types and ToolOutcome (11 fields, 5 statuses) stay frozen in P04; A04 wraps ToolOutcome inside StructuredToolResultEnvelope 1-to-1 by call_id without forging external ToolOutcome on cache hits."
+          },
+          "effective_hard_cap_bytes_rule": {
+            "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+            "formula": "effective_hard_cap_bytes = min(32768, budget.max_input_bytes)",
+            "r4_default_budget_bytes": 32000,
+            "rule": "A02 serialized UTF-8 byte budget (32,000 bytes default in experiments/P02-01/runner/budget.py) always wins over A04 32,768-byte reference cap; security and serialization constraints are never loosened."
+          }
+        }
+      },
+      "outputs": {
+        "invariants": [
+          "unique_interface_ids: all 18 canonical P04 interface IDs are unique, version-free (<WINDOW_ID>.<CanonicalDomainName>), and strictly separate from the 2 BLOCKED P03 upstream placeholders",
+          "single_owner_per_interface: exactly one window owns each of the 18 interfaces",
+          "unambiguous_legacy_migration: every legacy alias maps to exactly one canonical interface_id",
+          "single_authoritative_source: external maps and downstream remediation checklists are derived strictly from A01.InterfaceCompatibilityRules",
+          "consumer_provider_separation: dependencies[] holds consumer-pull only; outbound_constraints[] holds provider-submitted constraints only; both are validated with zero semantic loss"
+        ]
+      },
+      "exceptions": [
+        "RegistryOwnershipConflictError (conceptual design violation if two windows claim ownership of the same interface_id)",
+        "IncompatibleContractVersionError (conceptual design violation if version_requirement is invalid SemVer or fails actual provider version match)",
+        "InitCycleDetectedError (conceptual design violation if dynamically extracted INITIALIZATION edges contain a cycle)"
+      ],
+      "security_invariants": [
+        "No window may silently weaken A02 security/budget/path_guard contracts (including 32,000-byte R4 max_input_bytes) or A05 M7 audit contracts via interface redefinition.",
+        "No window may hide historical FAIL (A03 22/39) or CANDIDATE (A04) status via artificial version bumping or moving constraints into unchecked arrays.",
+        "Upstream P03.OmegaEngineBoundary and P03.OmegaHComputeBoundary MUST remain BLOCKED / GATED BY P03 until D012 dual-upstream evidence is verified."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Registering new non-overlapping interface IDs or bumping MINOR with additive optional fields while preserving legacy alias mapping.",
+        "breaking_changes": "Transferring interface ownership, changing canonical ID naming standard, or bumping MAJOR requires central GPT review and user ADR approval."
+      }
+    }
+  ]
+}

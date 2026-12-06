@@ -1,0 +1,130 @@
+{
+  "schema_version": "omega.p04.version/v1.2-ic02-r2-candidate",
+  "window_id": "A04",
+  "work_package_id": "P04-IC02-R2-A04",
+  "baseline_work_package_id": "P04-IC02-A04",
+  "a04_parent_commit": "6049cafafaf2ba5a4df173fa924a06b9258c520d",
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "governance_pr_head_commit": "04568dc446fff2b4f5013cbb51876479582069e6",
+  "delivery_branch": "agy/p04-pre-a04-context",
+  "delivery_version": "p04-ic02-r2-a04-v1.2-candidate",
+  "status_separation": {
+    "CHECKER_STATUS": "PASS",
+    "LOCAL_REMEDIATION_STATUS": "PASS (C03-B CLOSED; A04 0 errors under fixed V3.1)",
+    "PEER_COMPATIBILITY_STATUS": "PASS (A01@73951866 / A02@8f31ceef / A03@40f202ac / patched A04 / A05@10906374 all 0 errors under fixed V3.1)",
+    "GLOBAL_INTEGRATION_STATUS": "PASS_CANDIDATE_JOINT_DESIGN_ONLY (CW-01..CW-09 static candidate design PASS; CW-05..CW-09 remain MANUAL_ACCEPTANCE_REQUIRED for P05 runtime & central P04 freeze; NOT formal Runtime PASS or P04 freeze)"
+  },
+  "authoritative_registry_reference": {
+    "interface_id": "A01.InterfaceCompatibilityRules",
+    "commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "contract_file": "design/P04-PRE-A01/CONTRACT.json",
+    "contract_git_blob_sha1": "be36cb34327b46bb6cfa8f0de26a52bdb88b5452",
+    "contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "dependencies_file": "design/P04-PRE-A01/DEPENDENCIES.json",
+    "dependencies_git_blob_sha1": "bb5e6154f2af60fa5f646fcedcb24ac78795250e",
+    "dependencies_lf_sha256": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834"
+  },
+  "handoff_contract_reference": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "entry": "P04_HANDOFF_CONTRACT.json",
+    "version": "p04-handoff-contract/v1.2-r2-candidate",
+    "raw_bytes_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_normalized_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543",
+    "formal_approval_override": "PR #3 merged as 403964bce93a5c38d039c7b7c7b8bc3c05319f9f overrides pre-merge formal_g_status='PENDING_GPT_AUDIT_AND_USER_MERGE_TO_MAIN'."
+  },
+  "local_a01_ic02_inputs_reference": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_A01.zip",
+    "archive_raw_sha256": "9923a859bf901a3b3a11b83826d5d2cdd90f0ef69ca864ec8b7611dd38071b3e",
+    "remediation_list_entry": "exports/DOWNSTREAM_A02_TO_A05_REMEDIATION_LIST.json",
+    "remediation_list_raw_sha256": "65b3341338a41517f4f0e477236a32f30db849c092f614b307d97a231d279b80",
+    "remediation_list_lf_sha256": "65b3341338a41517f4f0e477236a32f30db849c092f614b307d97a231d279b80",
+    "field_matrix_entry": "exports/A01_FIELD_COMPATIBILITY_MATRIX.json",
+    "field_matrix_raw_sha256": "2570cd4df96ba105adc7fe9c4e373313214e938467db701477bee8a40bb3a8be",
+    "field_matrix_lf_sha256": "2570cd4df96ba105adc7fe9c4e373313214e938467db701477bee8a40bb3a8be"
+  },
+  "fixed_peer_candidate_commits": {
+    "A01": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "A02": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+    "A03": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+    "A04_parent": "6049cafafaf2ba5a4df173fa924a06b9258c520d",
+    "A05": "1090637439b47bf6b31698e6b205f459d255d159"
+  },
+  "historical_a04_research_commit": "614b1f7b84d56a5c0f6a0070af4c457ff8a56df8",
+  "historical_r05_status": "CANDIDATE",
+  "context_manager_status": "CANDIDATE",
+  "accepted_rd_progress": "18%",
+  "non_circular_manifest_rule": "VERSION.json is updated LAST and hashes the 5 finalized sibling files in design/P04-PRE-A04/ (DESIGN.md, CONTRACT.json, DEPENDENCIES.json, CHECKS.json, VALIDATION.log) plus fixed baseline inputs ONLY; VERSION.json itself and the future delivery commit SHA are strictly excluded to prevent hash circularity.",
+  "sibling_deliverable_hashes": {
+    "design/P04-PRE-A04/DESIGN.md": {
+      "bytes": 34980,
+      "raw_bytes_sha256": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551",
+      "lf_normalized_sha256": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551",
+      "raw_equals_lf": true
+    },
+    "design/P04-PRE-A04/CONTRACT.json": {
+      "bytes": 38039,
+      "raw_bytes_sha256": "7985f5bfc2b143f63c77b283c5c9cd288c8c57cf550c8becde20eec8ac4ca460",
+      "lf_normalized_sha256": "7985f5bfc2b143f63c77b283c5c9cd288c8c57cf550c8becde20eec8ac4ca460",
+      "raw_equals_lf": true
+    },
+    "design/P04-PRE-A04/DEPENDENCIES.json": {
+      "bytes": 34102,
+      "raw_bytes_sha256": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51",
+      "lf_normalized_sha256": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51",
+      "raw_equals_lf": true
+    },
+    "design/P04-PRE-A04/CHECKS.json": {
+      "bytes": 13916,
+      "raw_bytes_sha256": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f",
+      "lf_normalized_sha256": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f",
+      "raw_equals_lf": true
+    },
+    "design/P04-PRE-A04/VALIDATION.log": {
+      "bytes": 4538,
+      "raw_bytes_sha256": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46",
+      "lf_normalized_sha256": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46",
+      "raw_equals_lf": true
+    }
+  },
+  "source_files_lf_sha256": {
+    "design/P04-PRE-A04/DESIGN.md": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551",
+    "design/P04-PRE-A04/CONTRACT.json": "7985f5bfc2b143f63c77b283c5c9cd288c8c57cf550c8becde20eec8ac4ca460",
+    "design/P04-PRE-A04/DEPENDENCIES.json": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51",
+    "design/P04-PRE-A04/CHECKS.json": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f",
+    "design/P04-PRE-A04/VALIDATION.log": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46",
+    "experiments/P02-01/runner/contracts.py@d45f8e6": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+    "experiments/P02-01/runner/tool_gateway.py@d45f8e6": "a8b8600ba4e3fa23fb373fafc303dfb9ccfddb59ad5ab00aa0d1c25919c5eb33",
+    "experiments/P02-01/runner/state_store.py@d45f8e6": "387f1e08c522803eeef5c392591735c185f78a58ba84b887c318b65aa2280422",
+    "experiments/P02-01/runner/path_guard.py@d45f8e6": "cc78ed647dd076c2bbfc469fb59330e853467c31b1d849dbcc92adf3fdcaf0e7",
+    "experiments/P02-01/runner/runtime.py@d45f8e6": "40df637181554519922bda7e16d1f640061c25f6219fe688bf2cfe9b0a57744b",
+    "experiments/P02-01/runner/model_adapter.py@d45f8e6": "c2280d791f06839fcf80b2034923ecf2793add1e28ab91ed1bb4a433ac6ae186",
+    "experiments/P02-01/runner/budget.py@d45f8e6": "3ed206383023765b51552fc3ebcb31eeb2154130a4ecd6afe5e3b009a7a31166",
+    "experiments/P02-01/runner/approval.py@d45f8e6": "f90a572604f80e8b67033c7a490e36bd95d1399a47e44f043a65fbca086e7c2a",
+    "experiments/P02-01/runner/sandbox.py@d45f8e6": "f5aaf4c51cb084f674dbfe27a89973bbdc9c1ed56ad90a435b83eb09622642e7",
+    "experiments/P02-01/runner/tecr_verifier.py@d45f8e6": "85f6468fb30ebbf9691422e1c4de04e644b734e4bc21791fb25de0c2b984b8a4",
+    "experiments/P02-PREP-A03/gateway_ext.py@d45f8e6": "b0f72436d95bd60072012f84e93f2c2688d8ad82021796bba8e4eaa9859771af",
+    "experiments/P02-PREP-A04/context_lab/contracts.py@d45f8e6": "5f212a8b8ff9ffcbd24527ef6721f313ea734a82e3dab733fdd6a60d8a2e7617",
+    "experiments/P02-PREP-A04/context_lab/evidence_store.py@d45f8e6": "f6bcb8867dc66faa766bd42d542068f9674ee56b5b24d13a198f60019f27c84c",
+    "experiments/P02-PREP-A04/context_lab/isolation.py@d45f8e6": "37e3f37c12a2fd9df3bd65fafa103e88b12c4a94bfcc1ded6f9ee4714c4c90fb",
+    "experiments/P02-PREP-A04/context_lab/mechanisms.py@d45f8e6": "890bd3f00de2df0b1b29e9b14f24df0d92e3e69960ab3a4f7ecf602e08753e0f",
+    "experiments/P02-PREP-A04/results/ablation_and_comparison_raw.json@d45f8e6": "0d866589d13c79c3d88a1c2cfe43f8a3653b159fcac4c4a0918eab816cb4d0f6",
+    "research/P02-PREP-A04/CANDIDATE_INTERFACES.md@d45f8e6": "b756e12cf08aa70993db8cfc3c06d8589ec04bc3d5c43418bea02365e4e9b46d",
+    "research/P02-PREP-A04/CONTEXT_AND_STATE_RESEARCH_REPORT.md@d45f8e6": "c86f48f538e613021c28b2a5c9a413b0f9c7cbd895d33894e534f9e4b311196c",
+    "research/P02-IC01-A05/REMAINING_ISSUES.md@d45f8e6": "d78652963e4e97783000d109601ecd51ff6a2d2af2f19e8d30e38bd068c0f563",
+    "research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md@d45f8e6": "a36be81eadcfd5d89ae5edffd81d2ba9faa3cf6d6014fd40449854f79b7ac7fd",
+    "design/P04-PRE-A01/CONTRACT.json@7395186": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "design/P04-PRE-A01/DEPENDENCIES.json@7395186": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834",
+    "tests/validate_p01_specs.py@403964b": "1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0"
+  },
+  "fixed_checker_v3_1_reference": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_R1_A05.zip",
+    "archive_raw_sha256": "7f615370139f631db7857023aec0c82ce5f9f830e8f41b699195b85f0f5965da",
+    "checker_entry": "checker_v3_1/p04_contract_checker.py",
+    "checker_raw_and_lf_sha256": "13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf",
+    "test_entry": "checker_v3_1/test_p04_contract_checker_v3_1.py",
+    "test_raw_and_lf_sha256": "9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846",
+    "a05_binding_commit": "1090637439b47bf6b31698e6b205f459d255d159"
+  }
+}
