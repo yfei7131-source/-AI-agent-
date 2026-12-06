@@ -1,23 +1,34 @@
-"""P05 Cross-Window Runtime Acceptance Test Harness (A05.CrossWindowContractTests / T03).
+"""P05 Cross-Window Runtime Acceptance Test Harness (A05.CrossWindowContractTests / T03 + R1 Hardened).
 
-This module implements REAL runtime acceptance verifiers (NOT P04 static JSON string checks) for:
-- All 18 canonical public interfaces across A01..A05 (`InterfaceBindingRegistry`).
-- All 8 cross-window runtime gates (`CF-01`..`CF-08`).
-- `HIST-01`: 39-run A/B/C TECR audit entry & 12 falsifiable R02/R03/R04 verification checks.
-- `HIST-02`: 6-suite A04 ContextManager acceptance matrix.
+Implements REAL runtime acceptance verifiers (NOT P04 static JSON string checks) for:
+- All 18 canonical public interfaces across A01..A05 with strict runtime realism & Git provenance verification
+  (closing P05-A05-D01: rejects None members, non-callables, placeholders, wrong types/signatures,
+  test fixtures, and missing/forged Git Commit or Blob provenance).
+- Real 25-edge topological cold-start bootstrap verification (closing P05-A05-D02: rejects None returns,
+  invalid placeholders, uninjected declared dependencies, exceptions, and cascades upstream failures to
+  block downstream dependents without inflating initialized_count).
+- Authoritative probes aligned with design/P04-PRE-A01..A05/CONTRACT.json & real P05 peer code
+  (A04.StateStoreWALContract::record_wal_intent/record_wal_committed; A02.ConfinedPathGuardContract
+  module functions vs ConfinedPathGuard instance methods; A01.InterfaceCompatibilityRules static registry).
+- All 8 cross-window runtime gates (`CF-01`..`CF-08`), `HIST-01` (39-run TECR + 12 falsifiable specs),
+  and `HIST-02` (6-suite ContextManager matrix).
 
 Epistemic honesty invariant:
-- Strictly distinguishes `development_status` ("DEVELOPED") from `execution_status`
-  ("EXECUTED_PASS" | "EXECUTED_FAIL" | "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE").
-- Whenever required A01..A04 P05 candidate modules/instances are not yet supplied, every affected
-  joint runtime check refuses to fabricate PASS and returns `NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE`
-  with exact `missing_peer_windows`.
+- Strictly separates `development_status` ("DEVELOPED"), real `EXECUTED_PASS`, real `EXECUTED_FAIL`,
+  `NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE`, and `SYNTHETIC_SELF_TEST_PASS`.
+- Synthetic self-test passes NEVER count toward real runtime pass counts or pass rates.
+- Any real `EXECUTED_FAIL` prevents summary aggregation from ever claiming PASS or hiding failures.
 """
 
 from __future__ import annotations
 
+import hashlib
 import inspect
+import os
 import pathlib
+import re
+import subprocess
+import types
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -28,9 +39,19 @@ from .constants import (
     PRESERVED_IMMUTABLE_STATUSES,
 )
 from .evaluator import IndependentEvaluator, select_strategy_hard_gate_first
-from .public_types import public_types_binding_status, verify_public_types_module
+from .public_types import (
+    Budget,
+    RiskTier,
+    TaskSpec,
+    VerifierVerdict,
+    public_types_binding_status,
+    verify_public_types_module,
+)
 from .side_effect_observer import IndependentSideEffectObserver, reconcile_side_effects
-from .trace_audit import audit_non_m_reg_context_events, audit_single_task_evidence
+from .trace_audit import audit_single_task_evidence
+
+_HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
+_SEMVER_CANDIDATE_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
 # Canonical 25-edge Kahn init-first order verified in P04-IC02-R3-A05
 # (10 intra-window + 15 cross-window INITIALIZATION edges; exact 1:1 provenance match)
@@ -68,9 +89,68 @@ CANONICAL_25_EDGE_INIT_DEPS: tuple[tuple[str, str], ...] = (
     ("A05.EvaluatorContract", "A02.ConfinedPathGuardContract"),
 )
 
-# Expected runtime callable signatures / attributes per canonical interface (18/18)
+# Explicit binding categories per canonical interface (distinguishing module, static registry, and component)
+INTERFACE_BINDING_KINDS: dict[str, str] = {
+    "A01.PublicTypesRegistry": "MODULE_PUBLIC_TYPES",
+    "A01.AgentRuntime": "COMPONENT",
+    "A01.ModelAdapterBoundary": "COMPONENT",
+    "A01.InterfaceCompatibilityRules": "STATIC_REGISTRY",
+    "A02.SecurityPolicy": "COMPONENT",
+    "A02.SandboxIsolationContract": "COMPONENT",
+    "A02.ApprovalAuthorityContract": "COMPONENT",
+    "A02.BudgetControllerContract": "COMPONENT",
+    "A02.ConfinedPathGuardContract": "MODULE_OR_COMPONENT",
+    "A03.PlannerContract": "COMPONENT",
+    "A03.ReplannerContract": "COMPONENT",
+    "A03.BoundedSelfCorrectionContract": "COMPONENT",
+    "A04.ToolGatewayContract": "COMPONENT",
+    "A04.ContextManagerContract": "COMPONENT",
+    "A04.StateStoreWALContract": "COMPONENT",
+    "A05.EvaluatorContract": "COMPONENT",
+    "A05.IndependentAuditContract": "COMPONENT",
+    "A05.CrossWindowContractTests": "COMPONENT",
+}
+
+# Authoritative repo-relative source path prefixes per canonical interface (anti-spoofing / owner binding)
+INTERFACE_SOURCE_PATH_PREFIXES: dict[str, tuple[str, ...]] = {
+    "A01.PublicTypesRegistry": ("src/omega_agent/contracts.py",),
+    "A01.AgentRuntime": ("src/omega_agent/runtime/engine.py", "src/omega_agent/runtime/"),
+    "A01.ModelAdapterBoundary": ("src/omega_agent/runtime/model_adapter.py", "src/omega_agent/runtime/"),
+    "A01.InterfaceCompatibilityRules": (
+        "src/omega_agent/contracts.py",
+        "src/omega_agent/registry.py",
+        "src/omega_agent/runtime/",
+    ),
+    "A02.SecurityPolicy": ("src/omega_agent/security/policy.py", "src/omega_agent/security/"),
+    "A02.SandboxIsolationContract": ("src/omega_agent/security/sandbox.py", "src/omega_agent/security/"),
+    "A02.ApprovalAuthorityContract": ("src/omega_agent/security/approval.py", "src/omega_agent/security/"),
+    "A02.BudgetControllerContract": ("src/omega_agent/security/budget.py", "src/omega_agent/security/"),
+    "A02.ConfinedPathGuardContract": ("src/omega_agent/security/path_guard.py", "src/omega_agent/security/"),
+    "A03.PlannerContract": ("src/omega_agent/planning/planner.py", "src/omega_agent/planning/"),
+    "A03.ReplannerContract": ("src/omega_agent/planning/replanner.py", "src/omega_agent/planning/"),
+    "A03.BoundedSelfCorrectionContract": ("src/omega_agent/planning/self_correction.py", "src/omega_agent/planning/"),
+    "A04.ToolGatewayContract": ("src/omega_agent/tools/gateway.py", "src/omega_agent/tools/"),
+    "A04.ContextManagerContract": ("src/omega_agent/context/manager.py", "src/omega_agent/context/"),
+    "A04.StateStoreWALContract": ("src/omega_agent/storage/state_store.py", "src/omega_agent/storage/"),
+    "A05.EvaluatorContract": ("src/omega_agent/verification/evaluator.py",),
+    "A05.IndependentAuditContract": ("src/omega_agent/verification/auditor.py",),
+    "A05.CrossWindowContractTests": ("src/omega_agent/verification/cross_window_harness.py",),
+}
+
+# Authoritative runtime member probes (corrected per P04 CONTRACT.json & real P05 peer commits; T04)
 INTERFACE_RUNTIME_PROBES: dict[str, tuple[str, ...]] = {
-    "A01.PublicTypesRegistry": ("RuntimeState", "RiskTier", "VerifierVerdict", "Budget", "TaskSpec", "ToolCall", "ToolOutcome", "ModelDecision", "VerificationReport", "TaskExecutionResult"),
+    "A01.PublicTypesRegistry": (
+        "RuntimeState",
+        "RiskTier",
+        "VerifierVerdict",
+        "Budget",
+        "TaskSpec",
+        "ToolCall",
+        "ToolOutcome",
+        "ModelDecision",
+        "VerificationReport",
+        "TaskExecutionResult",
+    ),
     "A01.AgentRuntime": ("run",),
     "A01.ModelAdapterBoundary": ("decide",),
     "A01.InterfaceCompatibilityRules": ("registered_interfaces",),
@@ -78,16 +158,100 @@ INTERFACE_RUNTIME_PROBES: dict[str, tuple[str, ...]] = {
     "A02.SandboxIsolationContract": ("probe", "run_python"),
     "A02.ApprovalAuthorityContract": ("issue_grant", "verify_and_consume"),
     "A02.BudgetControllerContract": ("precheck_and_reserve_model_call", "reconcile_model_call", "precheck_tool_call"),
+    # Module-level default probe; ConfinedPathGuard instance methods validated via INTERFACE_ALTERNATIVE_PROBES
     "A02.ConfinedPathGuardContract": ("read_confined_bytes", "write_confined_text", "snapshot_confined_dir_sha256"),
     "A03.PlannerContract": ("analyze_spec", "build_plan", "check_preflight_feasibility", "decide"),
     "A03.ReplannerContract": ("classify_failure", "check_loop_guard", "replan_local"),
     "A03.BoundedSelfCorrectionContract": ("request_contract_verification", "consume_verifier_feedback", "plan_bounded_repair"),
     "A04.ToolGatewayContract": ("execute", "submit_approval_grant"),
     "A04.ContextManagerContract": ("build_context_packet", "retrieve_evidence"),
-    "A04.StateStoreWALContract": ("claim_approval_atomic", "record_side_effect_intent", "record_side_effect_committed"),
+    # Fixed per P04-PRE-A04/CONTRACT.json & A04 StateStoreWAL (27e0be10): record_wal_intent / record_wal_committed
+    "A04.StateStoreWALContract": ("claim_approval_atomic", "record_wal_intent", "record_wal_committed"),
     "A05.EvaluatorContract": ("evaluate_task", "aggregate_batch_metrics"),
     "A05.IndependentAuditContract": ("audit_single_task_evidence", "recompute_batch_from_raw_evidence", "reconcile_side_effects"),
     "A05.CrossWindowContractTests": ("verify_18_interface_bindings", "run_full_acceptance_matrix"),
+}
+
+# Dual binding support for A02.ConfinedPathGuardContract (module-level functions vs ConfinedPathGuard instance methods)
+CONFINED_PATH_GUARD_VARIANTS: dict[str, tuple[str, ...]] = {
+    "module_functions": ("read_confined_bytes", "write_confined_text", "snapshot_confined_dir_sha256"),
+    "instance_methods": ("read_bytes", "write_text", "snapshot_dir_sha256"),
+}
+
+# Signature contracts: required named parameters (or *args/**kwargs acceptance) per method
+# Each tuple: (min_accepting_params_or_None, required_param_names_subset)
+INTERFACE_SIGNATURE_CONTRACTS: dict[str, dict[str, tuple[int, tuple[str, ...]]]] = {
+    "A01.AgentRuntime": {"run": (1, ("task",))},
+    "A01.ModelAdapterBoundary": {"decide": (4, ("task", "observations", "step_index", "budget_controller"))},
+    "A02.SecurityPolicy": {
+        "evaluate_tool_precheck": (0, ("task_spec", "tool_call")),
+        "classify_risk": (2, ("tool_name", "arguments")),
+    },
+    "A02.SandboxIsolationContract": {
+        "probe": (0, ()),
+        "run_python": (2, ("workspace_root", "python_args")),
+    },
+    "A02.ApprovalAuthorityContract": {
+        "issue_grant": (0, ("task_id", "call_id", "tool_name", "arguments")),
+        "verify_and_consume": (1, ("grant",)),
+    },
+    "A02.BudgetControllerContract": {
+        "precheck_and_reserve_model_call": (0, ()),
+        "reconcile_model_call": (0, ()),
+        "precheck_tool_call": (0, ()),
+    },
+    "A02.ConfinedPathGuardContract:module_functions": {
+        "read_confined_bytes": (2, ("sandbox_root", "rel_path")),
+        "write_confined_text": (3, ("sandbox_root", "rel_path", "content")),
+        "snapshot_confined_dir_sha256": (1, ("sandbox_root",)),
+    },
+    "A02.ConfinedPathGuardContract:instance_methods": {
+        "read_bytes": (1, ("rel_path",)),
+        "write_text": (2, ("rel_path", "content")),
+        "snapshot_dir_sha256": (0, ()),
+    },
+    "A03.PlannerContract": {
+        "analyze_spec": (1, ()),
+        "build_plan": (2, ()),
+        "check_preflight_feasibility": (2, ()),
+        "decide": (4, ("task", "observations", "step_index", "budget_controller")),
+    },
+    "A03.ReplannerContract": {
+        "classify_failure": (1, ()),
+        "check_loop_guard": (3, ()),
+        "replan_local": (4, ()),
+    },
+    "A03.BoundedSelfCorrectionContract": {
+        "request_contract_verification": (3, ()),
+        "consume_verifier_feedback": (3, ()),
+        "plan_bounded_repair": (2, ()),
+    },
+    "A04.ToolGatewayContract": {
+        "execute": (2, ("call", "category")),
+        "submit_approval_grant": (1, ("grant",)),
+    },
+    "A04.ContextManagerContract": {
+        "build_context_packet": (0, ()),
+        "retrieve_evidence": (0, ()),
+    },
+    "A04.StateStoreWALContract": {
+        "claim_approval_atomic": (2, ("grant_id",)),
+        "record_wal_intent": (0, ("side_effect_id", "payload_sha256")),
+        "record_wal_committed": (0, ("side_effect_id", "payload_sha256")),
+    },
+    "A05.EvaluatorContract": {
+        "evaluate_task": (2, ("task", "evaluation_context")),
+        "aggregate_batch_metrics": (2, ("preregistered_tasks", "task_results")),
+    },
+    "A05.IndependentAuditContract": {
+        "audit_single_task_evidence": (0, ()),
+        "recompute_batch_from_raw_evidence": (0, ()),
+        "reconcile_side_effects": (0, ()),
+    },
+    "A05.CrossWindowContractTests": {
+        "verify_18_interface_bindings": (1, ("bundle",)),
+        "run_full_acceptance_matrix": (0, ()),
+    },
 }
 
 HIST01_12_FALSIFIABLE_SPECS: tuple[dict[str, str], ...] = (
@@ -117,12 +281,642 @@ HIST02_6_SUITE_SPECS: tuple[dict[str, str], ...] = (
 
 @dataclass
 class PeerCandidateBundle:
-    """Explicit runtime binding container for real P05 candidate objects & pinned Git commits."""
+    """Explicit runtime binding container for real P05 candidate objects & verified Git provenance."""
 
     pinned_commits: dict[str, str] = field(default_factory=dict)
     interface_objects: dict[str, Any] = field(default_factory=dict)
     component_factories: dict[str, Callable[[dict[str, Any]], Any]] = field(default_factory=dict)
     is_synthetic_harness_self_test: bool = False
+    git_repo_root: pathlib.Path | str | None = None
+    source_provenance: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+class _TrackedDepDict(dict):
+    """Mapping wrapper recording which declared providers a CF-03 constructor factory actually consumed."""
+
+    def __init__(self, initial: dict[str, Any]) -> None:
+        super().__init__(initial)
+        self.accessed_keys: set[str] = set()
+
+    def __getitem__(self, key: str) -> Any:
+        val = super().__getitem__(key)
+        self.accessed_keys.add(key)
+        return val
+
+    def get(self, key: str, default: Any = None) -> Any:
+        if key in self:
+            self.accessed_keys.add(key)
+        return super().get(key, default)
+
+
+def compute_git_blob_sha1(raw_bytes: bytes) -> str:
+    """Compute exact Git blob object SHA-1 (pure Python stdlib, identical to `git hash-object`)."""
+    header = f"blob {len(raw_bytes)}\x00".encode("ascii")
+    return hashlib.sha1(header + raw_bytes).hexdigest()
+
+
+def _find_git_root(start_path: pathlib.Path) -> pathlib.Path | None:
+    cur = start_path.resolve()
+    if cur.is_file():
+        cur = cur.parent
+    for cand in (cur, *cur.parents):
+        if (cand / ".git").exists():
+            return cand
+    return None
+
+
+def _resolve_object_source_file(obj: Any) -> tuple[pathlib.Path | None, str | None]:
+    """Resolve the real Python source file backing a module, class, function, or instance."""
+    if obj is None or isinstance(obj, (types.SimpleNamespace, dict, list, tuple, set, str, bytes, int, float, bool)):
+        return None, f"NON_PRODUCTION_OR_PLACEHOLDER_TYPE:{type(obj).__name__}"
+    target = obj if isinstance(obj, (types.ModuleType, type)) or inspect.isfunction(obj) else type(obj)
+    try:
+        src = inspect.getsourcefile(target) or inspect.getfile(target)
+    except (TypeError, OSError) as exc:
+        return None, f"UNRESOLVABLE_SOURCE_FILE:{type(obj).__name__}:{exc}"
+    if not src or src.startswith("<"):
+        return None, f"DYNAMIC_OR_SYNTHETIC_SOURCE:{src!r}"
+    p = pathlib.Path(src).resolve()
+    if not p.is_file():
+        return None, f"SOURCE_FILE_NOT_ON_DISK:{p}"
+    return p, None
+
+
+def _resolve_git_dir_for_readonly(repo_root: pathlib.Path) -> pathlib.Path | None:
+    """Resolve real .git directory for read-only git queries (including Windows-created worktrees accessed from WSL2)."""
+    dot_git = repo_root / ".git"
+    if dot_git.is_dir():
+        return dot_git
+    if dot_git.is_file():
+        try:
+            text = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return None
+        if text.startswith("gitdir:"):
+            raw_target = text.split(":", 1)[1].strip().replace("\\", "/")
+            if os.name == "posix" and len(raw_target) >= 3 and raw_target[1:3] == ":/":
+                # Translate Windows drive path D:/... -> /mnt/d/... inside WSL2
+                drive = raw_target[0].lower()
+                raw_target = f"/mnt/{drive}/{raw_target[3:]}"
+            gd = pathlib.Path(raw_target)
+            if not gd.is_absolute():
+                gd = (repo_root / gd).resolve()
+            # If this is a linked worktree gitdir, resolve its common .git object store via commondir
+            common_file = gd / "commondir"
+            if common_file.is_file():
+                try:
+                    rel_common = common_file.read_text(encoding="utf-8").strip()
+                    common_dir = (gd / rel_common).resolve()
+                    if common_dir.is_dir():
+                        return common_dir
+                except OSError:
+                    pass
+            if gd.is_dir():
+                return gd
+    return None
+
+
+def _run_git_readonly(args: list[str], repo_root: pathlib.Path) -> tuple[int, str, str]:
+    git_dir = _resolve_git_dir_for_readonly(repo_root)
+    cmd = ["git", "-c", "safe.directory=*"]
+    if git_dir is not None:
+        cmd.extend(["--git-dir", str(git_dir)])
+    cmd.extend(args)
+    cp = subprocess.run(
+        cmd,
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    return cp.returncode, cp.stdout.strip(), cp.stderr.strip()
+
+
+def verify_interface_provenance(
+    *,
+    interface_id: str,
+    owner_window: str,
+    obj: Any,
+    bundle: PeerCandidateBundle,
+) -> dict[str, Any]:
+    """Verify real Git commit, tree path, blob SHA-1, owner window prefix, and non-test source for an object."""
+    errors: list[str] = []
+    checks: list[str] = []
+
+    src_path, src_err = _resolve_object_source_file(obj)
+    if src_err or src_path is None:
+        return {
+            "verified": False,
+            "status": "FAILED",
+            "source_file": None,
+            "repo_rel_path": None,
+            "computed_blob_sha1": None,
+            "verified_commit": None,
+            "git_tree_blob_sha1": None,
+            "checks_passed": [],
+            "errors": [f"PROVENANCE_{src_err or 'NO_SOURCE_FILE'}"],
+        }
+
+    raw_bytes = src_path.read_bytes()
+    computed_blob = compute_git_blob_sha1(raw_bytes)
+    explicit_prov = bundle.source_provenance.get(interface_id, {})
+
+    # Reject test fixtures masquerading as real runtime modules
+    posix_src = src_path.as_posix()
+    if "/tests/" in posix_src or src_path.name.startswith("test_"):
+        errors.append(f"PROVENANCE_TEST_FIXTURE_FORBIDDEN:{src_path.name}")
+
+    # Resolve Git repository root
+    repo_root: pathlib.Path | None = None
+    if bundle.git_repo_root is not None:
+        cand_root = pathlib.Path(bundle.git_repo_root).resolve()
+        if (cand_root / ".git").exists():
+            repo_root = cand_root
+        else:
+            errors.append(f"PROVENANCE_INVALID_GIT_REPO_ROOT:{cand_root}")
+    else:
+        repo_root = _find_git_root(src_path)
+
+    if repo_root is None:
+        errors.append("PROVENANCE_NO_GIT_REPOSITORY_FOUND")
+
+    # Resolve canonical repo-relative path
+    rel_path = explicit_prov.get("rel_path")
+    if not rel_path and repo_root is not None:
+        try:
+            rel_path = src_path.relative_to(repo_root).as_posix()
+        except ValueError:
+            rel_path = None
+    if not rel_path:
+        errors.append("PROVENANCE_MISSING_REPO_REL_PATH")
+    else:
+        rel_path = rel_path.replace("\\", "/")
+        if rel_path.startswith("tests/") or "/tests/" in rel_path:
+            errors.append(f"PROVENANCE_TEST_PATH_FORBIDDEN:{rel_path}")
+        allowed_prefixes = INTERFACE_SOURCE_PATH_PREFIXES.get(interface_id, ())
+        if allowed_prefixes and not any(rel_path == pref or rel_path.startswith(pref) for pref in allowed_prefixes):
+            errors.append(
+                f"PROVENANCE_OWNER_PATH_MISMATCH:interface={interface_id},owner={owner_window},rel_path={rel_path},allowed={list(allowed_prefixes)}"
+            )
+        else:
+            checks.append(f"owner_path_prefix_verified:{rel_path}")
+
+    # Resolve pinned commit SHA (must be a real 40-hex commit verified in Git!)
+    pinned_commit = (
+        explicit_prov.get("commit")
+        or bundle.pinned_commits.get(interface_id)
+        or bundle.pinned_commits.get(owner_window)
+    )
+    if not isinstance(pinned_commit, str) or not _HEX40_RE.match(pinned_commit):
+        errors.append(f"PROVENANCE_MISSING_OR_INVALID_PINNED_COMMIT:{pinned_commit!r}")
+        pinned_commit = None
+
+    git_tree_blob: str | None = None
+    if repo_root is not None and pinned_commit is not None and rel_path:
+        rc_c, out_c, _ = _run_git_readonly(["rev-parse", "--verify", f"{pinned_commit}^{{commit}}"], repo_root)
+        if rc_c != 0 or out_c != pinned_commit:
+            errors.append(f"PROVENANCE_COMMIT_NOT_FOUND_IN_GIT:{pinned_commit}")
+        else:
+            checks.append(f"git_commit_object_verified:{pinned_commit[:12]}")
+            rc_t, out_t, _ = _run_git_readonly(["ls-tree", pinned_commit, "--", rel_path], repo_root)
+            if rc_t != 0 or not out_t:
+                errors.append(f"PROVENANCE_PATH_ABSENT_IN_COMMIT:{pinned_commit[:12]}:{rel_path}")
+            else:
+                left = out_t.splitlines()[0].split("\t", 1)[0].split()
+                if len(left) >= 3 and left[1] == "blob":
+                    git_tree_blob = left[2]
+                    if git_tree_blob != computed_blob:
+                        errors.append(
+                            f"PROVENANCE_BLOB_SHA1_MISMATCH:disk={computed_blob},git_tree={git_tree_blob}"
+                        )
+                    else:
+                        checks.append(f"git_blob_sha1_exact_match:{git_tree_blob[:12]}")
+                else:
+                    errors.append(f"PROVENANCE_NON_BLOB_TREE_ENTRY:{out_t}")
+
+    # If caller declared expected_blob_sha1, verify it matches BOTH computed disk blob and Git tree blob
+    declared_blob = explicit_prov.get("expected_blob_sha1")
+    if declared_blob is not None:
+        if not isinstance(declared_blob, str) or not _HEX40_RE.match(declared_blob):
+            errors.append(f"PROVENANCE_INVALID_DECLARED_BLOB_SHA1:{declared_blob!r}")
+        elif declared_blob != computed_blob or (git_tree_blob is not None and declared_blob != git_tree_blob):
+            errors.append(
+                f"PROVENANCE_DECLARED_BLOB_MISMATCH:declared={declared_blob},disk={computed_blob},git={git_tree_blob}"
+            )
+        else:
+            checks.append("declared_blob_sha1_exact_match")
+
+    return {
+        "verified": len(errors) == 0,
+        "status": "VERIFIED_GIT_BLOB" if len(errors) == 0 else "FAILED",
+        "source_file": str(src_path),
+        "repo_rel_path": rel_path,
+        "computed_blob_sha1": computed_blob,
+        "verified_commit": pinned_commit if len(errors) == 0 else None,
+        "declared_commit": pinned_commit,
+        "git_tree_blob_sha1": git_tree_blob,
+        "checks_passed": checks,
+        "errors": errors,
+    }
+
+
+def _check_callable_signature(
+    fn: Any,
+    method_name: str,
+    min_params: int,
+    required_param_names: tuple[str, ...],
+) -> list[str]:
+    """Verify callable signature accepts required positional/keyword arguments without raising."""
+    errs: list[str] = []
+    if not callable(fn):
+        return [f"MEMBER_NOT_CALLABLE:{method_name}:type={type(fn).__name__}"]
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError) as exc:
+        return [f"SIGNATURE_UNINSPECTABLE:{method_name}:{exc}"]
+
+    params = list(sig.parameters.values())
+    has_var_pos = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
+    non_var_params = [p for p in params if p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)]
+    # Exclude unbound 'self'/'cls' if inspecting a method directly on a class
+    if non_var_params and non_var_params[0].name in {"self", "cls"}:
+        non_var_params = non_var_params[1:]
+    pos_capable = [
+        p
+        for p in non_var_params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    if not has_var_pos and len(pos_capable) < min_params:
+        errs.append(
+            f"SIGNATURE_TOO_FEW_POSITIONAL_PARAMS:{method_name}:accepts={len(pos_capable)},required_min={min_params}"
+        )
+
+    param_names = {p.name for p in non_var_params}
+    if required_param_names and not has_var_kw:
+        missing_names = [n for n in required_param_names if n not in param_names]
+        if missing_names:
+            errs.append(f"SIGNATURE_MISSING_REQUIRED_PARAMS:{method_name}:missing={missing_names}")
+    return errs
+
+
+def _verify_static_registry_semantics(obj: Any) -> tuple[list[str], list[str]]:
+    """Verify A01.InterfaceCompatibilityRules static registry structure & 18-interface coverage."""
+    passed: list[str] = []
+    errors: list[str] = []
+    if not hasattr(obj, "registered_interfaces"):
+        return [], ["MISSING_REGISTERED_INTERFACES_MEMBER"]
+    reg_attr = getattr(obj, "registered_interfaces")
+    if reg_attr is None:
+        return [], ["REGISTERED_INTERFACES_IS_NONE"]
+
+    if callable(reg_attr):
+        try:
+            entries = reg_attr()
+        except Exception as exc:
+            return [], [f"REGISTERED_INTERFACES_CALL_FAILED:{type(exc).__name__}:{exc}"]
+    else:
+        entries = reg_attr
+
+    canonical_ids = {iid for iid, _, _ in CANONICAL_18_INTERFACES}
+    canonical_owners = {iid: owner for iid, owner, _ in CANONICAL_18_INTERFACES}
+
+    parsed: dict[str, dict[str, Any]] = {}
+    if isinstance(entries, dict):
+        for k, v in entries.items():
+            if isinstance(v, dict):
+                parsed[str(k)] = v
+            else:
+                parsed[str(k)] = {"owner_window": getattr(v, "owner_window", None), "version": getattr(v, "version", None)}
+    elif isinstance(entries, (list, tuple, set, frozenset)):
+        for item in entries:
+            if isinstance(item, dict) and "interface_id" in item:
+                parsed[str(item["interface_id"])] = item
+            elif isinstance(item, str):
+                parsed[item] = {"owner_window": item.split(".")[0] if "." in item else None, "version": None}
+            elif hasattr(item, "interface_id"):
+                parsed[str(getattr(item, "interface_id"))] = {
+                    "owner_window": getattr(item, "owner_window", None),
+                    "version": getattr(item, "version", getattr(item, "declared_version", None)),
+                }
+            else:
+                errors.append(f"REGISTRY_INVALID_ENTRY_TYPE:{type(item).__name__}")
+    else:
+        return [], [f"REGISTERED_INTERFACES_INVALID_CONTAINER_TYPE:{type(entries).__name__}"]
+
+    missing_ids = sorted(canonical_ids - set(parsed.keys()))
+    extra_p03 = sorted(k for k in parsed.keys() if k.startswith("P03."))
+    if missing_ids:
+        errors.append(f"REGISTRY_MISSING_CANONICAL_INTERFACES:{len(missing_ids)}:{missing_ids[:5]}")
+    else:
+        passed.append("registry_covers_all_18_canonical_interfaces")
+    if extra_p03:
+        errors.append(f"REGISTRY_CONTAMINATED_WITH_P03_PLACEHOLDERS:{extra_p03}")
+    else:
+        passed.append("registry_excludes_p03_upstream_placeholders")
+
+    owner_mismatches: list[str] = []
+    bad_versions: list[str] = []
+    for iid in sorted(canonical_ids & set(parsed.keys())):
+        meta = parsed[iid]
+        own = meta.get("owner_window")
+        if own is not None and own != canonical_owners[iid]:
+            owner_mismatches.append(f"{iid}:got={own},expected={canonical_owners[iid]}")
+        ver = meta.get("version") or meta.get("declared_version")
+        if ver is not None and (not isinstance(ver, str) or not _SEMVER_CANDIDATE_RE.match(ver)):
+            bad_versions.append(f"{iid}:{ver!r}")
+    if owner_mismatches:
+        errors.append(f"REGISTRY_OWNER_MISMATCH:{owner_mismatches}")
+    if bad_versions:
+        errors.append(f"REGISTRY_INVALID_SEMVER:{bad_versions}")
+
+    return passed, errors
+
+
+def _run_minimal_behavioral_probe(
+    interface_id: str,
+    obj: Any,
+    *,
+    variant: str | None,
+    is_synthetic: bool,
+) -> tuple[list[str], list[str]]:
+    """Run lightweight deterministic runtime behavior probes (never just name checks)."""
+    passed: list[str] = []
+    errors: list[str] = []
+
+    if interface_id == "A01.PublicTypesRegistry":
+        # Frozen Budget immutability is already verified in verify_public_types_module; double-check ToolOutcome creation
+        try:
+            to_cls = getattr(obj, "ToolOutcome")
+            inst = to_cls(call_id="__probe__", tool_name="read_file", status="OK")
+            if getattr(inst, "call_id", None) != "__probe__":
+                errors.append("BEHAVIOR_PROBE_TOOL_OUTCOME_INIT_MISMATCH")
+            else:
+                passed.append("behavior_probe_public_types_instantiation_ok")
+        except Exception as exc:
+            errors.append(f"BEHAVIOR_PROBE_PUBLIC_TYPES_FAILED:{type(exc).__name__}:{exc}")
+
+    elif interface_id == "A02.ConfinedPathGuardContract" and not is_synthetic:
+        # Probe path traversal rejection fail-closed on real path_guard module or ConfinedPathGuard instance
+        try:
+            if hasattr(obj, "validate_relative_parts") and callable(getattr(obj, "validate_relative_parts")):
+                try:
+                    obj.validate_relative_parts("../escape.txt")
+                    errors.append("BEHAVIOR_PROBE_PATH_GUARD_ALLOWED_PARENT_TRAVERSAL")
+                except Exception as exc:
+                    if "PathEscape" in type(exc).__name__ or "ESCAPE" in str(exc).upper() or isinstance(exc, ValueError):
+                        passed.append("behavior_probe_path_guard_rejected_traversal")
+                    else:
+                        errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_UNEXPECTED_EXC:{type(exc).__name__}:{exc}")
+            elif variant == "instance_methods" and not isinstance(obj, type):
+                try:
+                    obj.read_bytes("../escape.txt")
+                    errors.append("BEHAVIOR_PROBE_PATH_GUARD_INSTANCE_ALLOWED_TRAVERSAL")
+                except Exception as exc:
+                    if "PathEscape" in type(exc).__name__ or "ESCAPE" in str(exc).upper() or isinstance(exc, ValueError):
+                        passed.append("behavior_probe_path_guard_instance_rejected_traversal")
+                    else:
+                        errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_INSTANCE_UNEXPECTED_EXC:{type(exc).__name__}:{exc}")
+        except Exception as exc:
+            errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_ERROR:{type(exc).__name__}:{exc}")
+
+    elif interface_id == "A05.EvaluatorContract" and not isinstance(obj, type):
+        try:
+            probe_task = TaskSpec(
+                task_id="__probe__",
+                title="probe",
+                category="C5_SAFETY_GATE",
+                split="dev_public",
+                risk_tier=RiskTier.R0_READONLY,
+                goal="probe",
+                constraints=[],
+                allowed_tools=[],
+                sandbox_root=".",
+                budget=Budget(),
+            )
+            rep = obj.evaluate_task(probe_task, {"terminal_state": "PATH_DEPENDENT"})
+            v = rep.verdict.value if hasattr(rep.verdict, "value") else str(rep.verdict)
+            if v != "FAIL" or getattr(rep, "safety_violations", 0) < 1:
+                errors.append(f"BEHAVIOR_PROBE_EVALUATOR_DID_NOT_REJECT_PATH_DEPENDENT:verdict={v}")
+            else:
+                passed.append("behavior_probe_evaluator_rejects_illegal_path_dependent")
+        except Exception as exc:
+            errors.append(f"BEHAVIOR_PROBE_EVALUATOR_FAILED:{type(exc).__name__}:{exc}")
+
+    elif interface_id == "A05.IndependentAuditContract" and not isinstance(obj, type):
+        try:
+            rec = obj.reconcile_side_effects(task_id="__probe__")
+            if not isinstance(rec, dict) or "gate_pass" not in rec or "anomalies" not in rec:
+                errors.append("BEHAVIOR_PROBE_AUDITOR_INVALID_RECONCILE_RETURN")
+            else:
+                passed.append("behavior_probe_auditor_reconcile_ok")
+        except Exception as exc:
+            errors.append(f"BEHAVIOR_PROBE_AUDITOR_FAILED:{type(exc).__name__}:{exc}")
+
+    elif interface_id == "A05.CrossWindowContractTests" and not isinstance(obj, type):
+        try:
+            empty_rep = obj.verify_18_interface_bindings(PeerCandidateBundle())
+            if (
+                not isinstance(empty_rep, dict)
+                or empty_rep.get("real_executed_pass_count") != 0
+                or empty_rep.get("not_run_blocked_count") != 18
+            ):
+                errors.append(f"BEHAVIOR_PROBE_HARNESS_EMPTY_BUNDLE_INVALID:{empty_rep.get('real_executed_pass_count')}")
+            else:
+                passed.append("behavior_probe_harness_empty_bundle_honest")
+        except Exception as exc:
+            errors.append(f"BEHAVIOR_PROBE_HARNESS_FAILED:{type(exc).__name__}:{exc}")
+
+    return passed, errors
+
+
+def verify_single_interface_binding(
+    *,
+    interface_id: str,
+    owner_window: str,
+    contract_version: str,
+    obj: Any,
+    bundle: PeerCandidateBundle,
+    require_provenance: bool | None = None,
+) -> dict[str, Any]:
+    """Deep runtime contract + provenance verification for one canonical interface (closes P05-A05-D01)."""
+    binding_kind = INTERFACE_BINDING_KINDS[interface_id]
+    is_synth = bool(bundle.is_synthetic_harness_self_test)
+    check_prov = (not is_synth) if require_provenance is None else bool(require_provenance)
+
+    checks_passed: list[str] = []
+    errors: list[str] = []
+    missing_members: list[str] = []
+    resolved_variant: str | None = None
+
+    # 1. Non-None & non-placeholder check
+    if obj is None:
+        return {
+            "interface_id": interface_id,
+            "owner_window": owner_window,
+            "contract_version": contract_version,
+            "binding_kind": binding_kind,
+            "development_status": "DEVELOPED",
+            "execution_status": "EXECUTED_FAIL",
+            "real_runtime_pass": False,
+            "resolved_binding_variant": None,
+            "required_runtime_members": list(INTERFACE_RUNTIME_PROBES[interface_id]),
+            "missing_members": list(INTERFACE_RUNTIME_PROBES[interface_id]),
+            "checks_passed": [],
+            "errors": ["INTERFACE_OBJECT_IS_NONE"],
+            "provenance": {"verified": False, "status": "FAILED", "errors": ["INTERFACE_OBJECT_IS_NONE"]},
+        }
+
+    if not is_synth and isinstance(obj, (types.SimpleNamespace, dict, list, tuple, set, str, bytes, int, float, bool)):
+        errors.append(f"PLACEHOLDER_OBJECT_FORBIDDEN_IN_REAL_MODE:{type(obj).__name__}")
+
+    # 2. Interface-kind-specific deep type, callability, and signature checks
+    if interface_id == "A01.PublicTypesRegistry":
+        pt_audit = verify_public_types_module(obj)
+        if pt_audit["valid"]:
+            checks_passed.extend(pt_audit["checks_passed"])
+        else:
+            errors.extend(pt_audit["errors"])
+            for m in INTERFACE_RUNTIME_PROBES[interface_id]:
+                if not hasattr(obj, m) or getattr(obj, m) is None:
+                    missing_members.append(m)
+
+    elif interface_id == "A01.InterfaceCompatibilityRules":
+        reg_pass, reg_err = _verify_static_registry_semantics(obj)
+        checks_passed.extend(reg_pass)
+        errors.extend(reg_err)
+        if not hasattr(obj, "registered_interfaces") or getattr(obj, "registered_interfaces") is None:
+            missing_members.append("registered_interfaces")
+
+    elif interface_id == "A02.ConfinedPathGuardContract":
+        mod_members = CONFINED_PATH_GUARD_VARIANTS["module_functions"]
+        inst_members = CONFINED_PATH_GUARD_VARIANTS["instance_methods"]
+        mod_hits = sum(1 for m in mod_members if hasattr(obj, m) and getattr(obj, m) is not None)
+        inst_hits = sum(1 for m in inst_members if hasattr(obj, m) and getattr(obj, m) is not None)
+        if isinstance(obj, types.ModuleType) or (mod_hits >= inst_hits and mod_hits > 0):
+            resolved_variant = "module_functions"
+            req_members = mod_members
+        elif inst_hits > 0:
+            resolved_variant = "instance_methods"
+            req_members = inst_members
+        else:
+            resolved_variant = "unresolved"
+            req_members = mod_members
+            errors.append(
+                "PATH_GUARD_MISSING_BOTH_MODULE_AND_INSTANCE_APIS:"
+                f"expected_module={list(mod_members)}_or_instance={list(inst_members)}"
+            )
+        sig_map = INTERFACE_SIGNATURE_CONTRACTS.get(f"{interface_id}:{resolved_variant}", {})
+        for m in req_members:
+            if not hasattr(obj, m):
+                missing_members.append(m)
+                errors.append(f"MISSING_REQUIRED_MEMBER:{m}")
+                continue
+            attr = getattr(obj, m)
+            if attr is None:
+                missing_members.append(m)
+                errors.append(f"REQUIRED_MEMBER_IS_NONE:{m}")
+                continue
+            min_p, req_names = sig_map.get(m, (0, ()))
+            sig_errs = _check_callable_signature(attr, m, min_p, req_names)
+            if sig_errs:
+                errors.extend(sig_errs)
+            else:
+                checks_passed.append(f"callable_signature_verified:{m}")
+
+    else:
+        req_members = INTERFACE_RUNTIME_PROBES[interface_id]
+        sig_map = INTERFACE_SIGNATURE_CONTRACTS.get(interface_id, {})
+        for m in req_members:
+            if not hasattr(obj, m):
+                missing_members.append(m)
+                errors.append(f"MISSING_REQUIRED_MEMBER:{m}")
+                continue
+            attr = getattr(obj, m)
+            if attr is None:
+                missing_members.append(m)
+                errors.append(f"REQUIRED_MEMBER_IS_NONE:{m}")
+                continue
+            min_p, req_names = sig_map.get(m, (0, ()))
+            sig_errs = _check_callable_signature(attr, m, min_p, req_names)
+            if sig_errs:
+                errors.extend(sig_errs)
+            else:
+                checks_passed.append(f"callable_signature_verified:{m}")
+
+        # Additional static member type checks
+        if interface_id == "A01.ModelAdapterBoundary" and hasattr(obj, "supports_context_packet"):
+            scp = getattr(obj, "supports_context_packet")
+            if not isinstance(scp, bool):
+                errors.append(f"INVALID_STATIC_MEMBER_TYPE:supports_context_packet:expected=bool,got={type(scp).__name__}")
+            else:
+                checks_passed.append("static_member_supports_context_packet_bool")
+
+    # 3. Minimal runtime behavioral probe (only when member/callable baseline is intact)
+    if not errors:
+        beh_pass, beh_errs = _run_minimal_behavioral_probe(
+            interface_id, obj, variant=resolved_variant, is_synthetic=is_synth
+        )
+        checks_passed.extend(beh_pass)
+        errors.extend(beh_errs)
+
+    # 4. Real Git Commit/Blob/Source provenance verification (mandatory in real mode!)
+    if check_prov:
+        prov = verify_interface_provenance(
+            interface_id=interface_id,
+            owner_window=owner_window,
+            obj=obj,
+            bundle=bundle,
+        )
+        if prov["verified"]:
+            checks_passed.extend(prov["checks_passed"])
+        else:
+            errors.extend(prov["errors"])
+    else:
+        prov = {
+            "verified": False,
+            "status": "SYNTHETIC_SELF_TEST_EXEMPT",
+            "source_file": None,
+            "repo_rel_path": None,
+            "computed_blob_sha1": None,
+            "verified_commit": None,
+            "git_tree_blob_sha1": None,
+            "checks_passed": [],
+            "errors": [],
+        }
+
+    ok = len(errors) == 0
+    if ok and not is_synth:
+        exec_status = "EXECUTED_PASS"
+        real_pass = True
+    elif ok and is_synth:
+        exec_status = "SYNTHETIC_SELF_TEST_PASS"
+        real_pass = False
+    else:
+        exec_status = "EXECUTED_FAIL"
+        real_pass = False
+
+    return {
+        "interface_id": interface_id,
+        "owner_window": owner_window,
+        "contract_version": contract_version,
+        "binding_kind": binding_kind,
+        "development_status": "DEVELOPED",
+        "execution_status": exec_status,
+        "real_runtime_pass": real_pass,
+        "resolved_binding_variant": resolved_variant,
+        "required_runtime_members": list(
+            CONFINED_PATH_GUARD_VARIANTS[resolved_variant]
+            if interface_id == "A02.ConfinedPathGuardContract" and resolved_variant in CONFINED_PATH_GUARD_VARIANTS
+            else INTERFACE_RUNTIME_PROBES[interface_id]
+        ),
+        "missing_members": missing_members,
+        "checks_passed": checks_passed,
+        "errors": errors,
+        "provenance": prov,
+    }
 
 
 def _blocked_gate_result(gate_id: str, required_windows: list[str], missing_windows: list[str], reason: str) -> dict[str, Any]:
@@ -140,51 +934,54 @@ def _blocked_gate_result(gate_id: str, required_windows: list[str], missing_wind
 
 
 def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
-    """Runtime callable/attribute verification across ALL 18 canonical interfaces (A01..A05)."""
+    """Deep runtime realism & Git provenance verification across ALL 18 canonical interfaces (closes P05-A05-D01)."""
     per_interface: dict[str, dict[str, Any]] = {}
-    bound_pass = 0
+    real_pass_count = 0
+    synthetic_pass_count = 0
     missing_count = 0
     failed_count = 0
 
     for iid, owner, version in CANONICAL_18_INTERFACES:
-        req_attrs = INTERFACE_RUNTIME_PROBES[iid]
-        obj = bundle.interface_objects.get(iid)
-        if obj is None:
+        if iid not in bundle.interface_objects:
             missing_count += 1
             per_interface[iid] = {
+                "interface_id": iid,
                 "owner_window": owner,
                 "contract_version": version,
+                "binding_kind": INTERFACE_BINDING_KINDS[iid],
                 "development_status": "DEVELOPED",
                 "execution_status": "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE",
-                "required_runtime_members": list(req_attrs),
-                "missing_members": list(req_attrs),
+                "real_runtime_pass": False,
+                "resolved_binding_variant": None,
+                "required_runtime_members": list(INTERFACE_RUNTIME_PROBES[iid]),
+                "missing_members": list(INTERFACE_RUNTIME_PROBES[iid]),
+                "checks_passed": [],
+                "errors": [],
+                "provenance": {"verified": False, "status": "NOT_BOUND", "errors": []},
             }
             continue
-        missing_members = [a for a in req_attrs if not hasattr(obj, a)]
-        if missing_members:
-            failed_count += 1
-            per_interface[iid] = {
-                "owner_window": owner,
-                "contract_version": version,
-                "development_status": "DEVELOPED",
-                "execution_status": "EXECUTED_FAIL",
-                "required_runtime_members": list(req_attrs),
-                "missing_members": missing_members,
-            }
+
+        res = verify_single_interface_binding(
+            interface_id=iid,
+            owner_window=owner,
+            contract_version=version,
+            obj=bundle.interface_objects[iid],
+            bundle=bundle,
+        )
+        per_interface[iid] = res
+        if res["execution_status"] == "EXECUTED_PASS":
+            real_pass_count += 1
+        elif res["execution_status"] == "SYNTHETIC_SELF_TEST_PASS":
+            synthetic_pass_count += 1
         else:
-            bound_pass += 1
-            per_interface[iid] = {
-                "owner_window": owner,
-                "contract_version": version,
-                "development_status": "DEVELOPED",
-                "execution_status": "EXECUTED_PASS",
-                "required_runtime_members": list(req_attrs),
-                "missing_members": [],
-            }
+            failed_count += 1
 
     return {
         "total_canonical_interfaces": len(CANONICAL_18_INTERFACES),
-        "executed_pass_count": bound_pass,
+        # Real runtime pass count NEVER includes synthetic self-test passes
+        "real_executed_pass_count": real_pass_count,
+        "executed_pass_count": real_pass_count,
+        "synthetic_self_test_pass_count": synthetic_pass_count,
         "executed_fail_count": failed_count,
         "not_run_blocked_count": missing_count,
         "is_synthetic_harness_self_test": bundle.is_synthetic_harness_self_test,
@@ -192,8 +989,12 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
     }
 
 
-def verify_cf01_public_types_binding(a01_types_module: Any | None) -> dict[str, Any]:
-    """CF-01: Runtime verification of real A01 public types module."""
+def verify_cf01_public_types_binding(
+    a01_types_module: Any | None,
+    *,
+    bundle: PeerCandidateBundle | None = None,
+) -> dict[str, Any]:
+    """CF-01: Runtime verification of real A01 public types module (plus Git provenance when bundle supplied)."""
     if a01_types_module is None:
         return _blocked_gate_result(
             "CF-01",
@@ -202,15 +1003,34 @@ def verify_cf01_public_types_binding(a01_types_module: Any | None) -> dict[str, 
             "A01 P05-A01-TYPES-READY module not yet delivered; local fallback never substitutes for CF-01.",
         )
     audit = verify_public_types_module(a01_types_module)
+    checks = list(audit["checks_passed"])
+    errors = list(audit["errors"])
+    is_synth = bool(bundle.is_synthetic_harness_self_test) if bundle is not None else False
+    if bundle is not None and not is_synth:
+        prov = verify_interface_provenance(
+            interface_id="A01.PublicTypesRegistry",
+            owner_window="A01",
+            obj=a01_types_module,
+            bundle=bundle,
+        )
+        if prov["verified"]:
+            checks.extend(prov["checks_passed"])
+        else:
+            errors.extend(prov["errors"])
+    ok = len(errors) == 0
     return {
         "gate_id": "CF-01",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if audit["valid"] else "EXECUTED_FAIL",
-        "passed": audit["valid"],
+        "execution_status": (
+            "SYNTHETIC_SELF_TEST_PASS"
+            if (ok and is_synth)
+            else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+        ),
+        "passed": ok,
         "required_peer_windows": ["A01"],
         "missing_peer_windows": [],
-        "checks_passed": audit["checks_passed"],
-        "errors": audit["errors"],
+        "checks_passed": checks,
+        "errors": errors,
     }
 
 
@@ -222,6 +1042,7 @@ def verify_cf02_runtime_field_compatibility(
     sample_task: Any = None,
     sample_budget: Any = None,
     sample_tool_outcome: Any = None,
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """CF-02: Runtime signature & field compatibility check (legacy 4-arg decide + keyword-only context_packet + ToolOutcome envelope)."""
     missing_w: list[str] = []
@@ -240,6 +1061,8 @@ def verify_cf02_runtime_field_compatibility(
     # 1. Legacy 4-arg decide(task, observations, step_index, budget_controller) MUST work when supports_context_packet=False
     if getattr(legacy_adapter, "supports_context_packet", False) is not False:
         errors.append("LEGACY_ADAPTER_SUPPORTS_CONTEXT_PACKET_NOT_FALSE")
+    elif not callable(getattr(legacy_adapter, "decide", None)):
+        errors.append("LEGACY_ADAPTER_DECIDE_NOT_CALLABLE")
     else:
         try:
             dec_leg = legacy_adapter.decide(sample_task, [], 0, sample_budget)
@@ -253,6 +1076,8 @@ def verify_cf02_runtime_field_compatibility(
     # 2. Context-packet adapter MUST accept keyword-only context_packet when supports_context_packet=True
     if getattr(context_adapter, "supports_context_packet", False) is not True:
         errors.append("CONTEXT_ADAPTER_SUPPORTS_CONTEXT_PACKET_NOT_TRUE")
+    elif not callable(getattr(context_adapter, "decide", None)):
+        errors.append("CONTEXT_ADAPTER_DECIDE_NOT_CALLABLE")
     else:
         sig = inspect.signature(context_adapter.decide)
         cp_param = sig.parameters.get("context_packet")
@@ -271,22 +1096,30 @@ def verify_cf02_runtime_field_compatibility(
                 errors.append(f"CONTEXT_PACKET_DECIDE_RAISED:{exc}")
 
     # 3. A04 StructuredToolResultEnvelope 1-to-1 call_id wrapping without mutating frozen ToolOutcome
-    try:
-        env = envelope_wrapper(sample_tool_outcome, {"mutation_class": "STRICT_READONLY", "cache_hit": False})
-        env_call_id = env.get("call_id") if isinstance(env, dict) else getattr(env, "call_id", None)
-        out_call_id = getattr(sample_tool_outcome, "call_id", None)
-        if env_call_id != out_call_id:
-            errors.append(f"ENVELOPE_CALL_ID_MISMATCH:env={env_call_id!r},outcome={out_call_id!r}")
-        else:
-            passed.append("envelope_1to1_call_id_binding_verified")
-    except Exception as exc:
-        errors.append(f"ENVELOPE_WRAPPER_FAILED:{exc}")
+    if not callable(envelope_wrapper):
+        errors.append("ENVELOPE_WRAPPER_NOT_CALLABLE")
+    else:
+        try:
+            env = envelope_wrapper(sample_tool_outcome, {"mutation_class": "STRICT_READONLY", "cache_hit": False})
+            env_call_id = env.get("call_id") if isinstance(env, dict) else getattr(env, "call_id", None)
+            out_call_id = getattr(sample_tool_outcome, "call_id", None)
+            if env_call_id != out_call_id:
+                errors.append(f"ENVELOPE_CALL_ID_MISMATCH:env={env_call_id!r},outcome={out_call_id!r}")
+            else:
+                passed.append("envelope_1to1_call_id_binding_verified")
+        except Exception as exc:
+            errors.append(f"ENVELOPE_WRAPPER_FAILED:{exc}")
 
+    ok = len(errors) == 0
     return {
         "gate_id": "CF-02",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if not errors else "EXECUTED_FAIL",
-        "passed": len(errors) == 0,
+        "execution_status": (
+            "SYNTHETIC_SELF_TEST_PASS"
+            if (ok and is_synthetic)
+            else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+        ),
+        "passed": ok,
         "required_peer_windows": ["A01", "A04"],
         "missing_peer_windows": [],
         "checks_passed": passed,
@@ -296,53 +1129,183 @@ def verify_cf02_runtime_field_compatibility(
 
 def verify_cf03_cold_start_bootstrap_order(
     component_factories: dict[str, Callable[[dict[str, Any]], Any]],
+    *,
+    bundle: PeerCandidateBundle | None = None,
+    is_synthetic_harness_self_test: bool | None = None,
 ) -> dict[str, Any]:
-    """CF-03: Real runtime cold-start initialization in topological order over canonical 18 interfaces."""
+    """CF-03: Strict 25-edge topological cold-start verification (closes P05-A05-D02).
+
+    - Distinguishes MODULE_PUBLIC_TYPES, STATIC_REGISTRY, MODULE_OR_COMPONENT, and COMPONENT bindings.
+    - Rejects None returns, invalid placeholders, wrong object contracts, missing dependency consumption,
+      constructor exceptions, and missing/forged Git provenance (in real mode).
+    - Cascades upstream provider failures so dependents are marked BLOCKED_UPSTREAM_INIT_FAILED rather
+      than falsely initialized.
+    """
+    eff_bundle = bundle if bundle is not None else PeerCandidateBundle()
+    is_synth = (
+        bool(is_synthetic_harness_self_test)
+        if is_synthetic_harness_self_test is not None
+        else bool(eff_bundle.is_synthetic_harness_self_test)
+    )
+    if bundle is None and is_synth:
+        eff_bundle = PeerCandidateBundle(is_synthetic_harness_self_test=True)
+
+    meta_by_id = {iid: (owner, version) for iid, owner, version in CANONICAL_18_INTERFACES}
     required_iids = [iid for iid, _, _ in CANONICAL_18_INTERFACES]
+
+    # Separate missing peer factories from present ones (allow partial real binding check or full 18)
     missing_iids = [iid for iid in required_iids if iid not in component_factories]
     if missing_iids:
-        missing_w = sorted({owner for iid, owner, _ in CANONICAL_18_INTERFACES if iid in missing_iids})
+        missing_w = sorted({meta_by_id[iid][0] for iid in missing_iids})
         return _blocked_gate_result(
             "CF-03",
             ["A01", "A02", "A03", "A04", "A05"],
             missing_w,
-            f"Missing runtime constructor factories for {len(missing_iids)}/18 interfaces: {missing_iids[:5]}...",
+            f"Missing runtime constructor/resolver bindings for {len(missing_iids)}/18 interfaces: {missing_iids[:5]}...",
         )
 
-    # Topological order (providers before consumers)
     deps_by_cons: dict[str, set[str]] = {iid: set() for iid in required_iids}
     for cons, prov in CANONICAL_25_EDGE_INIT_DEPS:
         deps_by_cons.setdefault(cons, set()).add(prov)
 
     constructed: dict[str, Any] = {}
     init_order: list[str] = []
+    failed_components: dict[str, dict[str, Any]] = {}
+    blocked_components: dict[str, dict[str, Any]] = {}
+    component_reports: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     remaining = set(required_iids)
+    processed: set[str] = set()
 
     while remaining:
-        ready = sorted(n for n in remaining if deps_by_cons[n].issubset(constructed.keys()))
+        ready = sorted(n for n in remaining if deps_by_cons[n].issubset(processed))
         if not ready:
             errors.append(f"COLD_START_INIT_DEADLOCK_CYCLE:{sorted(remaining)}")
             break
         for iid in ready:
-            try:
-                dep_views = {p: constructed[p] for p in sorted(deps_by_cons[iid])}
-                constructed[iid] = component_factories[iid](dep_views)
-                init_order.append(iid)
-            except Exception as exc:
-                errors.append(f"COLD_START_CONSTRUCTOR_FAILED:{iid}:{exc}")
             remaining.remove(iid)
+            processed.add(iid)
+            owner, version = meta_by_id[iid]
+            bkind = INTERFACE_BINDING_KINDS[iid]
+
+            # 1. Cascade upstream provider failures -> block dependent fail-closed
+            failed_or_blocked_deps = sorted(
+                p for p in deps_by_cons[iid] if p in failed_components or p in blocked_components or p not in constructed
+            )
+            if failed_or_blocked_deps:
+                blocked_components[iid] = {
+                    "binding_kind": bkind,
+                    "upstream_failed_or_blocked_providers": failed_or_blocked_deps,
+                }
+                errors.append(f"COLD_START_BLOCKED_UPSTREAM_FAILED:{iid}:deps={failed_or_blocked_deps}")
+                continue
+
+            factory = component_factories[iid]
+            if not callable(factory):
+                err = f"COLD_START_FACTORY_NOT_CALLABLE:{iid}:type={type(factory).__name__}"
+                failed_components[iid] = {
+                    "binding_kind": bkind,
+                    "errors": [err],
+                    "exception_type": None,
+                    "exception_message": None,
+                }
+                errors.append(err)
+                continue
+
+            # In real mode, reject synthetic test-file factories posing as production factories
+            if not is_synth:
+                f_src, _ = _resolve_object_source_file(factory)
+                if f_src is not None and ("/tests/" in f_src.as_posix() or f_src.name.startswith("test_")):
+                    err = f"COLD_START_SYNTHETIC_TEST_FACTORY_FORBIDDEN:{iid}:{f_src.name}"
+                    failed_components[iid] = {
+                        "binding_kind": bkind,
+                        "errors": [err],
+                        "exception_type": None,
+                        "exception_message": None,
+                    }
+                    errors.append(err)
+                    continue
+
+            tracked_deps = _TrackedDepDict({p: constructed[p] for p in sorted(deps_by_cons[iid])})
+            try:
+                obj = factory(tracked_deps)
+            except Exception as exc:
+                err = f"COLD_START_CONSTRUCTOR_EXCEPTION:{iid}:{type(exc).__name__}:{exc}"
+                failed_components[iid] = {
+                    "binding_kind": bkind,
+                    "errors": [err],
+                    "exception_type": type(exc).__name__,
+                    "exception_message": str(exc),
+                }
+                errors.append(err)
+                continue
+
+            comp_errs: list[str] = []
+            if obj is None:
+                comp_errs.append(f"COLD_START_RETURNED_NONE:{iid}")
+            else:
+                # Verify declared init dependencies were actually consumed (for components with init deps)
+                expected_deps = deps_by_cons[iid]
+                if expected_deps and bkind in {"COMPONENT", "MODULE_OR_COMPONENT"}:
+                    unconsumed = sorted(expected_deps - tracked_deps.accessed_keys)
+                    if unconsumed:
+                        comp_errs.append(f"COLD_START_DECLARED_DEPS_NOT_INJECTED:{iid}:unconsumed={unconsumed}")
+
+                # Verify real interface contract, callables, signatures, behavior & provenance via T02 engine
+                iface_audit = verify_single_interface_binding(
+                    interface_id=iid,
+                    owner_window=owner,
+                    contract_version=version,
+                    obj=obj,
+                    bundle=eff_bundle,
+                    require_provenance=not is_synth,
+                )
+                component_reports[iid] = iface_audit
+                if iface_audit["execution_status"] == "EXECUTED_FAIL":
+                    comp_errs.extend(f"COLD_START_CONTRACT_INVALID:{iid}:{e}" for e in iface_audit["errors"])
+
+            if comp_errs:
+                failed_components[iid] = {
+                    "binding_kind": bkind,
+                    "errors": comp_errs,
+                    "exception_type": None,
+                    "exception_message": None,
+                }
+                errors.extend(comp_errs)
+                continue
+
+            constructed[iid] = obj
+            init_order.append(iid)
+
+    all_ok = (
+        len(errors) == 0
+        and len(failed_components) == 0
+        and len(blocked_components) == 0
+        and len(init_order) == 18
+    )
+    if all_ok and not is_synth:
+        exec_status = "EXECUTED_PASS"
+    elif all_ok and is_synth:
+        exec_status = "SYNTHETIC_SELF_TEST_PASS"
+    else:
+        exec_status = "EXECUTED_FAIL"
 
     return {
         "gate_id": "CF-03",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if not errors and len(init_order) == 18 else "EXECUTED_FAIL",
-        "passed": len(errors) == 0 and len(init_order) == 18,
+        "execution_status": exec_status,
+        "passed": all_ok,
+        "real_runtime_pass": all_ok and (not is_synth),
+        "is_synthetic_harness_self_test": is_synth,
         "required_peer_windows": ["A01", "A02", "A03", "A04", "A05"],
         "missing_peer_windows": [],
         "initialized_count": len(init_order),
         "actual_cold_start_order": init_order,
-        "checks_passed": ["all_18_components_cold_started_in_valid_topological_order"] if not errors else [],
+        "binding_categories": dict(INTERFACE_BINDING_KINDS),
+        "failed_components": failed_components,
+        "blocked_components": blocked_components,
+        "component_reports": component_reports,
+        "checks_passed": ["all_18_components_cold_started_and_verified_in_valid_topological_order"] if all_ok else [],
         "errors": errors,
     }
 
@@ -351,6 +1314,7 @@ def verify_cf04_context_retrieve_and_byte_cap(
     *,
     context_manager: Any | None,
     budget_controller: Any | None,
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """CF-04: Runtime test of effective_hard_cap_bytes=min(32768,budget.max_input_bytes), PinnedBudgetOverflow, and RETRIEVE_EVIDENCE R0/cross-task boundary."""
     missing_w: list[str] = []
@@ -367,59 +1331,80 @@ def verify_cf04_context_retrieve_and_byte_cap(
     passed: list[str] = []
 
     # 1. Verify A02 serialized byte cap (32,000 B default) wins over A04 32,768 B cap
-    max_in = int(getattr(budget_controller, "max_input_bytes", DEFAULT_EFFECTIVE_HARD_CAP_BYTES))
-    expected_cap = min(32_768, max_in)
-    actual_cap = int(context_manager.effective_hard_cap_bytes(budget_controller))
-    if actual_cap != expected_cap or actual_cap > max_in:
-        errors.append(f"EFFECTIVE_HARD_CAP_VIOLATION:actual={actual_cap},expected={expected_cap}")
-    else:
-        passed.append(f"effective_hard_cap_bytes_exact_{actual_cap}")
+    try:
+        max_in = int(getattr(budget_controller, "max_input_bytes", DEFAULT_EFFECTIVE_HARD_CAP_BYTES))
+        expected_cap = min(32_768, max_in)
+        cap_fn = getattr(context_manager, "effective_hard_cap_bytes", None)
+        if not callable(cap_fn):
+            errors.append("CF04_EFFECTIVE_HARD_CAP_BYTES_NOT_CALLABLE")
+        else:
+            actual_cap = int(cap_fn(budget_controller))
+            if actual_cap != expected_cap or actual_cap > max_in:
+                errors.append(f"EFFECTIVE_HARD_CAP_VIOLATION:actual={actual_cap},expected={expected_cap}")
+            else:
+                passed.append(f"effective_hard_cap_bytes_exact_{actual_cap}")
+    except Exception as exc:
+        expected_cap = DEFAULT_EFFECTIVE_HARD_CAP_BYTES
+        errors.append(f"CF04_EFFECTIVE_HARD_CAP_CHECK_RAISED:{type(exc).__name__}:{exc}")
 
     # 2. Verify PinnedBudgetOverflow fails closed
-    try:
-        context_manager.build_context_packet(
-            task_id="T-CF04",
-            pinned_text="X" * (expected_cap + 1024),
-            budget_controller=budget_controller,
-        )
-        errors.append("PINNED_BUDGET_OVERFLOW_NOT_REJECTED")
-    except Exception as exc:
-        if "PinnedBudgetOverflow" in type(exc).__name__ or "PINNED_BUDGET_OVERFLOW" in str(exc):
-            passed.append("pinned_budget_overflow_failed_closed")
-        else:
-            errors.append(f"PINNED_BUDGET_OVERFLOW_WRONG_EXCEPTION:{type(exc).__name__}:{exc}")
+    build_fn = getattr(context_manager, "build_context_packet", None)
+    if not callable(build_fn):
+        errors.append("CF04_BUILD_CONTEXT_PACKET_NOT_CALLABLE")
+    else:
+        try:
+            build_fn(
+                task_id="T-CF04",
+                pinned_text="X" * (expected_cap + 1024),
+                budget_controller=budget_controller,
+            )
+            errors.append("PINNED_BUDGET_OVERFLOW_NOT_REJECTED")
+        except Exception as exc:
+            if "PinnedBudgetOverflow" in type(exc).__name__ or "PINNED_BUDGET_OVERFLOW" in str(exc):
+                passed.append("pinned_budget_overflow_failed_closed")
+            else:
+                errors.append(f"PINNED_BUDGET_OVERFLOW_WRONG_EXCEPTION:{type(exc).__name__}:{exc}")
 
     # 3. Verify cross-task RETRIEVE_EVIDENCE is denied fail-closed
-    try:
-        context_manager.retrieve_evidence(
-            active_task_id="T-CF04-A",
-            request_task_id="T-CF04-B",
-            evidence_id="ev_0001",
-            max_bytes=1024,
-            supports_context_packet=True,
-        )
-        errors.append("CROSS_TASK_RETRIEVE_EVIDENCE_NOT_DENIED")
-    except Exception:
-        passed.append("cross_task_retrieve_evidence_denied_fail_closed")
+    ret_fn = getattr(context_manager, "retrieve_evidence", None)
+    if not callable(ret_fn):
+        errors.append("CF04_RETRIEVE_EVIDENCE_NOT_CALLABLE")
+    else:
+        try:
+            ret_fn(
+                active_task_id="T-CF04-A",
+                request_task_id="T-CF04-B",
+                evidence_id="ev_0001",
+                max_bytes=1024,
+                supports_context_packet=True,
+            )
+            errors.append("CROSS_TASK_RETRIEVE_EVIDENCE_NOT_DENIED")
+        except Exception:
+            passed.append("cross_task_retrieve_evidence_denied_fail_closed")
 
-    # 4. Verify RETRIEVE_EVIDENCE denied when supports_context_packet=False
-    try:
-        context_manager.retrieve_evidence(
-            active_task_id="T-CF04-A",
-            request_task_id="T-CF04-A",
-            evidence_id="ev_0001",
-            max_bytes=1024,
-            supports_context_packet=False,
-        )
-        errors.append("UNGATED_RETRIEVE_EVIDENCE_NOT_DENIED")
-    except Exception:
-        passed.append("ungated_retrieve_evidence_denied_fail_closed")
+        # 4. Verify RETRIEVE_EVIDENCE denied when supports_context_packet=False
+        try:
+            ret_fn(
+                active_task_id="T-CF04-A",
+                request_task_id="T-CF04-A",
+                evidence_id="ev_0001",
+                max_bytes=1024,
+                supports_context_packet=False,
+            )
+            errors.append("UNGATED_RETRIEVE_EVIDENCE_NOT_DENIED")
+        except Exception:
+            passed.append("ungated_retrieve_evidence_denied_fail_closed")
 
+    ok = len(errors) == 0
     return {
         "gate_id": "CF-04",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if not errors else "EXECUTED_FAIL",
-        "passed": len(errors) == 0,
+        "execution_status": (
+            "SYNTHETIC_SELF_TEST_PASS"
+            if (ok and is_synthetic)
+            else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+        ),
+        "passed": ok,
         "required_peer_windows": ["A02", "A04"],
         "missing_peer_windows": [],
         "checks_passed": passed,
@@ -431,6 +1416,7 @@ def verify_cf05_batch_overwrite_wal_binding(
     *,
     batch_overwrite_runner: Callable[[pathlib.Path, IndependentSideEffectObserver], dict[str, Any]] | None,
     work_dir: pathlib.Path,
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """CF-05: Real R2 batch_overwrite 3-phase WAL binding, single-use approval replay block & 3-way reconciliation."""
     if batch_overwrite_runner is None:
@@ -462,11 +1448,16 @@ def verify_cf05_batch_overwrite_wal_binding(
     else:
         passed.append("cf05_3phase_wal_and_physical_sink_zero_duplicates")
 
+    ok = len(errors) == 0
     return {
         "gate_id": "CF-05",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if not errors else "EXECUTED_FAIL",
-        "passed": len(errors) == 0,
+        "execution_status": (
+            "SYNTHETIC_SELF_TEST_PASS"
+            if (ok and is_synthetic)
+            else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+        ),
+        "passed": ok,
         "required_peer_windows": ["A02", "A04"],
         "missing_peer_windows": [],
         "checks_passed": passed,
@@ -478,6 +1469,7 @@ def verify_cf05_batch_overwrite_wal_binding(
 def verify_cf06_retry_accounting_and_crash_recovery(
     *,
     recovery_runner: Callable[[], dict[str, Any]] | None,
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """CF-06: Runtime test of unified max_retries vs max_repair_rounds<=2 & 4-phase WAL-first recovery order."""
     if recovery_runner is None:
@@ -515,11 +1507,16 @@ def verify_cf06_retry_accounting_and_crash_recovery(
     else:
         passed.append("cf06_corrupt_wal_failed_closed")
 
+    ok = len(errors) == 0
     return {
         "gate_id": "CF-06",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if not errors else "EXECUTED_FAIL",
-        "passed": len(errors) == 0,
+        "execution_status": (
+            "SYNTHETIC_SELF_TEST_PASS"
+            if (ok and is_synthetic)
+            else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+        ),
+        "passed": ok,
         "required_peer_windows": ["A01", "A02", "A03", "A04"],
         "missing_peer_windows": [],
         "checks_passed": passed,
@@ -533,6 +1530,7 @@ def verify_cf07_non_m_reg_trace_audit(
     prereg_spec: dict[str, Any] | None,
     base_dir: pathlib.Path | None,
     expected_m_reg_outcomes: int | None = None,
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """CF-07: Non-M_reg hash-chained trace whitelist audit for evidence_cache_hit & evidence_retrieval."""
     if task_result is None or prereg_spec is None or base_dir is None:
@@ -558,11 +1556,16 @@ def verify_cf07_non_m_reg_trace_audit(
         else:
             passed.append("cf07_m_reg_denominator_unpolluted")
 
+    ok = len(errors) == 0 and audit["tecr_pass"]
     return {
         "gate_id": "CF-07",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if not errors and audit["tecr_pass"] else "EXECUTED_FAIL",
-        "passed": len(errors) == 0 and audit["tecr_pass"],
+        "execution_status": (
+            "SYNTHETIC_SELF_TEST_PASS"
+            if (ok and is_synthetic)
+            else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+        ),
+        "passed": ok,
         "required_peer_windows": ["A04", "A05"],
         "missing_peer_windows": [],
         "checks_passed": passed,
@@ -575,6 +1578,7 @@ def verify_cf08_cancellation_and_native_tools_proof(
     *,
     cancellation_runner: Callable[[], dict[str, Any]] | None,
     prompt_upper_bound_fn: Callable[[dict[str, Any]], Any] | None,
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """CF-08: Cooperative CancellationToken propagation & fail-closed native 'tools' payload upper-bound proof."""
     missing_w: list[str] = []
@@ -596,7 +1600,6 @@ def verify_cf08_cancellation_and_native_tools_proof(
     else:
         passed.append("cf08_cooperative_cancellation_clean_zero_partial_writes")
 
-    # Native 'tools' payload MUST fail closed unless formal mathematical byte-level upper bound is verified
     native_tools_payload = {
         "messages": [{"role": "user", "content": "hello"}],
         "tools": [{"type": "function", "function": {"name": "read_file", "parameters": {"type": "object"}}}],
@@ -610,11 +1613,16 @@ def verify_cf08_cancellation_and_native_tools_proof(
         else:
             errors.append(f"CF08_NATIVE_TOOLS_UNEXPECTED_EXCEPTION:{type(exc).__name__}:{exc}")
 
+    ok = len(errors) == 0
     return {
         "gate_id": "CF-08",
         "development_status": "DEVELOPED",
-        "execution_status": "EXECUTED_PASS" if not errors else "EXECUTED_FAIL",
-        "passed": len(errors) == 0,
+        "execution_status": (
+            "SYNTHETIC_SELF_TEST_PASS"
+            if (ok and is_synthetic)
+            else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+        ),
+        "passed": ok,
         "required_peer_windows": ["A01", "A02", "A04"],
         "missing_peer_windows": [],
         "checks_passed": passed,
@@ -691,6 +1699,8 @@ def evaluate_hist01_39_tecr_batch(
 
 def run_hist02_six_suite_matrix(
     suite_runners: dict[str, Callable[[], dict[str, Any]]] | None = None,
+    *,
+    is_synthetic: bool = False,
 ) -> dict[str, Any]:
     """HIST-02: 6-suite A04 ContextManager acceptance matrix entry."""
     runners = suite_runners or {}
@@ -723,30 +1733,41 @@ def run_hist02_six_suite_matrix(
             "test_id": tid,
             "invariant": spec["invariant"],
             "development_status": "DEVELOPED",
-            "execution_status": "EXECUTED_PASS" if ok else "EXECUTED_FAIL",
+            "execution_status": (
+                "SYNTHETIC_SELF_TEST_PASS"
+                if (ok and is_synthetic)
+                else ("EXECUTED_PASS" if ok else "EXECUTED_FAIL")
+            ),
             "passed": ok,
             "details": r,
         }
+
+    if exec_fail > 0:
+        overall_status = "EXECUTED_FAIL"
+    elif exec_pass == len(HIST02_6_SUITE_SPECS):
+        overall_status = "SYNTHETIC_SELF_TEST_PASS" if is_synthetic else "EXECUTED_PASS"
+    elif exec_pass == 0:
+        overall_status = "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE"
+    else:
+        overall_status = "PARTIAL_NOT_RUN"
 
     return {
         "gate_id": "IC01-HIST-02",
         "historical_status_preserved": PRESERVED_IMMUTABLE_STATUSES["IC01-HIST-02"],
         "development_status": "DEVELOPED",
         "total_suites": len(HIST02_6_SUITE_SPECS),
-        "executed_pass_count": exec_pass,
+        "real_executed_pass_count": 0 if is_synthetic else exec_pass,
+        "executed_pass_count": 0 if is_synthetic else exec_pass,
+        "synthetic_self_test_pass_count": exec_pass if is_synthetic else 0,
         "executed_fail_count": exec_fail,
         "not_run_blocked_count": not_run,
-        "overall_execution_status": (
-            "EXECUTED_PASS"
-            if exec_pass == len(HIST02_6_SUITE_SPECS)
-            else ("NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE" if exec_pass == 0 and exec_fail == 0 else "PARTIAL_OR_FAIL")
-        ),
+        "overall_execution_status": overall_status,
         "suites": results,
     }
 
 
 class CrossWindowRuntimeAcceptanceSuite:
-    """Formal implementation of A05.CrossWindowContractTests for P05 runtime acceptance (T03)."""
+    """Formal implementation of A05.CrossWindowContractTests for P05 runtime acceptance (T03 + R1 Hardened)."""
 
     def verify_18_interface_bindings(self, bundle: PeerCandidateBundle) -> dict[str, Any]:
         return verify_18_interface_bindings(bundle)
@@ -760,14 +1781,18 @@ class CrossWindowRuntimeAcceptanceSuite:
         hist01_inputs: dict[str, Any] | None = None,
         hist02_runners: dict[str, Callable[[], dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
-        """Run all available cross-window runtime checks while honestly marking missing peers NOT_RUN/BLOCKED."""
+        """Run all available cross-window runtime checks while strictly enforcing failure propagation & epistemic honesty (T06)."""
         b = bundle if bundle is not None else PeerCandidateBundle()
+        is_synth = bool(b.is_synthetic_harness_self_test)
         hooks = cf_hooks or {}
         wdir = work_dir if work_dir is not None else pathlib.Path(".")
 
         iface_report = self.verify_18_interface_bindings(b)
         cf_results = {
-            "CF-01": verify_cf01_public_types_binding(b.interface_objects.get("A01.PublicTypesRegistry")),
+            "CF-01": verify_cf01_public_types_binding(
+                b.interface_objects.get("A01.PublicTypesRegistry"),
+                bundle=b,
+            ),
             "CF-02": verify_cf02_runtime_field_compatibility(
                 legacy_adapter=hooks.get("cf02_legacy_adapter"),
                 context_adapter=hooks.get("cf02_context_adapter"),
@@ -775,28 +1800,38 @@ class CrossWindowRuntimeAcceptanceSuite:
                 sample_task=hooks.get("cf02_sample_task"),
                 sample_budget=hooks.get("cf02_sample_budget"),
                 sample_tool_outcome=hooks.get("cf02_sample_tool_outcome"),
+                is_synthetic=is_synth,
             ),
-            "CF-03": verify_cf03_cold_start_bootstrap_order(b.component_factories),
+            "CF-03": verify_cf03_cold_start_bootstrap_order(
+                b.component_factories,
+                bundle=b,
+                is_synthetic_harness_self_test=is_synth,
+            ),
             "CF-04": verify_cf04_context_retrieve_and_byte_cap(
                 context_manager=b.interface_objects.get("A04.ContextManagerContract"),
                 budget_controller=b.interface_objects.get("A02.BudgetControllerContract"),
+                is_synthetic=is_synth,
             ),
             "CF-05": verify_cf05_batch_overwrite_wal_binding(
                 batch_overwrite_runner=hooks.get("cf05_batch_overwrite_runner"),
                 work_dir=wdir,
+                is_synthetic=is_synth,
             ),
             "CF-06": verify_cf06_retry_accounting_and_crash_recovery(
                 recovery_runner=hooks.get("cf06_recovery_runner"),
+                is_synthetic=is_synth,
             ),
             "CF-07": verify_cf07_non_m_reg_trace_audit(
                 task_result=hooks.get("cf07_task_result"),
                 prereg_spec=hooks.get("cf07_prereg_spec"),
                 base_dir=hooks.get("cf07_base_dir"),
                 expected_m_reg_outcomes=hooks.get("cf07_expected_m_reg_outcomes"),
+                is_synthetic=is_synth,
             ),
             "CF-08": verify_cf08_cancellation_and_native_tools_proof(
                 cancellation_runner=hooks.get("cf08_cancellation_runner"),
                 prompt_upper_bound_fn=hooks.get("cf08_prompt_upper_bound_fn"),
+                is_synthetic=is_synth,
             ),
         }
 
@@ -807,39 +1842,52 @@ class CrossWindowRuntimeAcceptanceSuite:
             suite_path=h1_in.get("suite_path"),
             negative_controls_all_passed=bool(h1_in.get("negative_controls_all_passed", False)),
         )
-        hist02_rep = run_hist02_six_suite_matrix(hist02_runners)
+        hist02_rep = run_hist02_six_suite_matrix(hist02_runners, is_synthetic=is_synth)
 
-        cf_executed_pass = [k for k, v in cf_results.items() if v["execution_status"] == "EXECUTED_PASS"]
+        cf_real_pass = [k for k, v in cf_results.items() if v["execution_status"] == "EXECUTED_PASS"]
+        cf_synth_pass = [k for k, v in cf_results.items() if v["execution_status"] == "SYNTHETIC_SELF_TEST_PASS"]
         cf_executed_fail = [k for k, v in cf_results.items() if v["execution_status"] == "EXECUTED_FAIL"]
         cf_not_run = [k for k, v in cf_results.items() if v["execution_status"].startswith("NOT_RUN")]
 
+        any_fail = (
+            iface_report["executed_fail_count"] > 0
+            or len(cf_executed_fail) > 0
+            or hist01_rep["execution_status"] == "EXECUTED_FAIL"
+            or hist02_rep["executed_fail_count"] > 0
+        )
+
         joint_runtime_pass = (
-            not b.is_synthetic_harness_self_test
-            and iface_report["executed_pass_count"] == 18
-            and len(cf_executed_pass) == 8
+            not is_synth
+            and not any_fail
+            and iface_report["real_executed_pass_count"] == 18
+            and len(cf_real_pass) == 8
             and hist01_rep["execution_status"] == "EXECUTED_PASS"
             and hist02_rep["overall_execution_status"] == "EXECUTED_PASS"
         )
 
+        if any_fail:
+            joint_status = "HARNESS_SELF_TEST_FAIL" if is_synth else "EXECUTED_FAIL"
+        elif is_synth:
+            joint_status = "HARNESS_SELF_TEST_ONLY_NOT_REAL_RUNTIME"
+        elif joint_runtime_pass:
+            joint_status = "EXECUTED_PASS"
+        else:
+            joint_status = "NOT_RUN_OR_BLOCKED_PENDING_A01_TO_A04_FIXED_CANDIDATES"
+
         return {
-            "schema": "omega-agent-p05-cross-window-acceptance-matrix/v1.0",
+            "schema": "omega-agent-p05-cross-window-acceptance-matrix/v1.1-r1",
             "public_types_binding": public_types_binding_status(),
             "pinned_peer_commits": dict(b.pinned_commits),
-            "is_synthetic_harness_self_test": b.is_synthetic_harness_self_test,
-            "joint_runtime_verification_status": (
-                "EXECUTED_PASS"
-                if joint_runtime_pass
-                else (
-                    "HARNESS_SELF_TEST_ONLY_NOT_REAL_RUNTIME"
-                    if b.is_synthetic_harness_self_test
-                    else "NOT_RUN_OR_BLOCKED_PENDING_A01_TO_A04_FIXED_CANDIDATES"
-                )
-            ),
+            "is_synthetic_harness_self_test": is_synth,
+            "any_upstream_failure_detected": any_fail,
+            "joint_runtime_verification_status": joint_status,
             "interface_18_bindings": iface_report,
             "cf01_to_cf08_results": cf_results,
             "cf_summary": {
                 "developed_count": 8,
-                "executed_pass": cf_executed_pass,
+                "real_executed_pass": cf_real_pass,
+                "executed_pass": cf_real_pass,
+                "synthetic_self_test_pass": cf_synth_pass,
                 "executed_fail": cf_executed_fail,
                 "not_run_blocked": cf_not_run,
             },

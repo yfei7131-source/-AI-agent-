@@ -13,9 +13,9 @@ from enum import Enum
 from typing import Any
 
 try:
-    from ._helpers import build_clean_task_artifacts, write_mini_suite_json
+    from ._helpers import REPO_ROOT, build_clean_task_artifacts, write_mini_suite_json
 except ImportError:
-    from _helpers import build_clean_task_artifacts, write_mini_suite_json
+    from _helpers import REPO_ROOT, build_clean_task_artifacts, write_mini_suite_json
 
 from omega_agent.verification import (
     CANONICAL_18_INTERFACES,
@@ -127,11 +127,66 @@ def _make_synthetic_stub(attrs: tuple[str, ...]) -> Any:
     return ns
 
 
+def _make_synthetic_valid_registry() -> Any:
+    entries = [
+        {"interface_id": iid, "owner_window": owner, "version": ver}
+        for iid, owner, ver in CANONICAL_18_INTERFACES
+    ]
+    return types.SimpleNamespace(registered_interfaces=lambda: list(entries))
+
+
+def _make_synthetic_18_bundle() -> tuple[dict[str, Any], dict[str, Any]]:
+    from omega_agent.verification.cross_window_harness import (
+        CANONICAL_25_EDGE_INIT_DEPS,
+        INTERFACE_RUNTIME_PROBES,
+    )
+
+    iface_objs: dict[str, Any] = {}
+    for iid, _, _ in CANONICAL_18_INTERFACES:
+        if iid == "A01.PublicTypesRegistry":
+            iface_objs[iid] = local_pt
+        elif iid == "A01.InterfaceCompatibilityRules":
+            iface_objs[iid] = _make_synthetic_valid_registry()
+        elif iid == "A02.BudgetControllerContract":
+            iface_objs[iid] = _SyntheticBudgetController()
+        elif iid == "A04.ContextManagerContract":
+            iface_objs[iid] = _SyntheticContextManager()
+        elif iid == "A05.EvaluatorContract":
+            iface_objs[iid] = IndependentEvaluator()
+        elif iid == "A05.IndependentAuditContract":
+            iface_objs[iid] = IndependentAuditor()
+        elif iid == "A05.CrossWindowContractTests":
+            iface_objs[iid] = CrossWindowRuntimeAcceptanceSuite()
+        else:
+            iface_objs[iid] = _make_synthetic_stub(INTERFACE_RUNTIME_PROBES[iid])
+
+    deps_by_cons: dict[str, list[str]] = {iid: [] for iid, _, _ in CANONICAL_18_INTERFACES}
+    for cons, prov in CANONICAL_25_EDGE_INIT_DEPS:
+        deps_by_cons[cons].append(prov)
+
+    factories: dict[str, Any] = {}
+    for iid, _, _ in CANONICAL_18_INTERFACES:
+        req_deps = sorted(deps_by_cons[iid])
+        obj_ref = iface_objs[iid]
+
+        def _make_factory(expected_deps: list[str], target_obj: Any):
+            def _ctor(deps: dict[str, Any]) -> Any:
+                for p in expected_deps:
+                    _ = deps[p]
+                return target_obj
+            return _ctor
+
+        factories[iid] = _make_factory(req_deps, obj_ref)
+    return iface_objs, factories
+
+
 class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
     def test_real_current_state_only_a05_bound_and_peers_honestly_blocked(self) -> None:
-        """Without real A01-A04 P05 candidates, A05 binds ONLY its 3 own interfaces and NEVER fabricates joint PASS."""
+        """R1 hardened: Unverified LOCAL_WORKING_TREE provenance MUST fail; real committed Git objects pass while absent peers stay BLOCKED."""
         suite = CrossWindowRuntimeAcceptanceSuite()
-        bundle = PeerCandidateBundle(
+
+        # 1. Unverified LOCAL_WORKING_TREE string MUST be rejected in real mode (closes D01 loophole)
+        unverified_bundle = PeerCandidateBundle(
             pinned_commits={"A05": "LOCAL_WORKING_TREE"},
             interface_objects={
                 "A05.EvaluatorContract": IndependentEvaluator(),
@@ -140,23 +195,50 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
             },
             is_synthetic_harness_self_test=False,
         )
-        matrix = suite.run_full_acceptance_matrix(bundle=bundle)
+        unv_matrix = suite.run_full_acceptance_matrix(bundle=unverified_bundle)
+        self.assertEqual(unv_matrix["joint_runtime_verification_status"], "EXECUTED_FAIL")
+        self.assertEqual(unv_matrix["interface_18_bindings"]["real_executed_pass_count"], 0)
+        self.assertEqual(unv_matrix["interface_18_bindings"]["executed_fail_count"], 3)
+        self.assertEqual(unv_matrix["interface_18_bindings"]["not_run_blocked_count"], 15)
+
+        # 2. Empty peer bundle honestly reports 0/18 real pass, 18/18 NOT_RUN_BLOCKED, and preserves immutable statuses
+        empty_matrix = suite.run_full_acceptance_matrix(bundle=PeerCandidateBundle())
         self.assertEqual(
-            matrix["joint_runtime_verification_status"],
+            empty_matrix["joint_runtime_verification_status"],
             "NOT_RUN_OR_BLOCKED_PENDING_A01_TO_A04_FIXED_CANDIDATES",
         )
-        self.assertEqual(matrix["interface_18_bindings"]["total_canonical_interfaces"], 18)
-        self.assertEqual(matrix["interface_18_bindings"]["executed_pass_count"], 3)
-        self.assertEqual(matrix["interface_18_bindings"]["not_run_blocked_count"], 15)
-        self.assertEqual(len(matrix["cf_summary"]["not_run_blocked"]), 8)
-        self.assertEqual(matrix["cf_summary"]["executed_pass"], [])
-        self.assertEqual(matrix["hist01_39_tecr_and_12_falsifiable"]["execution_status"], "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE")
-        self.assertEqual(len(matrix["hist01_39_tecr_and_12_falsifiable"]["falsifiable_12_tests_catalog"]), 12)
-        self.assertEqual(matrix["hist02_6_suite_matrix"]["overall_execution_status"], "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE")
-        self.assertEqual(matrix["hist02_6_suite_matrix"]["total_suites"], 6)
-        self.assertEqual(matrix["preserved_immutable_statuses"]["IC01-HIST-01"], PRESERVED_IMMUTABLE_STATUSES["IC01-HIST-01"])
-        self.assertIn("22/39", matrix["preserved_immutable_statuses"]["IC01-HIST-01"])
-        self.assertEqual(matrix["preserved_immutable_statuses"]["accepted_rd_progress"], "18%")
+        self.assertEqual(empty_matrix["interface_18_bindings"]["total_canonical_interfaces"], 18)
+        self.assertEqual(empty_matrix["interface_18_bindings"]["real_executed_pass_count"], 0)
+        self.assertEqual(empty_matrix["interface_18_bindings"]["not_run_blocked_count"], 18)
+        self.assertEqual(len(empty_matrix["cf_summary"]["not_run_blocked"]), 8)
+        self.assertEqual(empty_matrix["cf_summary"]["real_executed_pass"], [])
+        self.assertEqual(empty_matrix["hist01_39_tecr_and_12_falsifiable"]["execution_status"], "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE")
+        self.assertEqual(len(empty_matrix["hist01_39_tecr_and_12_falsifiable"]["falsifiable_12_tests_catalog"]), 12)
+        self.assertEqual(empty_matrix["hist02_6_suite_matrix"]["overall_execution_status"], "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE")
+        self.assertEqual(empty_matrix["hist02_6_suite_matrix"]["total_suites"], 6)
+        self.assertEqual(empty_matrix["preserved_immutable_statuses"]["IC01-HIST-01"], PRESERVED_IMMUTABLE_STATUSES["IC01-HIST-01"])
+        self.assertIn("22/39", empty_matrix["preserved_immutable_statuses"]["IC01-HIST-01"])
+        self.assertEqual(empty_matrix["preserved_immutable_statuses"]["accepted_rd_progress"], "18%")
+
+        # 3. When running inside the real Git worktree, committed A05 Evaluator & Auditor verify against real Git Commit+Blob!
+        if (REPO_ROOT / ".git").exists():
+            real_a05_bundle = PeerCandidateBundle(
+                pinned_commits={"A05": "5f4a089938c34069292165785caf41638afa0d76"},
+                git_repo_root=REPO_ROOT,
+                interface_objects={
+                    "A05.EvaluatorContract": IndependentEvaluator(),
+                    "A05.IndependentAuditContract": IndependentAuditor(),
+                },
+                is_synthetic_harness_self_test=False,
+            )
+            real_matrix = suite.run_full_acceptance_matrix(bundle=real_a05_bundle)
+            self.assertEqual(
+                real_matrix["joint_runtime_verification_status"],
+                "NOT_RUN_OR_BLOCKED_PENDING_A01_TO_A04_FIXED_CANDIDATES",
+            )
+            self.assertEqual(real_matrix["interface_18_bindings"]["real_executed_pass_count"], 2)
+            self.assertEqual(real_matrix["interface_18_bindings"]["executed_fail_count"], 0)
+            self.assertEqual(real_matrix["interface_18_bindings"]["not_run_blocked_count"], 16)
 
     def test_25_edge_init_dag_exact_cardinality_and_cf03_topological_bootstrap(self) -> None:
         self.assertEqual(len(CANONICAL_25_EDGE_INIT_DEPS), 25)
@@ -166,21 +248,27 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
         self.assertEqual(intra, 10)
         self.assertEqual(cross, 15)
 
-        seen_order: list[str] = []
-        factories = {}
-        for iid, _, _ in CANONICAL_18_INTERFACES:
-            def _make(name: str):
-                def _ctor(deps: dict[str, Any]) -> dict[str, Any]:
-                    seen_order.append(name)
-                    return {"id": name, "deps": sorted(deps.keys())}
-                return _ctor
-            factories[iid] = _make(iid)
+        # 1. R1 hardened: Plain dict placeholder factories MUST FAIL in real mode (closes D02 loophole)
+        placeholder_factories = {
+            iid: (lambda deps, _n=iid: {"id": _n, "deps": sorted(deps.keys())})
+            for iid, _, _ in CANONICAL_18_INTERFACES
+        }
+        cf03_bad = verify_cf03_cold_start_bootstrap_order(placeholder_factories)
+        self.assertFalse(cf03_bad["passed"])
+        self.assertEqual(cf03_bad["execution_status"], "EXECUTED_FAIL")
+        self.assertEqual(cf03_bad["initialized_count"], 0)
 
-        cf03 = verify_cf03_cold_start_bootstrap_order(factories)
-        self.assertTrue(cf03["passed"])
-        self.assertEqual(cf03["initialized_count"], 18)
-        # Every provider must appear strictly before its consumer in actual cold-start order
-        pos = {iid: idx for idx, iid in enumerate(cf03["actual_cold_start_order"])}
+        # 2. Contract-valid synthetic self-test verifies exact 25-edge topological provider-before-consumer order
+        _, valid_synth_factories = _make_synthetic_18_bundle()
+        cf03_synth = verify_cf03_cold_start_bootstrap_order(
+            valid_synth_factories,
+            is_synthetic_harness_self_test=True,
+        )
+        self.assertTrue(cf03_synth["passed"], msg=f"Unexpected synthetic CF-03 errors: {cf03_synth['errors']}")
+        self.assertEqual(cf03_synth["execution_status"], "SYNTHETIC_SELF_TEST_PASS")
+        self.assertFalse(cf03_synth["real_runtime_pass"])
+        self.assertEqual(cf03_synth["initialized_count"], 18)
+        pos = {iid: idx for idx, iid in enumerate(cf03_synth["actual_cold_start_order"])}
         for cons, prov in CANONICAL_25_EDGE_INIT_DEPS:
             self.assertLess(pos[prov], pos[cons], msg=f"Provider {prov} must initialize before {cons}")
 
@@ -262,26 +350,7 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
                 return 100
 
             # Build full synthetic 18-interface bundle explicitly flagged is_synthetic_harness_self_test=True
-            from omega_agent.verification.cross_window_harness import INTERFACE_RUNTIME_PROBES
-
-            iface_objs: dict[str, Any] = {}
-            factories: dict[str, Any] = {}
-            for iid, _, _ in CANONICAL_18_INTERFACES:
-                if iid == "A01.PublicTypesRegistry":
-                    iface_objs[iid] = local_pt
-                elif iid == "A02.BudgetControllerContract":
-                    iface_objs[iid] = _SyntheticBudgetController()
-                elif iid == "A04.ContextManagerContract":
-                    iface_objs[iid] = _SyntheticContextManager()
-                elif iid == "A05.EvaluatorContract":
-                    iface_objs[iid] = IndependentEvaluator()
-                elif iid == "A05.IndependentAuditContract":
-                    iface_objs[iid] = IndependentAuditor()
-                elif iid == "A05.CrossWindowContractTests":
-                    iface_objs[iid] = CrossWindowRuntimeAcceptanceSuite()
-                else:
-                    iface_objs[iid] = _make_synthetic_stub(INTERFACE_RUNTIME_PROBES[iid])
-                factories[iid] = lambda deps, _o=iface_objs[iid]: _o
+            iface_objs, factories = _make_synthetic_18_bundle()
 
             bundle = PeerCandidateBundle(
                 pinned_commits={"SYNTHETIC_SELF_TEST": "HARNESS_ONLY"},
@@ -320,11 +389,15 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
                 },
                 hist02_runners={spec["test_id"]: (lambda: {"passed": True}) for spec in HIST02_6_SUITE_SPECS},
             )
-            # Even when every synthetic hook passes, real joint status MUST remain HARNESS_SELF_TEST_ONLY!
+            # Even when every synthetic hook passes, real pass counts MUST be 0 and status HARNESS_SELF_TEST_ONLY!
             self.assertEqual(out["joint_runtime_verification_status"], "HARNESS_SELF_TEST_ONLY_NOT_REAL_RUNTIME")
-            self.assertEqual(out["interface_18_bindings"]["executed_pass_count"], 18)
-            self.assertEqual(len(out["cf_summary"]["executed_pass"]), 8)
-            self.assertEqual(out["hist02_6_suite_matrix"]["executed_pass_count"], 6)
+            self.assertEqual(out["interface_18_bindings"]["real_executed_pass_count"], 0)
+            self.assertEqual(out["interface_18_bindings"]["executed_pass_count"], 0)
+            self.assertEqual(out["interface_18_bindings"]["synthetic_self_test_pass_count"], 18)
+            self.assertEqual(out["cf_summary"]["real_executed_pass"], [])
+            self.assertEqual(len(out["cf_summary"]["synthetic_self_test_pass"]), 8)
+            self.assertEqual(out["hist02_6_suite_matrix"]["real_executed_pass_count"], 0)
+            self.assertEqual(out["hist02_6_suite_matrix"]["synthetic_self_test_pass_count"], 6)
 
             # Negative contract-breaker falsifiability checks:
             # 1. CF-01 rejects a broken public_types module missing required types
