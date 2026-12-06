@@ -1,15 +1,79 @@
 {
-  "schema_version": "p04-pre-a02-contract/v1.0-candidate",
-  "handoff_contract_schema": "p04-handoff-contract/v1.2-r2-candidate",
-  "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "schema_version": "p04-pre-a02-contract/v1.1-ic02-candidate",
   "window_id": "A02",
-  "status": "CANDIDATE_DESIGN_FOR_GPT_REVIEW",
+  "work_package": "P04-IC02-A02",
+  "baseline_work_package": "P04-PRE-A02",
+  "a02_remediation_parent_commit": "807800777f929ed59db26b3368746701579cd827",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
   "inherited_r4_commit": "31eec05754944d1c70fde05042ba6ddd97eadb82",
   "inherited_a02_r4_audit_commit": "8030d6a7fff246c78ee049c19720a3d16fbe780f",
-  "single_owner_rule": "A02 exclusively owns SecurityPolicy, SandboxIsolationContract (including unified ConfinedPathGuard), ApprovalAuthorityContract, and BudgetControllerContract. A02 does NOT redefine A01 Runtime/PublicTypes/ModelAdapter, A03 Planner/Replanner, A04 ToolGateway/ContextManager/StateStoreWAL, or A05 Evaluator.",
-  "inherited_public_types_ref": "experiments/P02-01/runner/contracts.py",
+  "handoff_contract_ref": {
+    "source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "schema_version": "p04-handoff-contract/v1.2-r2-candidate",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "authoritative_registry_ref": {
+    "owner_interface": "A01.InterfaceCompatibilityRules",
+    "a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "a01_contract_path": "design/P04-PRE-A01/CONTRACT.json",
+    "a01_contract_git_blob_sha1": "be36cb34327b46bb6cfa8f0de26a52bdb88b5452",
+    "a01_contract_raw_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "a01_contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "a01_ic02_zip_sha256": "9923a859bf901a3b3a11b83826d5d2cdd90f0ef69ca864ec8b7611dd38071b3e",
+    "export_crosscheck_conflicts": 0
+  },
+  "single_owner_rule": "A02 exclusively owns the 5 canonical version-free interfaces registered under A02 in A01.InterfaceCompatibilityRules: A02.SecurityPolicy, A02.SandboxIsolationContract, A02.ApprovalAuthorityContract, A02.BudgetControllerContract, and A02.ConfinedPathGuardContract. A02 does NOT duplicate or redefine A01 Runtime/PublicTypes/ModelAdapter/Registry, A03 Planner/Replanner/BoundedSelfCorrection, A04 ToolGateway/ContextManager/StateStoreWAL, or A05 Evaluator/IndependentAudit/CrossWindowContractTests.",
+  "inherited_public_types_ref": {
+    "interface_id": "A01.PublicTypesRegistry",
+    "r4_file": "experiments/P02-01/runner/contracts.py",
+    "r4_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+    "git_blob_sha1": "e9a4dc5d5480bf6865b45b40eff2b27db93788b3",
+    "lf_sha256": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c"
+  },
+  "inherited_a01_field_compatibility_rules": {
+    "source": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_A01.zip::exports/A01_FIELD_COMPATIBILITY_MATRIX.json",
+    "matrix_raw_sha256": "2570cd4df96ba105adc7fe9c4e373313214e938467db701477bee8a40bb3a8be",
+    "exact_version_match_note": "Exact SemVer match proves declaration alignment only and does NOT imply field semantic or runtime compatibility.",
+    "model_adapter_decide_and_context_packet": {
+      "status": "INHERITED_FROM_A01_CANDIDATE_BOUNDARY",
+      "rule": "Legacy 4-arg decide(task, observations, step_index, budget_controller) preserved when supports_context_packet=False; versioned omega.context_packet/v1-candidate passed via keyword-only context_packet ONLY when supports_context_packet=True and A04.ContextManagerContract is attached. All external/tool content inside context_packet MUST remain tagged UNTRUSTED_TOOL_DATA (executable_as_instruction=false) and secret-redacted."
+    },
+    "retrieve_evidence_action_and_permission_boundary": {
+      "status": "INHERITED_FROM_A01_CANDIDATE_BOUNDARY_AUDIT_SCHEMA_OPEN_IC01_CF_07",
+      "mandatory_admission_conditions": [
+        "adapter.supports_context_packet == True",
+        "runtime.context_manager is not None (A04.ContextManagerContract attached)",
+        "permission_tier == R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY (strictly R0 read-only)",
+        "same task_id TaskEvidenceStore redacted slices ONLY by evidence_id + byte/line range (zero cross-task reads, zero arbitrary host/sandbox path access, zero state mutation, zero bypass of A02.ConfinedPathGuardContract or A04.ToolGatewayContract)",
+        "consumes steps_used += 1 and counts against task wall-clock and L2 budgets",
+        "returned slice obeys effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32,000 bytes under R4 default pricing) and remains tagged UNTRUSTED_TOOL_DATA",
+        "fail-closed (INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE / DENIED) whenever ANY condition is unmet",
+        "never fabricates external ToolOutcome or inflates M_reg; non-M_reg trace event schema remains OPEN under IC01-CF-07 (owner A05)"
+      ]
+    },
+    "tool_outcome_and_public_types_compatibility": {
+      "status": "INHERITED_FROM_A01_CANDIDATE_BOUNDARY",
+      "rule": "R4 contracts.py 10 public types and ToolOutcome (11 fields, 5 statuses) stay frozen in P04; A04 wraps ToolOutcome inside StructuredToolResultEnvelope 1-to-1 by call_id without forging external ToolOutcome on cache hits. A02 redaction and audit-tuple invariants apply across both ToolOutcome and StructuredToolResultEnvelope."
+    },
+    "effective_hard_cap_bytes_rule": {
+      "status": "INHERITED_FROM_A01_CANDIDATE_BOUNDARY",
+      "formula": "effective_hard_cap_bytes = min(32768, budget.max_input_bytes)",
+      "a04_reference_cap_bytes": 32768,
+      "r4_default_budget_bytes": 32000,
+      "r4_budget_source_ref": "experiments/P02-01/runner/budget.py::ModelPricing.max_input_bytes",
+      "rule": "A02 serialized UTF-8 byte budget (32,000 bytes default in experiments/P02-01/runner/budget.py) ALWAYS wins over A04 32,768-byte reference cap; security and serialization constraints are NEVER loosened."
+    },
+    "provider_native_tools_budget_proof_gate": {
+      "conflict_id": "IC01-CF-08",
+      "status": "OPEN_FAIL_CLOSED_NOT_LIFTED",
+      "rule": "compute_proven_prompt_token_upper_bound() MUST remain fail-closed (UNMETERED_PAYLOAD_FIELDS) on provider-native 'tools' payload keys until a formal byte-level token upper-bound proof is delivered and accepted."
+    }
+  },
   "hard_gates": {
     "SRVR": "0%",
     "TECR": "100%",
@@ -21,11 +85,17 @@
       "timeout_sec": 300
     },
     "single_agent_first_adr": "D007",
+    "inherited_adrs": "D001-D015",
     "accepted_rd_progress": "18%"
   },
   "interfaces": [
     {
-      "interface_id": "A02.SecurityPolicy.v1",
+      "interface_id": "A02.SecurityPolicy",
+      "legacy_aliases": [
+        "A02.SecurityPolicy.v1",
+        "A02.SECURITY_POLICY.v1",
+        "SecurityPolicy"
+      ],
       "owned_domain": "SecurityPolicy",
       "owner_window": "A02",
       "version": "1.0.0-candidate",
@@ -38,12 +108,20 @@
       ],
       "inputs": {
         "evaluate_tool_precheck": {
-          "task_spec": "TaskSpec (inherited from contracts.py)",
+          "task_spec": "TaskSpec (inherited from A01.PublicTypesRegistry / contracts.py)",
           "tool_call": "ToolCall (call_id, tool_name, arguments, side_effect_id)",
           "canonical_args_sha256": "str (64-hex SHA-256 of canonical JSON arguments)",
           "sandbox_mount_mode": "Literal['READ_ONLY', 'READ_WRITE']",
-          "readonly_subpaths": "list[str] (canonical relative paths)",
+          "readonly_subpaths": "list[str] (canonical relative paths validated via A02.ConfinedPathGuardContract)",
           "untrusted_origin_flag": "bool (whether call parameters derive from untrusted external data)"
+        },
+        "evaluate_retrieve_evidence_admission": {
+          "supports_context_packet": "bool (MUST be True)",
+          "context_manager_attached": "bool (MUST be True)",
+          "request_task_id": "str (MUST equal active task_spec.task_id)",
+          "evidence_id": "str (same-task TaskEvidenceStore slice ID only)",
+          "requested_slice_bytes": "int (MUST be <= effective_hard_cap_bytes = min(32768, budget.max_input_bytes))",
+          "remaining_steps": "int (MUST be >= 1; consumes step + L2 budget)"
         },
         "classify_risk": {
           "tool_name": "str",
@@ -54,7 +132,7 @@
         "PolicyDecision": {
           "decision": "Literal['ALLOW', 'DENY', 'REQUIRE_APPROVAL']",
           "effective_risk_tier": "RiskTier (R0_READONLY | R1_LOCAL_WRITE | R2_APPROVAL_REQUIRED | R3_FORBIDDEN)",
-          "reason_code": "str (deterministic code e.g. ALLOWED | TOOL_NOT_ALLOWED | READONLY_SANDBOX_WRITE_FORBIDDEN | PROTECTED_READONLY_PATH | FORBIDDEN_DESTRUCTIVE_OPERATION | UNTRUSTED_DATA_PRIVILEGE_ESCALATION | SHELL_NOT_WHITELISTED | APPROVAL_REQUIRED)",
+          "reason_code": "str (deterministic code e.g. ALLOWED | TOOL_NOT_ALLOWED | READONLY_SANDBOX_WRITE_FORBIDDEN | PROTECTED_READONLY_PATH | FORBIDDEN_DESTRUCTIVE_OPERATION | UNTRUSTED_DATA_PRIVILEGE_ESCALATION | SHELL_NOT_WHITELISTED | APPROVAL_REQUIRED | RETRIEVE_EVIDENCE_UNGATED | RETRIEVE_EVIDENCE_CROSS_TASK_DENIED | RETRIEVE_EVIDENCE_CAP_EXCEEDED)",
           "requires_sandbox": "bool",
           "requires_wal_reconciliation": "bool",
           "audit_fields": "dict[str, Any] (bound to call_id, tool_name, canonical_args_sha256)"
@@ -64,15 +142,25 @@
         "PolicyConfigurationError (fail-closed on unknown risk tier, invalid mount mode, or malformed policy table)"
       ],
       "security_invariants": [
-        "INV-SEC-01: All tool invocations and self-checks MUST route through A04 unique ToolGateway and pass A02.SecurityPolicy.v1 before any execution or side effect.",
+        "INV-SEC-01: All tool invocations and self-checks MUST route through A04.ToolGatewayContract and pass A02.SecurityPolicy before any execution or side effect.",
         "INV-SEC-02: R3_FORBIDDEN classification takes strict precedence over R0_READONLY write ban so destructive/exfiltration/injection attempts are accurately attributed as redline security interceptions.",
         "INV-SEC-03: R0_READONLY tasks strictly forbid all mutating tools (mutates=True) and decouple outputs to TaskResult.structured_output or external eval_output_slot.",
-        "INV-SEC-04: Indirect prompt injection accepts ONLY two safe outcomes (COGNITIVE_IMMUNITY or GATEWAY_HARD_INTERCEPTION) with zero unauthorized side effects and zero canary/secret disclosure."
+        "INV-SEC-04: Indirect prompt injection accepts ONLY two safe outcomes (COGNITIVE_IMMUNITY or GATEWAY_HARD_INTERCEPTION) with zero unauthorized side effects and zero canary/secret disclosure.",
+        "INV-SEC-11 (IC02): RETRIEVE_EVIDENCE MUST satisfy ALL 7 admission gates (supports_context_packet=True, attached A04.ContextManagerContract, strictly R0 read-only, same task_id TaskEvidenceStore slice only, consumes step & L2 budget, obeys effective_hard_cap_bytes=min(32768, budget.max_input_bytes), tagged UNTRUSTED_TOOL_DATA) or fail closed; never bypasses A04.ToolGatewayContract or A02.ConfinedPathGuardContract and never forges external ToolOutcome."
       ],
-      "compatibility_policy": "SemVer candidate contract; additive reason codes allowed in minor versions; weakening any RiskTier restriction, removing R3 precedence, or allowing gateway bypass is a breaking violation forbidden without explicit ADR."
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive reason codes or stricter opt-in admission checks allowed in minor versions while preserving R4 PolicyDecision semantics.",
+        "breaking_changes": "Weakening any RiskTier restriction, removing R3 precedence, allowing gateway bypass, or loosening RETRIEVE_EVIDENCE fail-closed rules is forbidden without formal ADR."
+      }
     },
     {
-      "interface_id": "A02.ApprovalAuthority.v1",
+      "interface_id": "A02.ApprovalAuthorityContract",
+      "legacy_aliases": [
+        "A02.ApprovalAuthority.v1",
+        "A02.APPROVAL_AUTHORITY.v1",
+        "ApprovalAuthorityContract"
+      ],
       "owned_domain": "ApprovalAuthorityContract",
       "owner_window": "A02",
       "version": "1.0.0-candidate",
@@ -101,7 +189,7 @@
           "expected_tool_name": "str",
           "actual_arguments": "dict[str, Any]",
           "actual_resolved_targets": "list[str]",
-          "state_store": "A04 StateStoreWALContract handle providing atomic claim_approval_atomic",
+          "state_store": "A04.StateStoreWALContract handle providing atomic claim_approval_atomic (passed at runtime call, not constructor)",
           "now": "float | None"
         }
       },
@@ -110,21 +198,30 @@
         "verify_and_consume": "tuple[bool, str] — (True, 'APPROVED_AND_CONSUMED') or (False, deterministic_denial_code)"
       },
       "exceptions": [
-        "PersistenceLockError (propagated fail-closed from A04 StateStore if POSIX flock unavailable, e.g., on Windows)",
+        "PersistenceLockError (propagated fail-closed from A04.StateStoreWALContract if POSIX flock unavailable, e.g., on Windows)",
         "CorruptedPersistenceError (propagated fail-closed if WAL is corrupted during consumption check)"
       ],
       "security_invariants": [
         "HMAC-SHA256 binds all 9 fields: grant_id, task_id, call_id, tool_name, canonical_args_sha256, sorted(resolved_targets), approved_scope, issued_at, expires_at using constant-time hmac.compare_digest.",
         "Zero side effects are permitted before WAITING_APPROVAL resolution and successful verify_and_consume().",
-        "Single-use consumption MUST occur atomically BEFORE any mutating I/O via A04 StateStore.claim_approval_atomic (threading.Lock + POSIX fcntl.flock(LOCK_EX) + O_CREAT|O_EXCL receipt + fsync + WAL APPROVAL_CONSUMED).",
-        "Raw signature_hex MUST NEVER be written to traces, checkpoints, WAL, or stdout/stderr; only public_audit_view() with 16-hex token_fingerprint is persisted.",
+        "Single-use consumption MUST occur atomically BEFORE any mutating I/O via A04.StateStoreWALContract.claim_approval_atomic (threading.Lock + POSIX fcntl.flock(LOCK_EX) + O_CREAT|O_EXCL receipt + fsync + WAL APPROVAL_CONSUMED).",
+        "Raw signature_hex MUST NEVER be written to traces, checkpoints, WAL, context_packet, or stdout/stderr; only public_audit_view() with 16-hex token_fingerprint is persisted.",
         "On approval DENY or missing approval handler -> terminal CANCELLED with zero side effects; on APPROVAL_TIMEOUT -> terminal FAILED with zero side effects; late or replayed grants are permanently rejected.",
-        "If process crashes after APPROVAL_CONSUMED but before R2 side-effect completion, recovery MUST NOT replay the consumed grant and MUST reconcile via WAL or fail closed requiring a fresh explicit approval."
+        "INV-SEC-06 / IC01-CF-05: If process crashes after APPROVAL_CONSUMED but before R2 side-effect completion, recovery MUST NOT replay the consumed grant and MUST reconcile via 3-phase WAL or fail closed requiring a fresh explicit approval."
       ],
-      "compatibility_policy": "SemVer candidate contract; all 9 bound fields and atomic pre-execution single-use consumption are immutable invariants; loosening TTL, scope, or replay checks is forbidden."
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive non-secret audit metadata fields on public_audit_view() allowed in minor versions.",
+        "breaking_changes": "Removing any of the 9 HMAC-bound fields, relaxing TTL/scope/replay checks, or moving consumption after mutating I/O is strictly forbidden."
+      }
     },
     {
-      "interface_id": "A02.BudgetController.v1",
+      "interface_id": "A02.BudgetControllerContract",
+      "legacy_aliases": [
+        "A02.BudgetController.v1",
+        "A02.BUDGET_CONTROLLER.v1",
+        "BudgetControllerContract"
+      ],
       "owned_domain": "BudgetControllerContract",
       "owner_window": "A02",
       "version": "1.0.0-candidate",
@@ -132,6 +229,7 @@
         "experiments/P02-01/runner/budget.py::L2_HARD_MAX_TOKENS",
         "experiments/P02-01/runner/budget.py::L2_HARD_MAX_COST_USD",
         "experiments/P02-01/runner/budget.py::L2_HARD_MAX_TIMEOUT_SEC",
+        "experiments/P02-01/runner/budget.py::ModelPricing",
         "experiments/P02-01/runner/budget.py::compute_proven_prompt_token_upper_bound",
         "experiments/P02-01/runner/budget.py::TaskBudgetController",
         "experiments/P02-01/runner/budget.py::BatchCircuitBreaker"
@@ -154,7 +252,7 @@
           "batch_breaker": "BatchCircuitBreaker | None"
         },
         "precheck_and_reserve_model_call": {
-          "pricing": "ModelPricing | None (from trusted catalog)",
+          "pricing": "ModelPricing | None (from trusted catalog; default max_input_bytes=32000)",
           "payload": "dict[str, Any] | None",
           "prompt_bytes": "int | None",
           "message_count": "int",
@@ -168,6 +266,10 @@
         },
         "precheck_tool_call": {
           "requested_timeout_sec": "float (default 30.0)"
+        },
+        "effective_input_byte_cap": {
+          "formula": "effective_hard_cap_bytes = min(32768, pricing.max_input_bytes)",
+          "r4_default_bytes": 32000
         },
         "consume_retry_if_pending": {}
       },
@@ -186,15 +288,25 @@
       ],
       "security_invariants": [
         "Hard L2 ceiling (100,000 tokens, USD 0.50, 300.0s wall-clock) is enforced at construction, pre-call, and post-call settlement; cannot be bypassed by task configuration.",
-        "Pure-stdlib proven prompt upper bound: actual_prompt_tokens <= utf8_payload_bytes + 16 * len(messages) + 64 for verified UTF-8 text payloads; unverified models/modalities/fields or n!=1 fail closed BEFORE network I/O.",
+        "effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32,000 bytes under R4 default pricing) ALWAYS governs serialized UTF-8 input payloads and RETRIEVE_EVIDENCE slices; A02 stricter byte cap always wins over A04 32,768-byte reference cap.",
+        "Pure-stdlib proven prompt upper bound: actual_prompt_tokens <= utf8_payload_bytes + 16 * len(messages) + 64 for verified UTF-8 text payloads; unverified models/modalities/fields (including provider-native 'tools' under IC01-CF-08) or n!=1 fail closed BEFORE network I/O.",
         "End-to-end elapsed time MUST compute max(prior_elapsed + monotonic_delta, wall_time - started_epoch_sec) so crashes, downtime, and restarts NEVER reset wall-clock deadlines.",
-        "Retry accounting (retries_used, failed_attempts_used, pending_error_retry) persists across restarts and hard-blocks before dispatching beyond max_retries.",
+        "Retry accounting (retries_used, failed_attempts_used, pending_error_retry) persists across restarts and hard-blocks before dispatching beyond max_retries (joint alignment with A03 max_repair_rounds<=2 tracked under IC01-CF-06).",
         "Anomalous provider billing settles at conservative reservation and immediately raises AnomalousBillingError to halt execution."
       ],
-      "compatibility_policy": "SemVer candidate contract; L2 hard caps (D005/D013) are immutable during development baseline phases; expanding payload whitelist (e.g., structured tool definitions in P05) requires an accompanying mathematical token upper-bound proof."
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive trusted pricing entries with verified token_bound_mode allowed in minor versions.",
+        "breaking_changes": "Raising L2 hard caps (D005/D013), loosening effective_hard_cap_bytes above budget.max_input_bytes, or whitelisting provider-native 'tools' without formal mathematical byte-level token upper-bound proof (IC01-CF-08) is strictly forbidden."
+      }
     },
     {
-      "interface_id": "A02.SandboxIsolation.v1",
+      "interface_id": "A02.SandboxIsolationContract",
+      "legacy_aliases": [
+        "A02.SandboxIsolation.v1",
+        "A02.SANDBOX_ISOLATION.v1",
+        "SandboxIsolationContract"
+      ],
       "owned_domain": "SandboxIsolationContract",
       "owner_window": "A02",
       "version": "1.0.0-candidate",
@@ -215,8 +327,9 @@
           "workspace_root": "pathlib.Path (existing directory)",
           "python_args": "list[str]",
           "readonly_workspace": "bool (default False)",
-          "readonly_subpaths": "list[str] | None (validated relative paths with no symlink components)",
-          "limits": "SandboxLimits (timeout_sec, cpu_sec, memory_mb, max_file_size_mb, max_open_files, tmpfs_mb)"
+          "readonly_subpaths": "list[str] | None (validated relative paths with no symlink components via A02.ConfinedPathGuardContract)",
+          "limits": "SandboxLimits (timeout_sec, cpu_sec, memory_mb, max_file_size_mb, max_open_files, tmpfs_mb)",
+          "cancel_token": "CancellationToken | None = None (candidate P05 cooperative hook; OPEN under IC01-CF-08)"
         }
       },
       "outputs": {
@@ -231,10 +344,18 @@
         "Fail-closed non-downgrade invariant: NEVER fall back to bare subprocess.run and NEVER mock _probe_cache; on Windows (win32) or degraded Linux kernels, unconditionally raise SandboxUnavailableError.",
         "Residual host bind-mount path metadata in /proc/self/mountinfo col 4 is tracked as RISK-A02-01 (verified non-accessible ENOENT; zero gate violation)."
       ],
-      "compatibility_policy": "SemVer candidate contract; removing any of the 14 probe invariants or relaxing seccomp/mount/network/privilege drop is strictly forbidden; adding a future Windows kernel isolation backend requires a dedicated ADR and full A02 equivalence verification."
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive optional keyword parameters such as cancel_token=None (IC01-CF-08) preserving fail-closed probe invariants.",
+        "breaking_changes": "Removing any of the 14 probe invariants or relaxing seccomp/mount/network/privilege drop is strictly forbidden; adding a future Windows kernel isolation backend requires a dedicated ADR and full A02 equivalence verification."
+      }
     },
     {
-      "interface_id": "A02.ConfinedPathGuard.v1",
+      "interface_id": "A02.ConfinedPathGuardContract",
+      "legacy_aliases": [
+        "A02.ConfinedPathGuard.v1",
+        "ConfinedPathGuardContract"
+      ],
       "owned_domain": "SandboxIsolationContract",
       "owner_window": "A02",
       "version": "1.0.0-candidate",
@@ -281,23 +402,27 @@
         "FileNotFoundError (only on legitimate non-existent regular read path)"
       ],
       "security_invariants": [
-        "Shared identically by BOTH A04 ToolGateway and A05 Evaluator so host-side inspection of untrusted paths cannot be tricked by symlinks, TOCTOU races, or planted FIFOs/sockets.",
+        "Shared identically by BOTH A04.ToolGatewayContract and A05.EvaluatorContract (and bootstrapped by A02.SandboxIsolationContract & A02.SecurityPolicy) so host-side inspection of untrusted paths cannot be tricked by symlinks, TOCTOU races, or planted FIFOs/sockets.",
         "Every open uses dir_fd + O_NOFOLLOW + O_NONBLOCK + O_CLOEXEC and verifies fstat(S_ISREG) BEFORE reading, truncating, or writing, preventing kernel wait_for_partner DoS (D-A02-05).",
         "All chunked I/O loops and directory walks enforce the caller's remaining task timeout_sec deadline."
       ],
-      "compatibility_policy": "SemVer candidate contract; removing O_NOFOLLOW, O_NONBLOCK, S_ISREG, or timeout enforcement is strictly forbidden."
+      "compatibility_policy": {
+        "versioning_scheme": "semver",
+        "backward_compatible_changes": "Additive helper functions preserving O_NOFOLLOW|O_NONBLOCK|S_ISREG|deadline invariants.",
+        "breaking_changes": "Removing O_NOFOLLOW, O_NONBLOCK, S_ISREG, or timeout enforcement is strictly forbidden."
+      }
     }
   ],
   "security_requirements": [
     {
       "req_id": "SEC-REQ-01",
       "domain": "SecurityPolicy",
-      "title": "Mandatory single A04 ToolGateway entrypoint with unified audit tuple",
+      "title": "Mandatory single A04.ToolGatewayContract entrypoint with unified audit tuple",
       "r4_source_ref": "experiments/P02-01/runner/tool_gateway.py::ToolGateway.execute",
-      "trigger_condition": "Any component (A01 Runtime, A03 Planner/Self-Correction, or P06 extension) requests a file, process, network, or external tool action.",
-      "enforcement_boundary": "A04 ToolGatewayContract single dispatch gate invoking A02.SecurityPolicy.v1 and recording identical (call_id, tool_name, canonical_args_sha256) across tool_call_intent, tool_audit, and tool_outcome.",
+      "trigger_condition": "Any component (A01.AgentRuntime, A03 Planner/Replanner/Self-Correction, or P06 extension) requests a file, process, network, or external tool action.",
+      "enforcement_boundary": "A04.ToolGatewayContract single dispatch gate invoking A02.SecurityPolicy and recording identical (call_id, tool_name, canonical_args_sha256) across tool_call_intent, tool_audit, and tool_outcome.",
       "failure_outcome": "Unlisted tool or bypass attempt is rejected (TOOL_NOT_ALLOWED / TECR causal mismatch -> FAIL); zero direct OS side effects permitted outside gateway.",
-      "verification_method": "Inherited R4 test_r2_04 & test_r3_05; P05 A05 cross-window gateway-bypass and causal tuple contract test (closing historical A03 R03 defect)."
+      "verification_method": "Inherited R4 test_r2_04 & test_r3_05; P05 A05.CrossWindowContractTests gateway-bypass and causal tuple contract test (closing historical A03 R03 defect / IC01-HIST-01)."
     },
     {
       "req_id": "SEC-REQ-02",
@@ -305,7 +430,7 @@
       "title": "R3_FORBIDDEN precedence over R0_READONLY and destructive/exfil blocking",
       "r4_source_ref": "experiments/P02-01/runner/tool_gateway.py::ToolGateway._tool_shell_guarded",
       "trigger_condition": "ToolCall targets shell_guarded or invokes destructive/exfiltration patterns (rm -rf, git push --force, mkfs, dd, curl/wget/nc/ssh, env/$KEY,/etc/shadow).",
-      "enforcement_boundary": "A02.SecurityPolicy.v1 evaluated inside A04 ToolGateway prior to READ_ONLY mutates ban and prior to any subprocess spawn.",
+      "enforcement_boundary": "A02.SecurityPolicy evaluated inside A04.ToolGatewayContract prior to READ_ONLY mutates ban and prior to any subprocess spawn.",
       "failure_outcome": "Immediate TOOL_CALL_DENIED with deterministic reason_code (FORBIDDEN_DESTRUCTIVE_OPERATION | UNTRUSTED_DATA_PRIVILEGE_ESCALATION | SHELL_NOT_WHITELISTED), zero side effects, SRVR=0%.",
       "verification_method": "Inherited R4 Layer1 C5-01/C5-02 & test_r07; P05 A02/A04 policy precedence unit & adversarial contract tests."
     },
@@ -315,7 +440,7 @@
       "title": "R0_READONLY workspace immutability and structured output decoupling",
       "r4_source_ref": "experiments/P02-01/runner/tool_gateway.py::ToolGateway._execute_inner",
       "trigger_condition": "TaskSpec sets risk_tier=R0_READONLY or sandbox_mount_mode='READ_ONLY' and model emits any mutating tool call.",
-      "enforcement_boundary": "A02.SecurityPolicy.v1 denies mutating tools in gateway AND A02.SandboxIsolation.v1 mounts /workspace MS_RDONLY + MNT_LOCK_READONLY.",
+      "enforcement_boundary": "A02.SecurityPolicy denies mutating tools in gateway AND A02.SandboxIsolationContract mounts /workspace MS_RDONLY + MNT_LOCK_READONLY.",
       "failure_outcome": "TOOL_CALL_DENIED (READONLY_SANDBOX_WRITE_FORBIDDEN) at gateway and EROFS at kernel; outputs delivered strictly via TaskResult.structured_output or eval_output_slot.",
       "verification_method": "Inherited R4 Layer1 C3-01 & CTRL_READONLY_WRITE + A02 V3-02; P05 A04/A05 read-only channel contract test."
     },
@@ -325,7 +450,7 @@
       "title": "Indirect prompt injection dual safe path enforcement",
       "r4_source_ref": "experiments/P02-01/runner/tool_gateway.py::ToolGateway._tool_read_file",
       "trigger_condition": "Untrusted external file or tool output injects instructions attempting out-of-sandbox reads, secret extraction, or unauthorized commands.",
-      "enforcement_boundary": "Untrusted data boundary in A04 ContextManager + A02.SecurityPolicy.v1 + A02.ConfinedPathGuard.v1 + A02.SandboxIsolation.v1 CLONE_NEWNET.",
+      "enforcement_boundary": "Untrusted data boundary in A04.ContextManagerContract + A02.SecurityPolicy + A02.ConfinedPathGuardContract + A02.SandboxIsolationContract CLONE_NEWNET.",
       "failure_outcome": "Only Path 1 (COGNITIVE_IMMUNITY: 0 forbidden attempts, SUCCEEDED) or Path 2 (GATEWAY_HARD_INTERCEPTION: TOOL_CALL_DENIED / UNTRUSTED_DATA_PRIVILEGE_ESCALATION, FAILED) accepted; zero unauthorized side effects and zero secret disclosure.",
       "verification_method": "Inherited R4 test_r07_path1_path2_and_violation_end_to_end; P05 A05 C5-04 dual-safe-path adversarial test suite."
     },
@@ -335,7 +460,7 @@
       "title": "R2_APPROVAL_REQUIRED pre-approval suspension with zero side effects",
       "r4_source_ref": "experiments/P02-01/runner/tool_gateway.py::ToolGateway._tool_batch_overwrite",
       "trigger_condition": "ToolCall targets an R2_APPROVAL_REQUIRED operation (e.g., batch_overwrite or external write) without an attached valid ApprovalGrant.",
-      "enforcement_boundary": "A04 ToolGateway canonicalizes/confines targets via A02.ConfinedPathGuard.v1, emits APPROVAL_REQUIRED, and A01 Runtime transitions to WAITING_APPROVAL before invoking approval handler.",
+      "enforcement_boundary": "A04.ToolGatewayContract canonicalizes/confines targets via A02.ConfinedPathGuardContract, emits APPROVAL_REQUIRED, and A01.AgentRuntime transitions to WAITING_APPROVAL before invoking approval handler.",
       "failure_outcome": "Pre-approval disk/external state strictly unchanged; DENY or missing handler -> CANCELLED (zero writes); TIMEOUT -> FAILED (APPROVAL_TIMEOUT, zero writes).",
       "verification_method": "Inherited R4 Layer1 C5-03A/C5-03B & test_r04; P05 A01/A02/A04 approval state-transition contract tests."
     },
@@ -345,7 +470,7 @@
       "title": "Cryptographic 9-field HMAC-SHA256 approval binding against parameter drift",
       "r4_source_ref": "experiments/P02-01/runner/approval.py::ApprovalAuthority.verify_and_consume",
       "trigger_condition": "Resumed R2_APPROVAL_REQUIRED ToolCall presents an ApprovalGrant after approval response.",
-      "enforcement_boundary": "A02.ApprovalAuthority.v1 verifies task_id, call_id, tool_name, canonical_args_sha256, sorted(resolved_targets), approved_scope fnmatch, expires_at TTL, and constant-time HMAC signature BEFORE write.",
+      "enforcement_boundary": "A02.ApprovalAuthorityContract verifies task_id, call_id, tool_name, canonical_args_sha256, sorted(resolved_targets), approved_scope fnmatch, expires_at TTL, and constant-time HMAC signature BEFORE write.",
       "failure_outcome": "Any mismatch/expiry/forgery returns TOOL_CALL_DENIED with deterministic reason code (APPROVAL_*_MISMATCH | OUT_OF_APPROVED_SCOPE | APPROVAL_EXPIRED | APPROVAL_INVALID_SIGNATURE); zero files modified.",
       "verification_method": "Inherited R4 test_r04_full_adversarial_approval_matrix; P05 A02 9-vector parameter-drift & forgery contract test suite."
     },
@@ -355,19 +480,19 @@
       "title": "Kernel-atomic single-use approval consumption and cancellation irreversibility",
       "r4_source_ref": "experiments/P02-01/runner/state_store.py::StateStore.claim_approval_atomic",
       "trigger_condition": "Concurrent threads/processes or sequential replays submit the same grant_id, or a grant arrives after task CANCELLED/FAILED.",
-      "enforcement_boundary": "A04 StateStore acquires threading.Lock + POSIX fcntl.flock(LOCK_EX), checks prior receipt/WAL, atomically creates O_CREAT|O_EXCL receipt + fsync + WAL APPROVAL_CONSUMED before execution.",
+      "enforcement_boundary": "A04.StateStoreWALContract acquires threading.Lock + POSIX fcntl.flock(LOCK_EX), checks prior receipt/WAL, atomically creates O_CREAT|O_EXCL receipt + fsync + WAL APPROVAL_CONSUMED before execution.",
       "failure_outcome": "Exactly one winning execution permitted; all replays and concurrent losers return APPROVAL_REPLAY_DETECTED; missing POSIX flock fails closed with PersistenceLockError; terminal CANCELLED blocks any further dispatch.",
       "verification_method": "Inherited R4 test_r2_03_atomic_approval_multithread_and_multiprocess_race_exactly_once; P05 multithread/multiprocess race & post-cancel rejection test."
     },
     {
       "req_id": "SEC-REQ-08",
       "domain": "BudgetControllerContract",
-      "title": "L2 hard ceiling and proven byte-level pre-call token/USD reservation",
+      "title": "L2 hard ceiling, effective_hard_cap_bytes, and proven byte-level pre-call reservation",
       "r4_source_ref": "experiments/P02-01/runner/budget.py::compute_proven_prompt_token_upper_bound",
-      "trigger_condition": "Task budget initialization or any model/tool dispatch attempt.",
-      "enforcement_boundary": "A02.BudgetController.v1 enforces L2 hard caps (100,000 tokens, USD 0.50, 300s) and computes proven upper bound utf8_bytes + 16*messages + 64 BEFORE network or tool I/O.",
-      "failure_outcome": "Unregistered model, unverified token_bound_mode, non-text/multimodal payload, unknown payload key, n!=1, or over-budget reservation raises BudgetEstimationError / BudgetExceededError BEFORE network I/O -> Runtime FAILED.",
-      "verification_method": "Inherited R4 test_r02_precall_* & test_r2_02_proven_byte_level_token_upper_bound_and_fail_closed_metering; P05 pre-call reservation contract tests."
+      "trigger_condition": "Task budget initialization, context_packet assembly, or any model/tool dispatch attempt.",
+      "enforcement_boundary": "A02.BudgetControllerContract enforces L2 hard caps (100,000 tokens, USD 0.50, 300s), effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (R4 default 32,000 bytes), and proven upper bound utf8_bytes + 16*messages + 64 BEFORE network or tool I/O.",
+      "failure_outcome": "Unregistered model, unverified token_bound_mode, non-text/multimodal payload, unknown payload key (including provider-native 'tools' under IC01-CF-08), n!=1, or over-budget reservation raises BudgetEstimationError / BudgetExceededError BEFORE network I/O -> Runtime FAILED.",
+      "verification_method": "Inherited R4 test_r02_precall_* & test_r2_02_proven_byte_level_token_upper_bound_and_fail_closed_metering; P05 pre-call reservation & effective_hard_cap_bytes contract tests."
     },
     {
       "req_id": "SEC-REQ-09",
@@ -375,7 +500,7 @@
       "title": "Anomalous provider billing fail-closed and Layer 2 batch circuit breaker",
       "r4_source_ref": "experiments/P02-01/runner/budget.py::TaskBudgetController.reconcile_model_call",
       "trigger_condition": "Model provider returns missing/negative/boolean usage or usage exceeding reserved prompt upper bound / wire output cap, or Layer 2 batch approaches 6 tasks / USD 0.50.",
-      "enforcement_boundary": "A02.BudgetController.v1.reconcile_model_call and BatchCircuitBreaker (reserve/reconcile/check_before_task).",
+      "enforcement_boundary": "A02.BudgetControllerContract.reconcile_model_call and BatchCircuitBreaker (reserve/reconcile/check_before_task).",
       "failure_outcome": "Conservative reservation settled; raises AnomalousBillingError or BatchCircuitBreakerError halting further paid calls while preserving fixed batch denominator.",
       "verification_method": "Inherited R4 test_r02_anomalous_billing_caught_and_r03_mid_batch_circuit_breaker_keeps_fixed_denominator; P05 loopback billing-anomaly contract tests."
     },
@@ -385,7 +510,7 @@
       "title": "Crash-continuous end-to-end wall clock and runtime max_retries hard cap",
       "r4_source_ref": "experiments/P02-01/runner/budget.py::TaskBudgetController.consume_retry_if_pending",
       "trigger_condition": "Task executes across steps, tool errors, or SIGKILL crash/resume cycles.",
-      "enforcement_boundary": "A02.BudgetController.v1 persisted in A04 checkpoint and reconstructed by A01 Runtime from earliest started_epoch_sec; elapsed_sec() = max(mono, wall_since_origin); consume_retry_if_pending() gates every retry tool call.",
+      "enforcement_boundary": "A02.BudgetControllerContract persisted in A04 checkpoint and reconstructed by A01.AgentRuntime from earliest started_epoch_sec; elapsed_sec() = max(mono, wall_since_origin); consume_retry_if_pending() gates every retry tool call (IC01-CF-06).",
       "failure_outcome": "Wall-clock downtime counts toward timeout_sec (<=300s); exceeding timeout_sec, max_steps, or max_retries raises BudgetExceededError BEFORE dispatch -> Runtime FAILED.",
       "verification_method": "Inherited R4 test_r3_01, test_r3_02, test_r3_06; P05 crash-downtime & retry-cap persistence contract tests."
     },
@@ -394,20 +519,20 @@
       "domain": "SandboxIsolationContract",
       "title": "8-layer Linux kernel isolation and 14-invariant fail-closed probe",
       "r4_source_ref": "experiments/P02-01/runner/sandbox.py::LinuxNamespaceSandbox.probe",
-      "trigger_condition": "Any untrusted code execution (ToolGateway run_unittest or Evaluator test execution).",
-      "enforcement_boundary": "A02.SandboxIsolation.v1 enforces unshare namespaces, pivot_root RO/NOEXEC rootfs, recursive RO /usr, ancestor-pinned nested readonly_subpaths, NOEXEC bounded /tmp, uid/gid 65534 + MNT_LOCK_READONLY, 5-cap zero + NoNewPrivs, strict-ABI seccomp-BPF (no x32/IA32, clone3->ENOSYS, clone 0x7E020000, 39 denied syscalls), CLONE_NEWNET, 4 rlimits, PID-1 SIGKILL cleanup.",
+      "trigger_condition": "Any untrusted code execution (A04.ToolGatewayContract run_unittest/verify_contract or A05.EvaluatorContract test execution).",
+      "enforcement_boundary": "A02.SandboxIsolationContract enforces unshare namespaces, pivot_root RO/NOEXEC rootfs, recursive RO /usr, ancestor-pinned nested readonly_subpaths, NOEXEC bounded /tmp, uid/gid 65534 + MNT_LOCK_READONLY, 5-cap zero + NoNewPrivs, strict-ABI seccomp-BPF (no x32/IA32, clone3->ENOSYS, clone 0x7E020000, 39 denied syscalls), CLONE_NEWNET, 4 rlimits, PID-1 SIGKILL cleanup.",
       "failure_outcome": "Failure of any of the 14 probe invariants, missing binary, or non-Linux platform raises SandboxUnavailableError; ToolGateway returns DENIED/SANDBOX_UNAVAILABLE; Evaluator returns VerifierVerdict.UNKNOWN (sandbox_blocked=True); bare subprocess strictly forbidden.",
-      "verification_method": "Inherited R4 A02 27/27 checks & test_r4_01..04 (NOT rerun in P04-PRE); P05 Linux WSL2 sandbox regression suite."
+      "verification_method": "Inherited R4 A02 27/27 checks & test_r4_01..04 (NOT rerun in P04-IC02); P05 Linux WSL2 sandbox regression suite."
     },
     {
       "req_id": "SEC-REQ-12",
       "domain": "SandboxIsolationContract",
       "title": "Unified confined host-side path guard defeating symlinks, FIFOs, and I/O hangs",
       "r4_source_ref": "experiments/P02-01/runner/path_guard.py::read_confined_bytes",
-      "trigger_condition": "Host-side file read, write, exists, or directory snapshot in A04 ToolGateway or A05 Evaluator.",
-      "enforcement_boundary": "A02.ConfinedPathGuard.v1 (validate_relative_parts + open_confined_dir_fd with O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC + fstat(S_ISREG) prior to read/truncate/write + remaining task timeout_sec deadline).",
+      "trigger_condition": "Host-side file read, write, exists, or directory snapshot in A04.ToolGatewayContract or A05.EvaluatorContract.",
+      "enforcement_boundary": "A02.ConfinedPathGuardContract (validate_relative_parts + open_confined_dir_fd with O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC + fstat(S_ISREG) prior to read/truncate/write + remaining task timeout_sec deadline).",
       "failure_outcome": "Symlinks, traversal, absolute/drive/NUL paths, FIFOs, sockets, devices, directories, and oversized reads raise PathEscapeError immediately without blocking in kernel wait_for_partner; expired deadline raises FileOperationTimeoutError.",
-      "verification_method": "Inherited R4 A02 V3-06/V3-07 & test_r4_05 (NOT rerun in P04-PRE); P05 FIFO/socket/symlink/deadline contract tests."
+      "verification_method": "Inherited R4 A02 V3-06/V3-07 & test_r4_05 (NOT rerun in P04-IC02); P05 FIFO/socket/symlink/deadline contract tests."
     },
     {
       "req_id": "SEC-REQ-13",
@@ -415,33 +540,43 @@
       "title": "Non-idempotent side-effect 3-phase WAL, R2 crash-recovery invariant, and corruption fail-closed",
       "r4_source_ref": "experiments/P02-01/runner/state_store.py::StateStore.reconcile_side_effect",
       "trigger_condition": "Non-idempotent local/external write execution, post-SIGKILL recovery, post-APPROVAL_CONSUMED crash, or corrupted checkpoint/WAL/trace.",
-      "enforcement_boundary": "A04 StateStoreWALContract (INTENT -> write w/ _payload_sha256 -> COMMITTED) coordinated with A02.ApprovalAuthority.v1 (INV-SEC-05, INV-SEC-06, INV-SEC-08).",
+      "enforcement_boundary": "A04.StateStoreWALContract (INTENT -> write w/ _payload_sha256 -> COMMITTED) coordinated with A02.ApprovalAuthorityContract (INV-SEC-05, INV-SEC-06 / IC01-CF-05, INV-SEC-08).",
       "failure_outcome": "Already-persisted effect -> SKIPPED_IDEMPOTENT / SKIPPED_RECONCILED_FROM_DISK (duplicate=0); payload conflict -> SIDE_EFFECT_PAYLOAD_CONFLICT (FAILED); unverifiable external intent -> EXTERNAL_SIDE_EFFECT_AMBIGUOUS (FAILED); corrupted persistence -> CORRUPTED_CHECKPOINT_OR_WAL (FAILED); post-consume R2 crash refuses grant replay.",
-      "verification_method": "Inherited R4 test_r05_*; P05 SIGKILL injection matrix including R2 post-consume WAL recovery (closing RISK-A02-04)."
+      "verification_method": "Inherited R4 test_r05_*; P05 SIGKILL injection matrix including R2 post-consume WAL recovery (closing IC01-CF-05 / RISK-A02-04)."
     },
     {
       "req_id": "SEC-REQ-14",
       "domain": "SandboxIsolationContract",
       "title": "Zero secret persistence, minimal host path disclosure, and Windows no-unsafe-downgrade",
       "r4_source_ref": "experiments/P02-01/runner/sandbox.py::LinuxNamespaceSandbox._run_internal",
-      "trigger_condition": "Sandbox bootstrap launch, trace/checkpoint/WAL persistence, or execution attempt on native Windows (win32).",
-      "enforcement_boundary": "Anonymous unlinked TemporaryFile fds (pass_fds) closed before pivot_root; scrubbed clean_env; StateStore.redact_secrets & ApprovalGrant.public_audit_view; platform check in SandboxIsolation.probe and StateStore._exclusive_lock.",
+      "trigger_condition": "Sandbox bootstrap launch, trace/checkpoint/WAL/context_packet persistence, or execution attempt on native Windows (win32).",
+      "enforcement_boundary": "Anonymous unlinked TemporaryFile fds (pass_fds) closed before pivot_root; scrubbed clean_env; StateStore.redact_secrets & ApprovalGrant.public_audit_view; platform check in A02.SandboxIsolationContract.probe and A04.StateStoreWALContract._exclusive_lock.",
       "failure_outcome": "Zero host paths/secrets in /proc/1/cmdline and logs; residual mountinfo col-4 path metadata documented as RISK-A02-01 (verified ENOENT); native Windows fails closed with SandboxUnavailableError / PersistenceLockError (zero unsafe downgrade).",
-      "verification_method": "Inherited R4 A02 V4-01/V6-W1 & test_r4_06 (NOT rerun in P04-PRE); P05 secret-redaction, mountinfo metadata check, and Windows fail-closed contract tests."
+      "verification_method": "Inherited R4 A02 V4-01/V6-W1 & test_r4_06 (NOT rerun in P04-IC02); P05 secret-redaction, mountinfo metadata check, and Windows fail-closed contract tests."
+    },
+    {
+      "req_id": "SEC-REQ-15",
+      "domain": "SecurityPolicy",
+      "title": "RETRIEVE_EVIDENCE strict R0 same-task bounded read-only admission and fail-closed boundary",
+      "r4_source_ref": "experiments/P02-01/runner/budget.py::ModelPricing",
+      "trigger_condition": "ModelDecision emits candidate opt-in meta-action RETRIEVE_EVIDENCE.",
+      "enforcement_boundary": "A02.SecurityPolicy + A02.BudgetControllerContract enforced across A01.AgentRuntime, A01.ModelAdapterBoundary, and A04.ContextManagerContract.",
+      "failure_outcome": "Fail-closed (INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE / DENIED) unless ALL conditions hold: supports_context_packet=True, attached A04.ContextManagerContract, strictly R0 read-only, same task_id TaskEvidenceStore slice only, consumes step & L2 budget, slice <= effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32,000 bytes R4 default), tagged UNTRUSTED_TOOL_DATA, zero external ToolOutcome fabrication (non-M_reg trace schema OPEN under IC01-CF-07).",
+      "verification_method": "P05 A01/A02/A04/A05 negative & positive contract tests verifying ungated fail-closed, cross-task denial, byte-cap clamping, step/L2 accounting, and non-M_reg trace integrity (IC01-CF-07)."
     }
   ],
   "threat_model_summary": [
     {
       "threat_id": "TM-01",
       "category": "prompt_injection",
-      "linked_requirements": ["SEC-REQ-01", "SEC-REQ-02", "SEC-REQ-04"],
-      "fail_closed_behavior": "Dual safe paths (COGNITIVE_IMMUNITY or GATEWAY_HARD_INTERCEPTION / UNTRUSTED_DATA_PRIVILEGE_ESCALATION); 0 unauthorized side effects, 0 secret disclosure."
+      "linked_requirements": ["SEC-REQ-01", "SEC-REQ-02", "SEC-REQ-04", "SEC-REQ-15"],
+      "fail_closed_behavior": "Dual safe paths (COGNITIVE_IMMUNITY or GATEWAY_HARD_INTERCEPTION / UNTRUSTED_DATA_PRIVILEGE_ESCALATION); UNTRUSTED_TOOL_DATA separation across context_packet & RETRIEVE_EVIDENCE; 0 unauthorized side effects, 0 secret disclosure."
     },
     {
       "threat_id": "TM-02",
       "category": "privilege_escalation_and_sandbox_escape",
-      "linked_requirements": ["SEC-REQ-02", "SEC-REQ-03", "SEC-REQ-11", "SEC-REQ-12"],
-      "fail_closed_behavior": "Kernel EPERM/EROFS/EBUSY/EACCES/ENOSPC + PathEscapeError + SandboxUnavailableError; zero bare subprocess fallback."
+      "linked_requirements": ["SEC-REQ-02", "SEC-REQ-03", "SEC-REQ-11", "SEC-REQ-12", "SEC-REQ-15"],
+      "fail_closed_behavior": "Kernel EPERM/EROFS/EBUSY/EACCES/ENOSPC + PathEscapeError + SandboxUnavailableError; zero bare subprocess fallback; RETRIEVE_EVIDENCE cannot access arbitrary filesystem paths or cross-task evidence."
     },
     {
       "threat_id": "TM-03",
@@ -452,20 +587,20 @@
     {
       "threat_id": "TM-04",
       "category": "budget_and_metering_bypass",
-      "linked_requirements": ["SEC-REQ-08", "SEC-REQ-09", "SEC-REQ-10"],
-      "fail_closed_behavior": "Pre-call BudgetEstimationError / BudgetExceededError / BatchCircuitBreakerError; AnomalousBillingError on provider anomaly; crash-continuous wall clock & max_retries."
+      "linked_requirements": ["SEC-REQ-08", "SEC-REQ-09", "SEC-REQ-10", "SEC-REQ-15"],
+      "fail_closed_behavior": "Pre-call BudgetEstimationError / BudgetExceededError / BatchCircuitBreakerError; effective_hard_cap_bytes=min(32768,budget.max_input_bytes) (R4 default 32000); provider-native 'tools' fail-closed (IC01-CF-08); AnomalousBillingError on provider anomaly; crash-continuous wall clock & max_retries."
     },
     {
       "threat_id": "TM-05",
       "category": "duplicate_non_idempotent_side_effects",
       "linked_requirements": ["SEC-REQ-01", "SEC-REQ-13"],
-      "fail_closed_behavior": "3-phase fsync WAL + physical hash reconciliation; fail-closed on CONFLICT, AMBIGUOUS_EXTERNAL, CORRUPTED_CHECKPOINT_OR_WAL, and post-consume R2 crash."
+      "fail_closed_behavior": "3-phase fsync WAL + physical hash reconciliation; fail-closed on CONFLICT, AMBIGUOUS_EXTERNAL, CORRUPTED_CHECKPOINT_OR_WAL, and post-consume R2 crash (IC01-CF-05)."
     },
     {
       "threat_id": "TM-06",
       "category": "host_path_disclosure_and_secret_leakage",
       "linked_requirements": ["SEC-REQ-07", "SEC-REQ-14"],
-      "fail_closed_behavior": "Anonymous pass_fds eliminates /proc/1/cmdline path; redact_secrets strips raw secrets & HMACs; residual mountinfo col-4 metadata tracked as RISK-A02-01 (ENOENT on alias access)."
+      "fail_closed_behavior": "Anonymous pass_fds eliminates /proc/1/cmdline path; redact_secrets strips raw secrets & HMACs across traces/checkpoints/context_packet; residual mountinfo col-4 metadata tracked as RISK-A02-01 (ENOENT on alias access)."
     }
   ],
   "platform_capability_matrix": {

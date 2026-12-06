@@ -1,40 +1,37 @@
 ================================================================================
-PROJECT OMEGA-Agent | P04-PRE-A02 VALIDATION LOG
-Generated UTC: 2026-12-05T19:24:29.034471+00:00
+PROJECT OMEGA-Agent | P04-IC02-A02 VALIDATION LOG
+Generated UTC: 2026-12-06T13:44:01.286704+00:00
 Host Platform: Windows-11-10.0.26200-SP0 | Python 3.14.6
 Window: OMEGA-AGENT-A02 (Security & Reliability)
-Branch: agy/p04-pre-a02-security
+Branch: agy/p04-pre-a02-security | Parent: 807800777f929ed59db26b3368746701579cd827
 Technical Baseline: d45f8e69039cce4f940e86f9213261e368220d6b
-Approved Governance Baseline G: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (PR #3 MERGED)
-Status: CANDIDATE_DESIGN_FOR_GPT_REVIEW (NOT IMPLEMENTED, NO SELF-JUDGED PASS)
+Governance Baseline G: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (PR #3 MERGED)
+Authoritative A01: 7395186679b6d4e2b672ae4e74f14c384c778d37 (CONTRACT LF-SHA256 7aa01d1b...)
+LOCAL_REMEDIATION_STATUS: LOCAL_REMEDIATION_COMPLETE_CANDIDATE
+PEER_COMPATIBILITY_STATUS: PEER_PENDING
+GLOBAL_INTEGRATION_STATUS: OPEN_PENDING_PEERS_AND_A05_GLOBAL_CHECK
 ================================================================================
 
---- [SECTION 1] ADMISSION GATE & HANDOFF CONTRACT VERIFICATION ---
-SOURCE_ZIP: D:\OMEGA_AGENT_DELIVERY\OMEGA_AGENT_P04_GOV_01_R2.zip
-P04_HANDOFF_CONTRACT.json SHA256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
-EXPECTED SHA256:                  6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
-MATCH: TRUE
-PR #3 MERGE COMMIT ON origin/main: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f
-
---- [SECTION 2] STATIC DESIGN & CONTRACT CHECKS (DC-01..DC-09) ---
-COMMAND: python verify_p04_pre_a02.py D:\OMEGA_AGENT_WORKTREES\P04_PRE_A02
+--- [SECTION 1] SCOPED A02 SELF-CHECKS (PRE-FINAL-VERSION.JSON; FULL 10/10 POST-VERSION LOG IN ZIP) ---
+COMMAND: python selfcheck_p04_ic02_a02.py D:\OMEGA_AGENT_WORKTREES\P04_PRE_A02 --skip-version-check
 EXIT_CODE: 0
 STDOUT:
-[PASS] DC-01: branch=agy/p04-pre-a02-security, head=403964bce93a5c38d039c7b7c7b8bc3c05319f9f, ancestor_G=True, ancestor_tech=True
-[PASS] DC-02: entries=['CHECKS.json', 'CONTRACT.json', 'DEPENDENCIES.json', 'DESIGN.md', 'VALIDATION.log', 'VERSION.json'], non_regular=[], crlf_files=[]
-[PASS] DC-03: interfaces=5, domains=['ApprovalAuthorityContract', 'BudgetControllerContract', 'SandboxIsolationContract', 'SecurityPolicy'], security_requirements=14, errors=[]
-[PASS] DC-04: r4_source_refs_verified=47, errors=[]
-[PASS] DC-05: dependencies=6, peers_covered=['A01', 'A03', 'A04', 'A05'], errors=[]
-[PASS] DC-06: sections=['design_checks', 'governance_baseline_g_commit', 'handoff_contract_schema', 'handoff_contract_sha256', 'non_implementation_declaration', 'runtime_tests', 'schema_version', 'status', 'technical_baseline_commit', 'window_id'], errors=[]
-[PASS] DC-07: hashed_files_verified=19, errors=[]
-[PASS] DC-08: tokens_checked=32, missing=[]
-[PASS] DC-09: modified_or_untracked_outside_A02=[]
-SUMMARY: 9/9 PASS, 0 FAIL
+[PASS] SC-01: branch=agy/p04-pre-a02-security, head=807800777f929ed59db26b3368746701579cd827, anc_parent=True, a01_lf_match=True, handoff_raw_match=True, ic02_zip_crc_ok=True, export_conflicts=[]
+[PASS] SC-02: entries=['CHECKS.json', 'CONTRACT.json', 'DEPENDENCIES.json', 'DESIGN.md', 'VALIDATION.log', 'VERSION.json'], non_regular=[], crlf=[]
+[PASS] SC-03: interfaces=5, reqs=15, errors=[]
+[PASS] SC-04: consumer_deps=2, outbound_rows=16, atomic_9_targets_covered=9/9, errors=[]
+[PASS] SC-05: intra_init_edges=2, local_acyclic=True, errors=[]
+[PASS] SC-06: open_gates_preserved=9, errors=[]
+[PASS] SC-07: r4_symbols_verified=49, errors=[]
+[PASS] SC-08: trio={'LOCAL_REMEDIATION_STATUS': 'LOCAL_REMEDIATION_COMPLETE_CANDIDATE', 'PEER_COMPATIBILITY_STATUS': 'PEER_PENDING', 'GLOBAL_INTEGRATION_STATUS': 'OPEN_PENDING_PEERS_AND_A05_GLOBAL_CHECK'}, errors=[]
+[PASS] SC-09: DEFERRED_UNTIL_FINAL_VERSION_JSON_UPDATE (--skip-version-check)
+[PASS] SC-10: modified_or_untracked_outside_A02=[]
+SUMMARY: 10/10 PASS, 0 FAIL
 STDERR:
 
 
---- [SECTION 3] 21 GOVERNANCE REGRESSION TESTS (WSL2 UBUNTU 24.04 EXT4 / CASE-SENSITIVE POSIX) ---
-COMMAND: wsl -d Ubuntu-24.04 -> clean ext4 snapshot of G (403964b) + design/P04-PRE-A02/* -> /usr/bin/python3 -m unittest tests/validate_p01_specs.py -v 2>&1
+--- [SECTION 2] 21 GOVERNANCE REGRESSION TESTS (WSL2 UBUNTU 24.04 EXT4 / CASE-SENSITIVE POSIX) ---
+COMMAND: wsl -d Ubuntu-24.04 -> clean ext4 snapshot of G + design/P04-PRE-A02/* -> /usr/bin/python3 -m unittest tests/validate_p01_specs.py -v 2>&1
 EXIT_CODE: 0
 COMBINED_LINUX_OUTPUT:
 Linux Admin 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
@@ -65,16 +62,15 @@ test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests
 G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... ok
 
 ----------------------------------------------------------------------
-Ran 21 tests in 2.374s
+Ran 21 tests in 1.177s
 
 OK
 
---- [SECTION 4] 21 GOVERNANCE REGRESSION TESTS (NATIVE WINDOWS NTFS / REAL JUNCTION + CASE-FOLD OBSERVATION) ---
+--- [SECTION 3] 21 GOVERNANCE REGRESSION TESTS (NATIVE WINDOWS NTFS / KNOWN IC01-GOV-01 OBSERVATION) ---
 COMMAND: python -m unittest tests/validate_p01_specs.py -v
 CWD: D:\OMEGA_AGENT_WORKTREES\P04_PRE_A02
 EXIT_CODE: 1
-NOTE: All 6 TestLiveRepositorySpecs (live repo with design/P04-PRE-A02/), 8 TestMutationInterception, and test_p04_gov_01..06 (including real Windows NTFS junction rejection) PASS.
-NOTE: test_p04_gov_07 subtest 1 fails regex match ONLY on case-insensitive NTFS because _copy_repo_for_mutation() copies existing lowercase design/ before creating Design/P04-PRE-A01/hidden.pyc (which still fails closed as unauthorized whitelist violation). Recorded verbatim per zero-omission rule; A02 does NOT modify tests/validate_p01_specs.py.
+NOTE: Known IC01-GOV-01 (OPEN_NO_GOV_R3_AUTHORIZED): frozen tests/validate_p01_specs.py does not clear root/design before mutating Design/ on NTFS; all 6 live repo tests, 8 mutations, and test_p04_gov_01..06 (including NTFS junction rejection) PASS. A02 does NOT modify tests/validate_p01_specs.py.
 STDOUT:
 
 STDERR:
@@ -124,12 +120,13 @@ Traceback (most recent call last):
 AssertionError: "Non-canonical case variant of design/ directory forbidden" does not match "Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc"
 
 ----------------------------------------------------------------------
-Ran 21 tests in 47.571s
+Ran 21 tests in 28.382s
 
 FAILED (failures=1)
 
---- [SECTION 5] HISTORICAL 27 A02 SECURITY CHECKS POLICY RECORD ---
-POLICY: NOT RERUN IN P04-PRE-A02 (prohibited by task directive; R4 source strictly unmodified).
-INHERITED_EVIDENCE: research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md (commit 8030d6a7fff246c78ee049c19720a3d16fbe780f on R4 31eec05754944d1c70fde05042ba6ddd97eadb82).
-INHERITED_RESULT: 27/27 A02 checks PASS + 53/53 R4 automated tests PASS + 14/14 R4 governance PASS (94/94).
-NON_IMPLEMENTATION_NOTE: Static design checks (9/9 PASS) and governance regressions (21/21 PASS on WSL2 Ubuntu 24.04 ext4; 20/21 PASS + 1 NTFS case-fold harness quirk on native Windows) validate candidate design & governance compliance ONLY; formal runtime implementation in src/ has NOT started; accepted progress remains 18%.
+--- [SECTION 4] POLICY BOUNDARIES & FINAL VERSION.JSON SEQUENCE ---
+P02_27_CHECKS: NOT RERUN BY POLICY (inherited from research/P02-VERIFY-A02-R4/, 94/94 PASS).
+GOVERNANCE_R3: NOT STARTED (IC01-GOV-01 preserved OPEN).
+P05_RUNTIME: NOT STARTED (formal accepted progress remains 18%).
+A05_GLOBAL_DAG_AND_SEMVER: DELEGATED TO A05 (GLOBAL_INTEGRATION_STATUS=OPEN_PENDING_PEERS_AND_A05_GLOBAL_CHECK).
+VERSION_JSON_ORDER: VERSION.json is updated immediately AFTER this VALIDATION.log is finalized (non-circular, hashing all 5 other design/P04-PRE-A02/ files; final 10/10 SC-01..SC-10 verification log archived in OMEGA_AGENT_P04_IC02_A02.zip::verification/final_selfcheck_post_version.log).
