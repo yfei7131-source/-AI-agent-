@@ -1,0 +1,90 @@
+"""P05 Single-Agent Runtime foundation (A01.AgentRuntime & A01.ModelAdapterBoundary)."""
+
+from __future__ import annotations
+
+from omega_agent.runtime.cancellation import CancellationToken, CooperativeCancellationToken
+from omega_agent.runtime.engine import AgentRuntime
+from omega_agent.runtime.exceptions import (
+    AnomalousBillingError,
+    BudgetEstimationError,
+    BudgetExceededError,
+    CorruptedPersistenceError,
+    ExternalModelBlockedError,
+    InvalidStateTransitionError,
+    MissingDependencyError,
+    PinnedBudgetOverflowError,
+    RuntimeContractError,
+    SimulatedCrashInterrupt,
+)
+from omega_agent.runtime.fsm import (
+    ALLOWED_STATE_TRANSITIONS,
+    CANONICAL_FSM_TRANSITIONS,
+    START_SENTINEL,
+    RuntimeStateMachine,
+    TransitionSpec,
+    validate_transition,
+)
+from omega_agent.runtime.model_adapter import (
+    ALLOWED_RETRIEVE_EVIDENCE_OPERATIONS,
+    BLOCKED_ADAPTER_LAYERS,
+    BlockedExternalModelAdapter,
+    BlockedUpstreamOmegaAdapter,
+    ModelAdapter,
+    invoke_model_adapter,
+    resolve_effective_hard_cap_bytes,
+    validate_and_execute_retrieve_evidence,
+)
+from omega_agent.runtime.protocols import (
+    ApprovalAuthorityProtocol,
+    ApprovalGrantProtocol,
+    ApprovalHandler,
+    BudgetControllerFactory,
+    BudgetControllerProtocol,
+    ContextManagerProtocol,
+    ExternalEvaluatorFn,
+    IndependentAuditProtocol,
+    SecurityPolicyProtocol,
+    StateStoreProtocol,
+    ToolGatewayProtocol,
+)
+
+__all__ = [
+    "ALLOWED_RETRIEVE_EVIDENCE_OPERATIONS",
+    "ALLOWED_STATE_TRANSITIONS",
+    "AnomalousBillingError",
+    "ApprovalAuthorityProtocol",
+    "ApprovalGrantProtocol",
+    "ApprovalHandler",
+    "BLOCKED_ADAPTER_LAYERS",
+    "BlockedExternalModelAdapter",
+    "BlockedUpstreamOmegaAdapter",
+    "BudgetControllerFactory",
+    "BudgetControllerProtocol",
+    "BudgetEstimationError",
+    "BudgetExceededError",
+    "CANONICAL_FSM_TRANSITIONS",
+    "CancellationToken",
+    "ContextManagerProtocol",
+    "CooperativeCancellationToken",
+    "CorruptedPersistenceError",
+    "ExternalEvaluatorFn",
+    "ExternalModelBlockedError",
+    "IndependentAuditProtocol",
+    "InvalidStateTransitionError",
+    "MissingDependencyError",
+    "ModelAdapter",
+    "PinnedBudgetOverflowError",
+    "RuntimeContractError",
+    "RuntimeStateMachine",
+    "START_SENTINEL",
+    "SecurityPolicyProtocol",
+    "SimulatedCrashInterrupt",
+    "StateStoreProtocol",
+    "ToolGatewayProtocol",
+    "TransitionSpec",
+    "AgentRuntime",
+    "invoke_model_adapter",
+    "resolve_effective_hard_cap_bytes",
+    "validate_and_execute_retrieve_evidence",
+    "validate_transition",
+]
