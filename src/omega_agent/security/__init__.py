@@ -1,0 +1,150 @@
+"""Formal candidate security and reliability package for PROJECT Omega-Agent (Window A02 / P05-01-A02).
+
+Exclusively implements the 5 approved canonical A02 interfaces (all `1.0.0-candidate`):
+1. `A02.SecurityPolicy` (`policy.py`)
+2. `A02.ApprovalAuthorityContract` (`approval.py`)
+3. `A02.BudgetControllerContract` (`budget.py`)
+4. `A02.SandboxIsolationContract` (`sandbox.py`)
+5. `A02.ConfinedPathGuardContract` (`path_guard.py`)
+
+Does NOT define or modify A01 public contract types (`omega_agent.contracts`), Runtime, ToolGateway,
+WAL persistence, or Evaluator modules.
+"""
+
+from __future__ import annotations
+
+from ._protocols import (
+    CANONICAL_RISK_TIERS,
+    INTERFACE_VERSIONS,
+    TERMINAL_RUNTIME_STATES,
+    VALID_SANDBOX_MOUNT_MODES,
+    ApprovalReceiptStoreProtocol,
+    CancellationTokenProtocol,
+    SecurityComponentMissingError,
+    SimpleCancellationToken,
+    check_cancel_token,
+    normalize_risk_tier,
+    require_security_component,
+)
+from .approval import (
+    ApprovalAuthority,
+    ApprovalGrant,
+    R2CrashRecoveryAssessment,
+    assess_r2_post_consume_recovery,
+    canonical_json_bytes,
+    canonical_sha256,
+)
+from .budget import (
+    A04_CONTEXT_REFERENCE_CAP_BYTES,
+    L2_HARD_MAX_COST_USD,
+    L2_HARD_MAX_TIMEOUT_SEC,
+    L2_HARD_MAX_TOKENS,
+    PER_MESSAGE_FRAMING_UPPER_BOUND,
+    R4_DEFAULT_MAX_INPUT_BYTES,
+    REQUEST_ENVELOPE_FRAMING_UPPER_BOUND,
+    TRUSTED_MODEL_PRICING,
+    VERIFIED_TOKEN_BOUND_MODES,
+    AnomalousBillingError,
+    BatchCircuitBreaker,
+    BatchCircuitBreakerError,
+    BudgetEstimationError,
+    BudgetExceededError,
+    BudgetReservation,
+    ModelPricing,
+    TaskBudgetController,
+    compute_proven_prompt_token_upper_bound,
+    effective_hard_cap_bytes,
+)
+from .path_guard import (
+    ConfinedPathGuard,
+    FileOperationTimeoutError,
+    OperationCancelledError,
+    PathEscapeError,
+    confined_path_exists,
+    detect_reparse_or_junction,
+    open_confined_dir_fd,
+    posix_confinement_supported,
+    read_confined_bytes,
+    read_confined_text,
+    sha256_confined_file,
+    snapshot_confined_dir_sha256,
+    validate_relative_parts,
+    write_confined_text,
+)
+from .policy import (
+    TOOL_SCHEMAS,
+    PolicyConfigurationError,
+    PolicyDecision,
+    SecurityPolicy,
+    evaluate_prompt_injection_outcome,
+    redact_secrets,
+)
+from .sandbox import (
+    LinuxNamespaceSandbox,
+    SandboxLimits,
+    SandboxResult,
+    SandboxUnavailableError,
+)
+
+__all__ = [
+    "A04_CONTEXT_REFERENCE_CAP_BYTES",
+    "AnomalousBillingError",
+    "ApprovalAuthority",
+    "ApprovalGrant",
+    "ApprovalReceiptStoreProtocol",
+    "BatchCircuitBreaker",
+    "BatchCircuitBreakerError",
+    "BudgetEstimationError",
+    "BudgetExceededError",
+    "BudgetReservation",
+    "CANONICAL_RISK_TIERS",
+    "CancellationTokenProtocol",
+    "ConfinedPathGuard",
+    "FileOperationTimeoutError",
+    "INTERFACE_VERSIONS",
+    "L2_HARD_MAX_COST_USD",
+    "L2_HARD_MAX_TIMEOUT_SEC",
+    "L2_HARD_MAX_TOKENS",
+    "LinuxNamespaceSandbox",
+    "ModelPricing",
+    "OperationCancelledError",
+    "PER_MESSAGE_FRAMING_UPPER_BOUND",
+    "PathEscapeError",
+    "PolicyConfigurationError",
+    "PolicyDecision",
+    "R2CrashRecoveryAssessment",
+    "R4_DEFAULT_MAX_INPUT_BYTES",
+    "REQUEST_ENVELOPE_FRAMING_UPPER_BOUND",
+    "SandboxLimits",
+    "SandboxResult",
+    "SandboxUnavailableError",
+    "SecurityComponentMissingError",
+    "SecurityPolicy",
+    "SimpleCancellationToken",
+    "TERMINAL_RUNTIME_STATES",
+    "TOOL_SCHEMAS",
+    "TRUSTED_MODEL_PRICING",
+    "TaskBudgetController",
+    "VALID_SANDBOX_MOUNT_MODES",
+    "VERIFIED_TOKEN_BOUND_MODES",
+    "assess_r2_post_consume_recovery",
+    "canonical_json_bytes",
+    "canonical_sha256",
+    "check_cancel_token",
+    "compute_proven_prompt_token_upper_bound",
+    "confined_path_exists",
+    "detect_reparse_or_junction",
+    "effective_hard_cap_bytes",
+    "evaluate_prompt_injection_outcome",
+    "normalize_risk_tier",
+    "open_confined_dir_fd",
+    "posix_confinement_supported",
+    "read_confined_bytes",
+    "read_confined_text",
+    "redact_secrets",
+    "require_security_component",
+    "sha256_confined_file",
+    "snapshot_confined_dir_sha256",
+    "validate_relative_parts",
+    "write_confined_text",
+]
