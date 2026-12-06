@@ -35,7 +35,7 @@
 
 依据 `DOWNSTREAM_A02_TO_A05_REMEDIATION_LIST.json::peer_windows.A04`，本轮对 `3d53393` 原 11 条混排依赖记录完成精准拆分与规范化，每条记录均具备 A01 规定的全部 8 项必填字段（`dependency_interface_id`、`provider_window`、`consumer_window`、`consumer_interface_id`、`version_requirement`、`relation_type`、`init_required`、`unresolved_conflicts`）、单一原子规范 ID（零 `+` 复合 ID）、针对固定提供方的精确匹配版本（`==1.0.0-candidate`，同时保留公共契约允许的其他 SemVer 2.0.0 语法）以及完整保留的原 Commit / Git Blob / SHA-256 / 文件引用与历史兼容条件：
 
-1. **消费拉取依赖 `dependencies[]`（仅 8 条：`consumer_window == "A04"`、`provider_window != "A04"`）**：
+1. **消费拉取依赖 `dependencies[]`（共 9 条：`consumer_window == "A04"`、`provider_window != "A04"`；其中前 8 条为 `P04-IC02-A04` 既有依赖保持不变，第 9 条为 `P04-IC02-R2-A04` 最小补丁新增以关闭 `C03-B`）**：
    - `A01.PublicTypesRegistry` ← `A04.ToolGatewayContract`（`INITIALIZATION`, `init_required: true`, `==1.0.0-candidate`；`A01@7395186 VERIFIED`）
    - `A01.ModelAdapterBoundary` ← `A04.ContextManagerContract`（`FEEDBACK_LOOP`, `init_required: false`, `==1.0.0-candidate`；`A01@7395186 VERIFIED`）
    - `A01.AgentRuntime` ← `A04.StateStoreWALContract`（`RUNTIME_CALL`, `init_required: false`, `==1.0.0-candidate`；`A01@7395186 VERIFIED`；非 `INITIALIZATION`，因由 `A01.AgentRuntime` 构造 `A04.StateStoreWALContract`，A04 不构造 `A01.AgentRuntime`）
@@ -44,6 +44,7 @@
    - `A02.SandboxIsolationContract` ← `A04.ToolGatewayContract`（`RUNTIME_CALL`, `init_required: false`, `==1.0.0-candidate`；`PEER_PENDING` @ `A02@80780077`）
    - `A02.ApprovalAuthorityContract` ← `A04.ToolGatewayContract`（`INITIALIZATION`, `init_required: true`, `==1.0.0-candidate`；R4 `ToolGateway.__init__` 构造参数；`PEER_PENDING` @ `A02@80780077`）
    - `A02.BudgetControllerContract` ← `A04.ToolGatewayContract`（`INITIALIZATION`, `init_required: true`, `==1.0.0-candidate`；R4 `ToolGateway.__init__` 构造参数；`PEER_PENDING` @ `A02@80780077`）
+   - `A02.ConfinedPathGuardContract` ← `A04.ToolGatewayContract`（`INITIALIZATION`, `init_required: true`, `==1.0.0-candidate`；`P04-IC02-R2-A04` 最小补丁新增，对齐 `A04/CONTRACT.json::A04.ToolGatewayContract.inputs.constructor_dependencies.path_guard`、`A02@8f31ceef::outbound_constraints[11]` `OUT-A02-07` 与 R4 `tool_gateway.py:__init__` L97–L104，关闭 `C03-B`）
 2. **提供方约束迁移 `outbound_constraints[]`（仅 3 条：`provider_window == "A04"`、`consumer_window != "A04"`，零语义丢失）**：
    - `A04.ToolGatewayContract` → `A03`（`consumer_interface_id: A03.BoundedSelfCorrectionContract`, `RUNTIME_CALL`, `init_required: false`, `==1.0.0-candidate`；保留 `CONF-A04-A03-01` / `IC01-HIST-01`；`PEER_PENDING` @ `A03@3a5f4c7a`）
    - `A04.StateStoreWALContract` → `A05`（`consumer_interface_id: A05.IndependentAuditContract`, `OFFLINE_VERIFICATION`, `init_required: false`, `==1.0.0-candidate`；保留 `CONF-A04-A05-01` / `IC01-CF-07`；`PEER_PENDING` @ `A05@162f792e`）

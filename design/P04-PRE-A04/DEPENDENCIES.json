@@ -280,6 +280,16 @@
           "proposed_resolution": "Keep native 'tools' payload keys fail-closed until A02 delivers formal proof."
         }
       ]
+    },
+    {
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "provider_window": "A02",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "unresolved_conflicts": []
     }
   ],
   "outbound_constraints": [

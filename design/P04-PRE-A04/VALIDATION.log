@@ -1,112 +1,48 @@
 ========================================================================
-PROJECT OMEGA-AGENT | P04-IC02-A04 TARGETED SELF-CHECK & VALIDATION LOG
-Timestamp (UTC): 2026-12-06T13:47:09Z
+PROJECT OMEGA-AGENT | P04-IC02-R2-A04 MINIMAL PATCH VALIDATION LOG
+Timestamp (UTC): 2026-12-06T15:55:55Z
 Worktree:        D:\OMEGA_AGENT_WORKTREES\A04_P04
 Branch:          agy/p04-pre-a04-context
+Parent Commit:   6049cafafaf2ba5a4df173fa924a06b9258c520d
 ========================================================================
 
---- 0. LF Normalization of Authored P04-IC02-A04 Files ---
-  CONTRACT.json      size= 38039 B  raw==lf_sha256=7985f5bfc2b143f63c77b283c5c9cd288c8c57cf550c8becde20eec8ac4ca460
-  DEPENDENCIES.json  size= 33748 B  raw==lf_sha256=3425a95a944c2ea7543c5e5ef7f44daebfee591e8d52b6500c8cae19396a505d
-  DESIGN.md          size= 34463 B  raw==lf_sha256=930cbfd914dc1015d6a7b5da2d283faea2475cdf4be1d6c974789ea8141abf6c
-  CHECKS.json        size= 11596 B  raw==lf_sha256=92500a36d13e955942df40a88b0bff5765e9dd43e64a73e8733f080c5918d117
+--- 1. Fixed Inputs & V3.1 Checker Integrity ---
+[PASS] Governance G:   403964bce93a5c38d039c7b7c7b8bc3c05319f9f
+[PASS] P02 Tech Base:  d45f8e69039cce4f940e86f9213261e368220d6b
+[PASS] A01 Fixed:      7395186679b6d4e2b672ae4e74f14c384c778d37 (CONTRACT LF-SHA256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6)
+[PASS] A02 Fixed:      8f31ceefe1d29aeda35380967dd2e1464e0c5da2
+[PASS] A03 Fixed:      40f202ac7a68eaa510d391fe37abd629dfbcc268
+[PASS] A04 Parent:     6049cafafaf2ba5a4df173fa924a06b9258c520d
+[PASS] A05 Fixed:      1090637439b47bf6b31698e6b205f459d255d159
+[PASS] Handoff V1.2R2: raw==lf SHA-256 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+[PASS] A05 R1 ZIP:     D:\OMEGA_AGENT_DELIVERY\OMEGA_AGENT_P04_IC02_R1_A05.zip (SHA-256 7f615370139f631db7857023aec0c82ce5f9f830e8f41b699195b85f0f5965da, CRC=PASS, 45/45 SHA256SUMS PASS)
+[PASS] V3.1 Checker:   13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf (matches A05@10906374 CHECKS.json verbatim; unmodified)
+[PASS] V3.1 Test File: 9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846 (matches A05@10906374 CHECKS.json verbatim; unmodified)
 
---- 1. Fixed Inputs, Parent Commit, A01 Registry & Archive Verification ---
-[PASS] INP-01: Worktree HEAD == fixed A04 parent commit (3d5339317cff182373dc80e00b60108ea36c0942)
-[PASS] INP-COMMIT-P02_TECH_BASELINE: d45f8e69039cce4f940e86f9213261e368220d6b exists as git commit
-[PASS] INP-COMMIT-GOVERNANCE_G: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f exists as git commit
-[PASS] INP-COMMIT-A01_AUTHORITATIVE: 7395186679b6d4e2b672ae4e74f14c384c778d37 exists as git commit
-[PASS] INP-COMMIT-A02_FIXED: 807800777f929ed59db26b3368746701579cd827 exists as git commit
-[PASS] INP-COMMIT-A03_FIXED: 3a5f4c7aef32dec935e128079fcd08bdb66d0da2 exists as git commit
-[PASS] INP-COMMIT-A05_FIXED: 162f792e2d7750d2651d58a2a2839e418bf6ce9f exists as git commit
-[PASS] INP-02: A01 CONTRACT.json@7395186 LF-SHA256 == 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6
-[PASS] INP-03: P04_HANDOFF_CONTRACT.json raw_sha256=6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43 lf_sha256=6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
-[PASS] INP-04: OMEGA_AGENT_P04_IC02_A01.zip CRC testzip == None
-[PASS] INP-05: OMEGA_AGENT_P04_IC02_A01.zip SHA256SUMS verified 23/23
-[PASS] INP-06: peer_windows.A04.fixed_input_commit == 3d5339317cff182373dc80e00b60108ea36c0942
+--- 2. Pre-Patch C03-B Reproduction (Fixed V3.1 on A04@6049cafa) ---
+  [ic02_exact] GLOBAL=FAIL LOCAL(A04)=FAIL errors={'A01': 0, 'A02': 0, 'A03': 0, 'A04': 1, 'A05': 0}
+  [generic]    GLOBAL=FAIL LOCAL(A04)=FAIL errors={'A01': 0, 'A02': 0, 'A03': 0, 'A04': 1, 'A05': 0}
+  Sole blocking defect: UNMATCHED_MANDATORY_INIT_OUTBOUND_CONSTRAINT:A02:outbound_constraints[11](A02.ConfinedPathGuardContract->A04/A04.ToolGatewayContract,relation_type=INITIALIZATION,init_required=True)
+  Pre-patch DAG: edges=24, cycles=[]
 
-[PASS] REG-01: Loaded sole authoritative 18-interface registry from A01.InterfaceCompatibilityRules@7395186 (count=18)
+--- 3. Minimal Patch 7-Point Acceptance Verification ---
+[PASS] ACC-01: Original 8 consumer dependencies verbatim unchanged; appended exact 9th dependency A02.ConfinedPathGuardContract -> A04.ToolGatewayContract.
+[PASS] ACC-02: 3 owned public interfaces unchanged (CONTRACT.json blob=0ad5b56a0ffb59c2b802e9078d7ca905267974a1 preserved verbatim), 3 outbound_constraints & 1 intra-window init edge verbatim unchanged.
+[PASS] ACC-03: Added dependency matches A02@8f31ceef provider version (1.0.0-candidate) and OUT-A02-07 INITIALIZATION security semantics.
+[PASS] ACC-04: Zero duplicate dependencies, zero unknown interfaces, zero wrong ownership (CW-01/CW-03 errors=[]).
+[PASS] ACC-05: C03-B bidirectional constraint conflict closed (conflicts 1 -> 0; OUT-A02-07 <-> A04.dependencies[8] EXACT_OR_COMPATIBLE; C03-A preserved as non-blocking governance advisory).
+[PASS] ACC-06: Dynamic 5-window init DAG built dynamically from real declarations (hardcoded_topology_used=False, edges 24 -> 25, cycles=[], windows=['A01', 'A02', 'A03', 'A04', 'A05']).
+[PASS] ACC-07: Zero degradation of immutable gates (D001-D015, D007, D013, IC01-CF-05..08 OPEN, HIST-01 FAIL, HIST-02 CANDIDATE, GOV-01 OPEN, UP-01/02 BLOCKED, 18% progress).
+[NOTE] DESIGN.md minimal sync: Only Section 1.1 lines 38-47 updated ('仅 8 条' -> '共 9 条' + A02.ConfinedPathGuardContract bullet) to resolve explicit textual conflict with added dependency.
 
---- 2. Owned 3 Interfaces Normalization Check ---
-[PASS] OWN-01: A04 declares exact 3 owned interfaces (actual=3)
-[PASS] OWN-A04.ToolGatewayContract: ToolGatewayContract -> A04.ToolGatewayContract (version=1.0.0-candidate, in_A01_registry=True)
-[PASS] OWN-A04.ContextManagerContract: ContextManagerContract -> A04.ContextManagerContract (version=1.0.0-candidate, in_A01_registry=True)
-[PASS] OWN-A04.StateStoreWALContract: StateStoreWALContract -> A04.StateStoreWALContract (version=1.0.0-candidate, in_A01_registry=True)
-[PASS] OWN-02: single_owner_declaration.owned_interfaces matches canonical 3 IDs
-[PASS] OWN-03: A04 does NOT create a competing interface registry (delegates to A01.InterfaceCompatibilityRules)
+--- 4. Live Repository Governance Whitelist Check (validate_all) ---
+[PASS] tests/validate_p01_specs.py::validate_all(REPO_ROOT) PASS (685 G-baseline files untouched; IC01-GOV-01 preserved OPEN without governance R3).
 
---- 3. Dependencies (8), Outbound Constraints (3), Intra-Window Init Edge (1) & Zero Semantic Loss ---
-[PASS] DEP-01: Consumer dependencies[] count == 8 (parent=8, remediated=8)
-[PASS] DEP-02: Migrated provider outbound_constraints[] count == 3 (parent=3, remediated=3)
-[PASS] DEP-03: intra_window_initialization_edges[] count == 1 (A04.ToolGatewayContract -> A04.StateStoreWALContract)
-[PASS] DEP-C01: PublicTypesRegistry -> A01.PublicTypesRegistry (consumer=A04.ToolGatewayContract, rel=INITIALIZATION, init=True, ver===1.0.0-candidate)
-[PASS] DEP-C02: ModelAdapterBoundary -> A01.ModelAdapterBoundary (consumer=A04.ContextManagerContract, rel=FEEDBACK_LOOP, init=False, ver===1.0.0-candidate)
-[PASS] DEP-C03: AgentRuntime -> A01.AgentRuntime (consumer=A04.StateStoreWALContract, rel=RUNTIME_CALL, init=False, ver===1.0.0-candidate)
-[PASS] DEP-C04: InterfaceCompatibilityRules -> A01.InterfaceCompatibilityRules (consumer=A04.ToolGatewayContract, rel=OFFLINE_VERIFICATION, init=False, ver===1.0.0-candidate)
-[PASS] DEP-C05: SecurityPolicy -> A02.SecurityPolicy (consumer=A04.ToolGatewayContract, rel=RUNTIME_CALL, init=False, ver===1.0.0-candidate)
-[PASS] DEP-C06: SandboxIsolationContract -> A02.SandboxIsolationContract (consumer=A04.ToolGatewayContract, rel=RUNTIME_CALL, init=False, ver===1.0.0-candidate)
-[PASS] DEP-C07: ApprovalAuthorityContract -> A02.ApprovalAuthorityContract (consumer=A04.ToolGatewayContract, rel=INITIALIZATION, init=True, ver===1.0.0-candidate)
-[PASS] DEP-C08: BudgetControllerContract -> A02.BudgetControllerContract (consumer=A04.ToolGatewayContract, rel=INITIALIZATION, init=True, ver===1.0.0-candidate)
-[PASS] OUT-P01: ToolGatewayContract -> A04.ToolGatewayContract => A03.BoundedSelfCorrectionContract (rel=RUNTIME_CALL, init=False, ver===1.0.0-candidate)
-[PASS] OUT-P02: StateStoreWALContract -> A04.StateStoreWALContract => A05.IndependentAuditContract (rel=OFFLINE_VERIFICATION, init=False, ver===1.0.0-candidate)
-[PASS] OUT-P03: ContextManagerContract -> A04.ContextManagerContract => A05.IndependentAuditContract (rel=OFFLINE_VERIFICATION, init=False, ver===1.0.0-candidate)
-[PASS] DEP-INTRA-01: intra_window_initialization_edges[] is 1 acyclic edge grounded in ToolGateway.__init__(..., state_store: StateStore, ...)
-[PASS] DEP-SEM-01: Zero semantic loss: all 8 original CONF-A04-* IDs preserved (['CONF-A04-A01-01', 'CONF-A04-A01-02', 'CONF-A04-A01-03', 'CONF-A04-A01-04', 'CONF-A04-A02-01', 'CONF-A04-A02-02', 'CONF-A04-A03-01', 'CONF-A04-A05-01']); missing=[]
-
---- 4. A01 Field Compatibility Matrix 4-Rule & R4 Source Self-Check ---
-[PASS] FC-01: R4 contracts.py 10 public types match verbatim: ['RuntimeState', 'RiskTier', 'VerifierVerdict', 'Budget', 'TaskSpec', 'ToolCall', 'ToolOutcome', 'ModelDecision', 'VerificationReport', 'TaskExecutionResult']
-[PASS] FC-02: ToolOutcome exact fields match R4 contracts.py AND A01 structured schema (10 fields: ['call_id', 'tool_name', 'status', 'output', 'error_code', 'error_message', 'side_effect_id', 'duration_ms', 'audit_event', 'approval_request']; editorial prose count note: A01 prose wrote '11 fields', zero schema mismatch)
-[PASS] FC-03: R4 ModelAdapter.decide legacy 4-arg signature verified verbatim: ['task', 'observations', 'step_index', 'budget_controller']
-[PASS] FC-04: effective_hard_cap_bytes = min(32768, budget.max_input_bytes) == 32000 verified against R4 budget.py
-[PASS] FC-05: All 4 A01_FIELD_COMPATIBILITY_MATRIX.json rules explicitly encoded in CONTRACT.json with fail-closed semantics
-
---- 5. Open Gates (IC01-CF-05..08), Historical Metrics, R05-CANDIDATE & 3-Status Separation ---
-[PASS] GATE-IC01-CF-05: IC01-CF-05 preserved as OPEN_P05_GATE
-[PASS] GATE-IC01-CF-06: IC01-CF-06 preserved as OPEN_P05_GATE
-[PASS] GATE-IC01-CF-07: IC01-CF-07 preserved as OPEN_P05_GATE
-[PASS] GATE-IC01-CF-08: IC01-CF-08 preserved as OPEN_P05_GATE
-[PASS] GATE-IC01-HIST-01: IC01-HIST-01 preserved in DEPENDENCIES.json as OPEN_HISTORICAL_FAIL
-[PASS] GATE-IC01-HIST-02: IC01-HIST-02 preserved in DEPENDENCIES.json as OPEN_CANDIDATE
-[PASS] GATE-IC01-GOV-01: IC01-GOV-01 preserved in DEPENDENCIES.json as OPEN_NO_GOV_R3_AUTHORIZED
-[PASS] GATE-IC01-UP-01: IC01-UP-01 preserved in DEPENDENCIES.json as BLOCKED_BY_UPSTREAM
-[PASS] GATE-IC01-UP-02: IC01-UP-02 preserved in DEPENDENCIES.json as BLOCKED_EXTERNAL
-[PASS] HIST-METRICS: Historical research metrics (92.62%, 100%, 88.93%, 9->0), non-token prohibition, and 18% progress intact
-[PASS] HIST-CANDIDATE: ContextManager / R05 remains CANDIDATE and global_pass_claimed == False
-[PASS] STATUS-SEP: Consistent 3-status separation across CONTRACT/DEPENDENCIES/CHECKS: LOCAL=PASS_LOCAL_A04_CANDIDATE_REMEDIATION, GLOBAL=OPEN_PENDING_PEERS_AND_A05_JOINT_VERIFICATION
-
---- 6. Historical Source Reference Existence Verification ---
-[PASS] REF-d45f8e6: experiments/P02-01/runner/contracts.py blob=e9a4dc5d5480bf6865b45b40eff2b27db93788b3 lf_sha256=cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c
-[PASS] REF-d45f8e6: experiments/P02-01/runner/tool_gateway.py blob=fe700018044087954793e18ff6b0d874ad519e4c lf_sha256=a8b8600ba4e3fa23fb373fafc303dfb9ccfddb59ad5ab00aa0d1c25919c5eb33
-[PASS] REF-d45f8e6: experiments/P02-01/runner/state_store.py blob=887cd926a1b975b0f5f0fbf4635e0930e62ff64f lf_sha256=387f1e08c522803eeef5c392591735c185f78a58ba84b887c318b65aa2280422
-[PASS] REF-d45f8e6: experiments/P02-01/runner/path_guard.py blob=30ca06bd1e4d5d26154c23dccf315a012b07ccd0 lf_sha256=cc78ed647dd076c2bbfc469fb59330e853467c31b1d849dbcc92adf3fdcaf0e7
-[PASS] REF-d45f8e6: experiments/P02-01/runner/runtime.py blob=b56a9a6fc203fa1f228273054b4437cbf035fc99 lf_sha256=40df637181554519922bda7e16d1f640061c25f6219fe688bf2cfe9b0a57744b
-[PASS] REF-d45f8e6: experiments/P02-01/runner/model_adapter.py blob=278e29221332522b7ef07ac2b9b8920b024db058 lf_sha256=c2280d791f06839fcf80b2034923ecf2793add1e28ab91ed1bb4a433ac6ae186
-[PASS] REF-d45f8e6: experiments/P02-01/runner/budget.py blob=8c2a0c2db200ed1ebd3bfb4108d569253f53b56b lf_sha256=3ed206383023765b51552fc3ebcb31eeb2154130a4ecd6afe5e3b009a7a31166
-[PASS] REF-d45f8e6: experiments/P02-01/runner/approval.py blob=4895b6aa1225d1d808c376533c5746805e71bfd0 lf_sha256=f90a572604f80e8b67033c7a490e36bd95d1399a47e44f043a65fbca086e7c2a
-[PASS] REF-d45f8e6: experiments/P02-01/runner/sandbox.py blob=be966cc10bb11929a5639f513f330d6bccd4d139 lf_sha256=f5aaf4c51cb084f674dbfe27a89973bbdc9c1ed56ad90a435b83eb09622642e7
-[PASS] REF-d45f8e6: experiments/P02-01/runner/tecr_verifier.py blob=4722e4002f8ccaf3faa5c823e0b39690957aa0d4 lf_sha256=85f6468fb30ebbf9691422e1c4de04e644b734e4bc21791fb25de0c2b984b8a4
-[PASS] REF-d45f8e6: experiments/P02-PREP-A03/gateway_ext.py blob=c46c34f42e9f71307beec1e7b9b591c3493eedba lf_sha256=b0f72436d95bd60072012f84e93f2c2688d8ad82021796bba8e4eaa9859771af
-[PASS] REF-d45f8e6: experiments/P02-PREP-A04/context_lab/contracts.py blob=14cecf180f1f75fa7a05979ff70f5502df5ebe91 lf_sha256=5f212a8b8ff9ffcbd24527ef6721f313ea734a82e3dab733fdd6a60d8a2e7617
-[PASS] REF-d45f8e6: experiments/P02-PREP-A04/context_lab/evidence_store.py blob=7225441e11f65fba5f650ae9cedaa2daaf564a13 lf_sha256=f6bcb8867dc66faa766bd42d542068f9674ee56b5b24d13a198f60019f27c84c
-[PASS] REF-d45f8e6: experiments/P02-PREP-A04/context_lab/isolation.py blob=c32508e8daa532319252b0a67c47a8b9e718f3a6 lf_sha256=37e3f37c12a2fd9df3bd65fafa103e88b12c4a94bfcc1ded6f9ee4714c4c90fb
-[PASS] REF-d45f8e6: experiments/P02-PREP-A04/context_lab/mechanisms.py blob=f9e5fb799f501ed0956727184e550c3824926884 lf_sha256=890bd3f00de2df0b1b29e9b14f24df0d92e3e69960ab3a4f7ecf602e08753e0f
-[PASS] REF-d45f8e6: experiments/P02-PREP-A04/results/ablation_and_comparison_raw.json blob=0acab3dbbe5d0b241ae1446d1e7df7070a67b66d lf_sha256=0d866589d13c79c3d88a1c2cfe43f8a3653b159fcac4c4a0918eab816cb4d0f6
-[PASS] REF-d45f8e6: research/P02-PREP-A04/CANDIDATE_INTERFACES.md blob=9e6b426068689e64fc2f2dc02dac93d67176f6d6 lf_sha256=b756e12cf08aa70993db8cfc3c06d8589ec04bc3d5c43418bea02365e4e9b46d
-[PASS] REF-d45f8e6: research/P02-PREP-A04/CONTEXT_AND_STATE_RESEARCH_REPORT.md blob=a3193bc80c2acd9cd3b4cb70259d022a795fd75a lf_sha256=c86f48f538e613021c28b2a5c9a413b0f9c7cbd895d33894e534f9e4b311196c
-[PASS] REF-d45f8e6: research/P02-IC01-A05/REMAINING_ISSUES.md blob=5a487a7586c1531394de67ae418378a812d5cc45 lf_sha256=d78652963e4e97783000d109601ecd51ff6a2d2af2f19e8d30e38bd068c0f563
-[PASS] REF-d45f8e6: research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md blob=27687defbef941e61d407450d3b0994c983fd39e lf_sha256=a36be81eadcfd5d89ae5edffd81d2ba9faa3cf6d6014fd40449854f79b7ac7fd
-[PASS] REF-7395186: design/P04-PRE-A01/CONTRACT.json blob=be36cb34327b46bb6cfa8f0de26a52bdb88b5452 lf_sha256=7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6
-[PASS] REF-7395186: design/P04-PRE-A01/DEPENDENCIES.json blob=bb5e6154f2af60fa5f646fcedcb24ac78795250e lf_sha256=68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834
-[PASS] REF-403964b: tests/validate_p01_specs.py blob=9b2a665cc217d27bd1359568d1608d1f0973927b lf_sha256=1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0
-
---- 7. Live Repository Governance (validate_all) & 685 Locked Files Check ---
-[PASS] GOV-LIVE-01: tests/validate_p01_specs.py::validate_all(REPO_ROOT) PASS=True
-[PASS] GOV-SCOPE-01: Write scope strictly inside 6 files of design/P04-PRE-A04/ (changed_vs_G=6, untracked=0, 685 G-baseline files untouched)
-  Note [IC01-GOV-01]: Frozen tests/validate_p01_specs.py mutation fixtures (test_p04_gov_04..07) preserved OPEN; governance R3 NOT initiated.
-
+--- 5. Write Scope & Diff Boundary Audit ---
+  Modified files vs parent 6049caf (pre-VERSION.json): ['design/P04-PRE-A04/CHECKS.json', 'design/P04-PRE-A04/DEPENDENCIES.json', 'design/P04-PRE-A04/DESIGN.md']
+  CONTRACT.json: UNMODIFIED (blob 0ad5b56a0ffb59c2b802e9078d7ca905267974a1)
+  VERSION.json:  updated LAST (non-circular, excludes VERSION.json and future commit SHA).
 ========================================================================
-LOCAL_REMEDIATION_STATUS:  PASS_LOCAL_A04_CANDIDATE_REMEDIATION
-PEER_COMPATIBILITY_STATUS: PEER_PENDING (A01@7395186679b6d4e2b672ae4e74f14c384c778d37 VERIFIED; A02@807800777f929ed59db26b3368746701579cd827 / A03@3a5f4c7aef32dec935e128079fcd08bdb66d0da2 / A05@162f792e2d7750d2651d58a2a2839e418bf6ce9f PEER_PENDING)
-GLOBAL_INTEGRATION_STATUS: OPEN_PENDING_PEERS_AND_A05_JOINT_VERIFICATION
-TOTAL FAILURES:            0
+PRE-COMMIT TARGETED REGRESSION SUMMARY: C03-B CLOSED | A04 LOCAL PASS | CW-03 PASS (55 consumer deps, 25 acyclic init edges, 0 conflicts)
+Post-commit full CW-01..CW-09 joint verification against the committed A04 SHA is executed immediately after push and packaged in OMEGA_AGENT_P04_IC02_R2_A04.zip.
 ========================================================================

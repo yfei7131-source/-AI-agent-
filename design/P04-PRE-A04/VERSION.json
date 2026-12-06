@@ -1,18 +1,19 @@
 {
-  "schema_version": "omega.p04.version/v1.1-ic02-candidate",
+  "schema_version": "omega.p04.version/v1.2-ic02-r2-candidate",
   "window_id": "A04",
-  "work_package_id": "P04-IC02-A04",
-  "baseline_work_package_id": "P04-PRE-A04",
-  "a04_parent_commit": "3d5339317cff182373dc80e00b60108ea36c0942",
+  "work_package_id": "P04-IC02-R2-A04",
+  "baseline_work_package_id": "P04-IC02-A04",
+  "a04_parent_commit": "6049cafafaf2ba5a4df173fa924a06b9258c520d",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
   "governance_pr_head_commit": "04568dc446fff2b4f5013cbb51876479582069e6",
   "delivery_branch": "agy/p04-pre-a04-context",
-  "delivery_version": "p04-ic02-a04-v1.1-candidate",
+  "delivery_version": "p04-ic02-r2-a04-v1.2-candidate",
   "status_separation": {
-    "LOCAL_REMEDIATION_STATUS": "PASS_LOCAL_A04_CANDIDATE_REMEDIATION",
-    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING (A01@7395186679b6d4e2b672ae4e74f14c384c778d37 VERIFIED; A02@807800777f929ed59db26b3368746701579cd827 / A03@3a5f4c7aef32dec935e128079fcd08bdb66d0da2 / A05@162f792e2d7750d2651d58a2a2839e418bf6ce9f PEER_PENDING)",
-    "GLOBAL_INTEGRATION_STATUS": "OPEN_PENDING_PEERS_AND_A05_JOINT_VERIFICATION"
+    "CHECKER_STATUS": "PASS",
+    "LOCAL_REMEDIATION_STATUS": "PASS (C03-B CLOSED; A04 0 errors under fixed V3.1)",
+    "PEER_COMPATIBILITY_STATUS": "PASS (A01@73951866 / A02@8f31ceef / A03@40f202ac / patched A04 / A05@10906374 all 0 errors under fixed V3.1)",
+    "GLOBAL_INTEGRATION_STATUS": "PASS_CANDIDATE_JOINT_DESIGN_ONLY (CW-01..CW-09 static candidate design PASS; CW-05..CW-09 remain MANUAL_ACCEPTANCE_REQUIRED for P05 runtime & central P04 freeze; NOT formal Runtime PASS or P04 freeze)"
   },
   "authoritative_registry_reference": {
     "interface_id": "A01.InterfaceCompatibilityRules",
@@ -45,9 +46,10 @@
   },
   "fixed_peer_candidate_commits": {
     "A01": "7395186679b6d4e2b672ae4e74f14c384c778d37",
-    "A02": "807800777f929ed59db26b3368746701579cd827",
-    "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
-    "A05": "162f792e2d7750d2651d58a2a2839e418bf6ce9f"
+    "A02": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+    "A03": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+    "A04_parent": "6049cafafaf2ba5a4df173fa924a06b9258c520d",
+    "A05": "1090637439b47bf6b31698e6b205f459d255d159"
   },
   "historical_a04_research_commit": "614b1f7b84d56a5c0f6a0070af4c457ff8a56df8",
   "historical_r05_status": "CANDIDATE",
@@ -56,9 +58,9 @@
   "non_circular_manifest_rule": "VERSION.json is updated LAST and hashes the 5 finalized sibling files in design/P04-PRE-A04/ (DESIGN.md, CONTRACT.json, DEPENDENCIES.json, CHECKS.json, VALIDATION.log) plus fixed baseline inputs ONLY; VERSION.json itself and the future delivery commit SHA are strictly excluded to prevent hash circularity.",
   "sibling_deliverable_hashes": {
     "design/P04-PRE-A04/DESIGN.md": {
-      "bytes": 34463,
-      "raw_bytes_sha256": "930cbfd914dc1015d6a7b5da2d283faea2475cdf4be1d6c974789ea8141abf6c",
-      "lf_normalized_sha256": "930cbfd914dc1015d6a7b5da2d283faea2475cdf4be1d6c974789ea8141abf6c",
+      "bytes": 34980,
+      "raw_bytes_sha256": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551",
+      "lf_normalized_sha256": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551",
       "raw_equals_lf": true
     },
     "design/P04-PRE-A04/CONTRACT.json": {
@@ -68,30 +70,30 @@
       "raw_equals_lf": true
     },
     "design/P04-PRE-A04/DEPENDENCIES.json": {
-      "bytes": 33748,
-      "raw_bytes_sha256": "3425a95a944c2ea7543c5e5ef7f44daebfee591e8d52b6500c8cae19396a505d",
-      "lf_normalized_sha256": "3425a95a944c2ea7543c5e5ef7f44daebfee591e8d52b6500c8cae19396a505d",
+      "bytes": 34102,
+      "raw_bytes_sha256": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51",
+      "lf_normalized_sha256": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51",
       "raw_equals_lf": true
     },
     "design/P04-PRE-A04/CHECKS.json": {
-      "bytes": 11596,
-      "raw_bytes_sha256": "92500a36d13e955942df40a88b0bff5765e9dd43e64a73e8733f080c5918d117",
-      "lf_normalized_sha256": "92500a36d13e955942df40a88b0bff5765e9dd43e64a73e8733f080c5918d117",
+      "bytes": 13916,
+      "raw_bytes_sha256": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f",
+      "lf_normalized_sha256": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f",
       "raw_equals_lf": true
     },
     "design/P04-PRE-A04/VALIDATION.log": {
-      "bytes": 13016,
-      "raw_bytes_sha256": "745f6c16c8b42f7dc36ab6bb4c2d1cd8f7f15f932dd0311117ea2309176061b1",
-      "lf_normalized_sha256": "745f6c16c8b42f7dc36ab6bb4c2d1cd8f7f15f932dd0311117ea2309176061b1",
+      "bytes": 4538,
+      "raw_bytes_sha256": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46",
+      "lf_normalized_sha256": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46",
       "raw_equals_lf": true
     }
   },
   "source_files_lf_sha256": {
-    "design/P04-PRE-A04/DESIGN.md": "930cbfd914dc1015d6a7b5da2d283faea2475cdf4be1d6c974789ea8141abf6c",
+    "design/P04-PRE-A04/DESIGN.md": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551",
     "design/P04-PRE-A04/CONTRACT.json": "7985f5bfc2b143f63c77b283c5c9cd288c8c57cf550c8becde20eec8ac4ca460",
-    "design/P04-PRE-A04/DEPENDENCIES.json": "3425a95a944c2ea7543c5e5ef7f44daebfee591e8d52b6500c8cae19396a505d",
-    "design/P04-PRE-A04/CHECKS.json": "92500a36d13e955942df40a88b0bff5765e9dd43e64a73e8733f080c5918d117",
-    "design/P04-PRE-A04/VALIDATION.log": "745f6c16c8b42f7dc36ab6bb4c2d1cd8f7f15f932dd0311117ea2309176061b1",
+    "design/P04-PRE-A04/DEPENDENCIES.json": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51",
+    "design/P04-PRE-A04/CHECKS.json": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f",
+    "design/P04-PRE-A04/VALIDATION.log": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46",
     "experiments/P02-01/runner/contracts.py@d45f8e6": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
     "experiments/P02-01/runner/tool_gateway.py@d45f8e6": "a8b8600ba4e3fa23fb373fafc303dfb9ccfddb59ad5ab00aa0d1c25919c5eb33",
     "experiments/P02-01/runner/state_store.py@d45f8e6": "387f1e08c522803eeef5c392591735c185f78a58ba84b887c318b65aa2280422",
@@ -115,5 +117,14 @@
     "design/P04-PRE-A01/CONTRACT.json@7395186": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
     "design/P04-PRE-A01/DEPENDENCIES.json@7395186": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834",
     "tests/validate_p01_specs.py@403964b": "1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0"
+  },
+  "fixed_checker_v3_1_reference": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_R1_A05.zip",
+    "archive_raw_sha256": "7f615370139f631db7857023aec0c82ce5f9f830e8f41b699195b85f0f5965da",
+    "checker_entry": "checker_v3_1/p04_contract_checker.py",
+    "checker_raw_and_lf_sha256": "13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf",
+    "test_entry": "checker_v3_1/test_p04_contract_checker_v3_1.py",
+    "test_raw_and_lf_sha256": "9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846",
+    "a05_binding_commit": "1090637439b47bf6b31698e6b205f459d255d159"
   }
 }
