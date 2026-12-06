@@ -1,9 +1,9 @@
 {
   "schema_version": "p04-window-checks/v1.1-ic02-candidate",
   "window_id": "A05",
-  "work_package": "P04-IC02-A05",
+  "work_package": "P04-IC02-R1-A05",
   "baseline_work_package": "P04-PRE-A05",
-  "a05_parent_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+  "a05_parent_commit": "8a45a23b038a1786742862ae99ab25d5e6a6cd5c",
   "phase_status": "P04_IC02_A05_LOCAL_REMEDIATED / PEER_PENDING_A02_A03_A04",
   "design_checks": {
     "category": "STATIC_DESIGN_AND_CONTRACT_CHECKS_ONLY",
@@ -218,6 +218,155 @@
         },
         "note": "A05 local remediation and A01@73951866 pass with 0 errors; historical A02@80780077, A03@3a5f4c7a, and A04@3d533931 retain real FAIL/OPEN/PEER_PENDING defects."
       }
+    },
+    "p04_ic02_r1_unified_checker_v3_1": {
+      "work_package": "P04-IC02-R1-A05",
+      "executed_outside_repo": true,
+      "delivery_zip_path": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_R1_A05.zip",
+      "checker_version": "v3.1-ic02-r1-unified",
+      "v3_baseline_lf_sha256": "cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b",
+      "v3_1_source_lf_sha256": "13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf",
+      "v3_1_test_lf_sha256": "9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846",
+      "v3_to_v3_1_diff_sha256": "d157ba4f04853576b41e560e9cbeac15dc3d415d224af6f4413e1edd077839a8",
+      "v3_to_v3_1_diff_stats": {
+        "lines_added": 709,
+        "lines_removed": 134
+      },
+      "zero_third_party_imports": true,
+      "zero_hardcoded_local_paths": true,
+      "fixed_five_window_inputs": {
+        "A01": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+        "A02": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+        "A03": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+        "A04": "6049cafafaf2ba5a4df173fa924a06b9258c520d",
+        "A05": "8a45a23b038a1786742862ae99ab25d5e6a6cd5c"
+      },
+      "commit_blob_binding_verified": true,
+      "reproducible_commands": {
+        "regression_suite": "python -m unittest discover -s checker_v3_1 -p \"test_*.py\" -v",
+        "five_window_ic02_exact": "python checker_v3_1/p04_contract_checker.py --handoff-contract P04_HANDOFF_CONTRACT.json --window-map-json window_map.json --repo-root <local_git_clone> --expected-a01-registry-lf-sha256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 --policy-mode ic02_exact --focus-window A05 --exit-mode global",
+        "five_window_generic": "python checker_v3_1/p04_contract_checker.py --handoff-contract P04_HANDOFF_CONTRACT.json --window-map-json window_map.json --repo-root <local_git_clone> --expected-a01-registry-lf-sha256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 --policy-mode generic --focus-window A05 --exit-mode global"
+      },
+      "remediated_defects_chk08_to_chk11": {
+        "CHK-08": "CLOSED — unified loaded consumer declaration check across dependencies[], outbound_constraints[], and P03_UPSTREAM",
+        "CHK-09": "CLOSED — semantic duplicate row & intra-window init edge detection preserving distinct consumer/relation rows",
+        "CHK-10": "CLOSED — required 5-window completeness (missing->OPEN) and strict malformed DAG input rejection (FAIL)",
+        "CHK-11": "CLOSED — strict declared-commit verification for <commit>:<path> & <path>@<commit> in VERSION.json and historical source refs (zero silent fallback to G/d45f8e6)"
+      },
+      "preserved_prior_defects_chk01_to_chk07": "ALL_7_PRESERVED_AND_PASSING",
+      "regression_suite_execution": {
+        "test_count": 13,
+        "windows_python": "3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]",
+        "windows_result": "13/13 PASS (exit_code=0)",
+        "wsl2_python": "Python 3.12.3",
+        "wsl2_result": "13/13 PASS (exit_code=0)",
+        "evidence_logs_in_zip": [
+          "raw_results/v3_1_unittest_windows.log",
+          "raw_results/v3_1_unittest_wsl2.log"
+        ]
+      },
+      "original_v3_vs_v3_1_five_window_comparison": {
+        "original_v3_blocking_defects": 45,
+        "original_v3_false_positives_proven": 45,
+        "v3_1_real_blocking_conflicts": 1,
+        "v3_1_non_blocking_governance_advisories": 1,
+        "c01_ruling": "CHECKER_FALSE_POSITIVE (16/16 A02 mandatory_constraints_submitted[] valid under A01 8-field spec; 0 A02 edits)",
+        "c02_ruling": "CHECKER_FALSE_POSITIVE (4/4 consumer INITIALIZATION subsumes provider RUNTIME_CALL; 0 window edits)",
+        "c03_a_ruling": "NON_BLOCKING_GOVERNANCE_ADVISORY (A01.InterfaceCompatibilityRules -> A02.SecurityPolicy OFFLINE_VERIFICATION; 0 edits)",
+        "c03_b_ruling": "REAL_CONFLICT (A02.ConfinedPathGuardContract -> A04.ToolGatewayContract INITIALIZATION omitted from A04/DEPENDENCIES.json; 1-row A04 remediation required)"
+      },
+      "four_independent_statuses": {
+        "CHECKER_STATUS": "PASS",
+        "LOCAL_REMEDIATION_STATUS": "PASS",
+        "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+        "GLOBAL_INTEGRATION_STATUS": "FAIL",
+        "per_window_remediation_status": {
+          "A01": "PASS",
+          "A02": "PASS",
+          "A03": "PASS",
+          "A04": "PEER_PENDING",
+          "A05": "PASS"
+        },
+        "per_window_error_counts": {
+          "A01": 0,
+          "A02": 0,
+          "A03": 0,
+          "A04": 1,
+          "A05": 0
+        },
+        "cw01_to_cw09_summary": {
+          "CW-02": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-01": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-03": {
+            "pass": false,
+            "error_count": 1
+          },
+          "CW-04": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-05": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-06": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-07": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-08": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-09": {
+            "pass": true,
+            "error_count": 0
+          }
+        },
+        "dynamic_init_dag_declared_edges": 24,
+        "dynamic_init_dag_acyclic": true,
+        "dynamic_init_dag_projected_edges_after_a04_fix": 25,
+        "dynamic_init_dag_projected_acyclic_after_a04_fix": true,
+        "minimal_downstream_remediation_windows": [
+          "A04"
+        ]
+      },
+      "manual_acceptance_required_items": [
+        {
+          "check_id": "CW-05",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "Live Linux kernel namespace/seccomp isolation, single-use HMAC approval crash-boundary (IC01-CF-05), cooperative CancellationToken & native tools byte-proof (IC01-CF-08), and live runtime L2 enforcement."
+        },
+        {
+          "check_id": "CW-06",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "P05 real SIGKILL 4-phase WAL-first crash recovery (IC01-CF-06), indirect-writer stale-read injection, non-M_reg trace audit schema (IC01-CF-07), and ContextManager 6-suite acceptance (IC01-HIST-02)."
+        },
+        {
+          "check_id": "CW-07",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "P05 unified R4 gateway 39/39 TECR closure & 12 falsifiable A03 runtime tests (IC01-HIST-01 remains FAIL/OPEN in P04)."
+        },
+        {
+          "check_id": "CW-08",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "Live P05 fault-injection tests verifying runtime exception propagation and fail-closed termination."
+        },
+        {
+          "check_id": "CW-09",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "Official 18-task benchmark execution (NOT_RUN), Layer 2 real-model evaluation (BLOCKED), target hardware verification (UNKNOWN), P03/P08 upstream dual-project gate (BLOCKED), and central P04 freeze sign-off."
+        }
+      ]
     }
   },
   "runtime_tests": {
@@ -253,6 +402,6 @@
     "modifies_other_windows": false,
     "accepted_rd_progress_remains": "18%",
     "product_release_status": "NOT FROZEN / NOT RELEASED",
-    "mandatory_statement": "Candidate design checks in design/P04-PRE-A05/ and external Unified Checker V3 verify static interface contracts ONLY. A05 LOCAL_REMEDIATION_STATUS=PASS and CHECKER_STATUS=PASS MUST NEVER be reported as global 5-window integration PASS, implemented src/ Runtime, passed runtime gates, or closed P04 stage acceptance. Final technical acceptance belongs exclusively to GPT and user approval."
+    "mandatory_statement": "Candidate design checks in design/P04-PRE-A05/ and external Unified Checker V3/V3.1 verify static interface contracts ONLY. A05 LOCAL_REMEDIATION_STATUS=PASS and CHECKER_STATUS=PASS MUST NEVER be reported as global 5-window integration PASS, implemented src/ Runtime, passed P05 runtime gates, or closed P04 stage acceptance. Final technical acceptance and P04 freeze belong exclusively to central management and user approval."
   }
 }

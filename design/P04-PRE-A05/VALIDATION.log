@@ -262,3 +262,64 @@ AssertionError: "Non-canonical case variant of design/ directory forbidden" does
 Ran 21 tests in 41.686s
 
 FAILED (failures=1)
+
+========================================================================
+=== P04-IC02-R1-A05: FIVE-WINDOW JOINT RE-VERIFICATION & V3.1 CLOSURE ===
+========================================================================
+Parent A05 commit : 8a45a23b038a1786742862ae99ab25d5e6a6cd5c
+Governance G      : 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (Tree 4a6b09a7f0b779d82b3b51b21a3412ed6ad0440a)
+Tech Baseline P02 : d45f8e69039cce4f940e86f9213261e368220d6b
+Handoff SHA-256   : 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43 (Raw == LF)
+A01 CONTRACT SHA  : 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 (LF)
+Fixed 5 Commits   :
+  A01 = 7395186679b6d4e2b672ae4e74f14c384c778d37 (IC02 ZIP CRC+23/23 SHA256SUMS OK)
+  A02 = 8f31ceefe1d29aeda35380967dd2e1464e0c5da2 (IC02 ZIP CRC+17/17 SHA256SUMS OK)
+  A03 = 40f202ac7a68eaa510d391fe37abd629dfbcc268 (IC02 ZIP CRC+20/20 SHA256SUMS OK)
+  A04 = 6049cafafaf2ba5a4df173fa924a06b9258c520d (IC02 ZIP CRC+17/17 SHA256SUMS OK)
+  A05 = 8a45a23b038a1786742862ae99ab25d5e6a6cd5c (IC02 ZIP CRC+30/30 SHA256SUMS OK)
+
+--- [T01] Unmodified Original V3 Joint Baseline (cf1d3fc2...b85d6742aff8d700b) ---
+Original V3 unittest : 8/8 PASS (exit_code=0)
+Original V3 5-window : exit_code=1, CHECKER=PASS, LOCAL(A05)=PASS, PEER=PEER_PENDING, GLOBAL=FAIL
+  commit_blob_binding_verified = True (5/5 commits, 30/30 blobs)
+  blocking_defects = 45 (CW-02=25 A03/A04 commit-qualified VERSION keys; CW-03=16 A02 C01 + 4 C02)
+  unmatched_advisory = 2 (C03-A A01->A02 OFFLINE_VERIFICATION; C03-B A02->A04 INITIALIZATION)
+  dynamic_init_dag = PASS, acyclic=True, 24 edges (10 intra + 14 cross), 0 cycles
+
+--- [T02] CHK-08..CHK-11 Reproduction on Original V3 & V3.1 Dual-OS Regression ---
+Original V3 defect reproduction : CHK-08=True, CHK-09=True, CHK-10=True, CHK-11=True (4/4 reproduced)
+V3.1 Checker Source LF-SHA256   : 13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf (0 third-party imports, 0 hardcoded local paths, 0 CRLF)
+V3.1 Test Suite LF-SHA256       : 9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846 (0 third-party imports, 0 hardcoded local paths, 0 CRLF)
+V3 -> V3.1 Unified Diff SHA-256 : d157ba4f04853576b41e560e9cbeac15dc3d415d224af6f4413e1edd077839a8 (+709/-134 lines)
+Windows V3.1 Unittest (3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]) : 13/13 PASS (exit_code=0)
+WSL2 V3.1 Unittest (Python 3.12.3)      : 13/13 PASS (exit_code=0)
+
+--- [T03 & T04] V3.1 Five-Window Joint Re-Verification (ic02_exact & generic) ---
+Policy modes (ic02_exact & generic identical):
+  exit_code                    = 1 (fail-closed)
+  CHECKER_STATUS               = PASS
+  LOCAL_REMEDIATION_STATUS     = PASS (A05: 0 errors; CONTRACT.json & DEPENDENCIES.json untouched)
+  PEER_COMPATIBILITY_STATUS    = PEER_PENDING (A01=PASS, A02=PASS, A03=PASS, A04=PEER_PENDING [1 real error], A05=PASS)
+  GLOBAL_INTEGRATION_STATUS    = FAIL
+  commit_blob_binding_verified = True (5/5 commits, 30/30 blobs)
+  CW-01=PASS(0), CW-02=PASS(0), CW-03=FAIL(1), CW-04=PASS(0), CW-05=PASS(0),
+  CW-06=PASS(0), CW-07=PASS(0), CW-08=PASS(0), CW-09=PASS(0)
+  Sole real blocking conflict  : UNMATCHED_MANDATORY_INIT_OUTBOUND_CONSTRAINT:A02:outbound_constraints[11](A02.ConfinedPathGuardContract->A04/A04.ToolGatewayContract,relation_type=INITIALIZATION,init_required=True)
+  Cleared V3 false positives   : 45 (25 CHK-11 + 16 C01 + 4 C02)
+  Non-blocking gov advisory    : 1 (C03-A A01.InterfaceCompatibilityRules -> A02.SecurityPolicy OFFLINE_VERIFICATION)
+  Dynamic Init DAG             : PASS, acyclic=True, 24 declared edges (10 intra + 14 cross), 0 cycles; projected 25-edge post-A04-fix DAG acyclic=True
+  Minimal downstream fix list  : ONLY A04 (1 atomic consumer row for A02.ConfinedPathGuardContract in design/P04-PRE-A04/DEPENDENCIES.json)
+  Manual runtime gates         : CW-05..CW-09 tagged MANUAL_ACCEPTANCE_REQUIRED; D001-D015, IC01-CF-05..08, HIST-01/02, GOV-01, UP-01/02, 18% preserved intact
+
+--- [GOV] Dual-Platform Governance Compatibility Check (tests/validate_p01_specs.py UNMODIFIED) ---
+[WSL2 Linux ext4 (case-sensitive)] exit_code=0
+----------------------------------------------------------------------
+Ran 21 tests in 1.356s
+
+OK
+
+[Windows NTFS (case-insensitive, known IC01-GOV-01 on test_p04_gov_07)] exit_code=1
+----------------------------------------------------------------------
+Ran 21 tests in 37.058s
+
+FAILED (failures=1)

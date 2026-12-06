@@ -169,3 +169,35 @@ V3 输出强制分离四项独立状态，避免将本窗口闭环误报为全�
 4. **`GLOBAL_INTEGRATION_STATUS`**：`FAIL`（全局五窗口动态初始化 DAG 保持 `OPEN`，待 A02/A03/A04 固定新提交下发后由中央触发下一轮统一 V3 联合复验）。
 
 - **严禁误报闭环的遗留冲突**：`IC01-CF-01`、`IC01-CF-02`、`IC01-CF-03` 均**未全局关闭**（仅 A01 与 A05 对齐）；`IC01-CF-04` 继承 `A01@73951866` 已闭环证据；`IC01-CF-05`–`IC01-CF-08` 保持 `OPEN_P05_GATE`；`IC01-HIST-01`（A03 `TECR 22/39 FAIL`）、`IC01-HIST-02`（A04 `CANDIDATE`）、`IC01-GOV-01`（`OPEN`，未修改 `tests/validate_p01_specs.py`，未启动治理 R3）、`IC01-UP-01`（P03/P08 `BLOCKED`）、`IC01-UP-02`（Layer2 `BLOCKED` / 18 题 `NOT_RUN` / 硬件 `UNKNOWN`）全部原样保留。
+
+## 8. 第四阶段联合复验（P04-IC02-R1-A05）五窗口独立联合复验与残余冲突定向闭环
+
+- **本轮工作包**：`P04-IC02-R1-A05`（父提交 `8a45a23b038a1786742862ae99ab25d5e6a6cd5c`，A01–A04 全部只读，仅更新本轮证据实际涉及的 `DESIGN.md`、`CHECKS.json`、`VALIDATION.log`、`VERSION.json`，`CONTRACT.json` 与 `DEPENDENCIES.json` 零缺陷故原样保留不改）。
+- **五窗口唯一固定远端提交与 5 份交付 ZIP 核验**：
+  - `A01`: `7395186679b6d4e2b672ae4e74f14c384c778d37`（`CONTRACT.json` LF-SHA256 `7aa01d1b...`，ZIP 23/23 核验通过）
+  - `A02`: `8f31ceefe1d29aeda35380967dd2e1464e0c5da2`（ZIP 17/17 核验通过）
+  - `A03`: `40f202ac7a68eaa510d391fe37abd629dfbcc268`（ZIP 20/20 核验通过）
+  - `A04`: `6049cafafaf2ba5a4df173fa924a06b9258c520d`（ZIP 17/17 核验通过）
+  - `A05`: `8a45a23b038a1786742862ae99ab25d5e6a6cd5c`（ZIP 30/30 核验通过）
+
+### 8.1 原版 V3 基线复现（T01）与 V3→V3.1 增量整改（T02，`CHK-08`–`CHK-11`）
+1. **未经修饰的原版 V3（`cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b`）复跑五窗口最新固定提交**：`CHECKER=PASS`、`LOCAL(A05)=PASS`、`PEER=PEER_PENDING`、`GLOBAL=FAIL`（退出码 `1`），共报告 **45 项阻塞缺陷**（`CW-02` 25 项 A03/A04 `VERSION.json` 提交限定路径误报 + `CW-03` 16 项 A02 `mandatory_constraints_submitted[]` 误报 + 4 项初始化包含运行时误报）及 **2 项未匹配提示**；原版 V3 8/8 单测通过。
+2. **在原版 V3 上 4/4 真实复现残余缺陷并在增量版 V3.1（`13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf`，diff `+709/-134` 行，SHA-256 `d157ba4f04853576b41e560e9cbeac15dc3d415d224af6f4413e1edd077839a8`）中闭环**：
+   - **`CHK-08`**：`outbound_constraints[]` 与 `P03_UPSTREAM` 行均统一执行消费方接口真实加载声明校验（`MISSING_ACTUAL_CONSUMER_DECLARATION`）。
+   - **`CHK-09`**：基于语义键 `(consumer_window, consumer_interface_id, provider_window, dependency_interface_id, relation_type)` 检出精确/冲突重复行与重复窗内初始化边，同时合法保留多消费方与多关系行。
+   - **`CHK-10`**：`build_dynamic_init_dag()` 强制校验 5 窗口完整性（缺失窗口标 `OPEN`）与行结构/关系/端点合法性（畸形输入标 `FAIL` 并阻断 `CW-03`）。
+   - **`CHK-11`**：`VERSION.json`（`source_files_lf_sha256` 及可选 `source_files_raw_sha256`）与 `_audit_historical_source_refs()` 严格在声明提交（`<commit>:<path>` / `<path>@<commit>`）下核验，零静默回退 `G` 或 `d45f8e6`。
+   - **结构化 `CW-05`–`CW-09` 与人工验收边界**：升级为 JSON 结构/数值/布尔强校验（L2 `100000/0.5/300`、`effective_hard_cap_bytes 32000/32768`、`IC01-CF-08 OPEN`、`A04 state_authority_tiers`、`A03 a03_on_r4_status==FAIL`、`A05 D013 18/13/5/3` 等），同时显式输出 `manual_acceptance_required_items[]` 标注所有非静态可证的运行时验收项。
+   - **双平台回归**：V3.1 13 项正负向单测（涵盖 `CHK-01`–`CHK-11`、`C01`–`C03`、`CW-05`–`CW-09`、T03）在 Windows Python 3.14.6 与 WSL2 Ubuntu Linux 均 **13/13 PASS**。
+
+### 8.2 残余冲突 `C01`–`C03` 逐项证据裁定（T03）与 V3.1 五窗口联合复验（T04）
+- **`CHK-11`（25 项 `VERSION.json` 提交限定哈希键）**：**25/25 实证为检查器误报**（A03/A04 全部 25 项在各自声明提交下 100% 匹配），已在 V3.1 闭环。
+- **`C01`（A02 16 项 `mandatory_constraints_submitted[]`）**：**16/16 实证为检查器误报**。`A01@73951866` 权威 `CONTRACT.json` 仅要求 8 项必选字段，未强制字面字段名 `constraint_semantics`；对比 `A02@80780077` 证实 4 组→9 原子目标→16 行零语义丢失，A02 无需整改。
+- **`C02`（4 组消费方 `INITIALIZATION` vs 提供方 `RUNTIME_CALL` 差异）**：**4/4 实证为检查器误报**。消费方构造期初始化严格强于提供方运行时义务，且 4 条边均已纳入动态初始化 DAG（0 隐藏环），任何窗口均不得篡改真实 `relation_type`。
+- **`C03-A`（`A01.InterfaceCompatibilityRules -> A02.SecurityPolicy`，`OFFLINE_VERIFICATION`）**：**1 项非阻塞治理提示**（`A02@8f31ceef` 已履行迁移指令，无需 A02 整改）。
+- **`C03-B`（`A02.ConfinedPathGuardContract -> A04.ToolGatewayContract`，`OUT-A02-07`，`INITIALIZATION` / `init_required=true`）**：**1 项真实阻塞冲突（责任窗口：A04）**。三重铁证：`A02@8f31ceef::outbound_constraints[11]` 明确要求 `INITIALIZATION`；`A04@6049cafa::CONTRACT.json` 自身 `A04.ToolGatewayContract.inputs.constructor_dependencies.path_guard` 与 `exceptions` 均声明依赖 `A02.ConfinedPathGuardContract`；R4 实代码 `experiments/P02-01/runner/tool_gateway.py:L97-104` 在 `__init__` 中直接调用 `path_guard`；但 `A04@6049cafa::DEPENDENCIES.json::dependencies[]`（8 行）完全漏写该条，导致动态初始化 DAG 缺失真实边 `A04.ToolGatewayContract -> A02.ConfinedPathGuardContract`（实为 25 条无环边，当前仅声明 24 条）。
+
+### 8.3 V3.1 联合裁定、最小下游整改与不可突破门禁
+- **四项独立状态（`ic02_exact` 与 `generic` 一致）**：`CHECKER_STATUS=PASS`、`LOCAL_REMEDIATION_STATUS=PASS`（A05=0 错）、`PEER_COMPATIBILITY_STATUS=PEER_PENDING`（`A01/A02/A03/A05=PASS`，仅 `A04=PEER_PENDING` 含 1 项真实冲突 `C03-B`）、`GLOBAL_INTEGRATION_STATUS=FAIL`（退出码 `1`，`CW-01/02/04/05/06/07/08/09` 全部 `PASS`，仅 `CW-03` 因 `C03-B` 报 1 错）。
+- **最小下游整改建议**：仅需向 **`A04`** 下发 **1 行最小定向补充**（在 `design/P04-PRE-A04/DEPENDENCIES.json::dependencies[]` 补入 `A02.ConfinedPathGuardContract -> A04.ToolGatewayContract`，`==1.0.0-candidate`，`INITIALIZATION`，`init_required=true` 并刷新 `CHECKS.json`/`VALIDATION.log`/`VERSION.json`）；`A01`、`A02`、`A03`、`A05` 均无需任何接口整改。经 Kahn 拓扑验证，补入该边后 25 条初始化边仍保持严格无环（`0` 环）。
+- **阶段边界与不可突破门禁原样保留**：静态五窗口契约对齐仅属候选设计准入（Level 1），**不等同于**受控工程验证（P05）、正式 Runtime 验收或 P04 中央冻结。`D001`–`D015`、`IC01-CF-05`–`IC01-CF-08`（`OPEN_P05_GATE`）、`IC01-HIST-01`（A03 `TECR 22/39 FAIL`）、`IC01-HIST-02`（A04 `CANDIDATE`）、`IC01-GOV-01`（`OPEN`，未修改 `tests/validate_p01_specs.py`，未启动治理 R3）、`IC01-UP-01`（P03/P08 `BLOCKED`）、`IC01-UP-02`（Layer2 `BLOCKED` / 18 题 `NOT_RUN` / 硬件 `UNKNOWN`）及 **18%** 研发进度全部原样保留。

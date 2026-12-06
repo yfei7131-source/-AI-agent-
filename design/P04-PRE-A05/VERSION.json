@@ -1,12 +1,12 @@
 {
   "schema_version": "p04-window-version/v1.1-ic02-candidate",
   "window_id": "A05",
-  "work_package": "P04-IC02-A05",
+  "work_package": "P04-IC02-R1-A05",
   "baseline_work_package": "P04-PRE-A05",
-  "a05_parent_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+  "a05_parent_commit": "8a45a23b038a1786742862ae99ab25d5e6a6cd5c",
   "a01_authoritative_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
   "a01_authoritative_contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
-  "phase_status": "P04_IC02_A05_LOCAL_REMEDIATED / PEER_PENDING_A02_A03_A04",
+  "phase_status": "P04_IC02_R1_A05_JOINT_REVERIFIED / A01_A02_A03_A05_PASS_A04_1_ROW_PENDING",
   "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
   "accepted_rd_progress": "18%",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
@@ -24,7 +24,7 @@
     "status_override_note": "Historical candidate status fields superseded solely by PR #3 central approval comment IC_kwDOWGhI188AAAABu64Zvw."
   },
   "delivery_branch": "agy/p04-pre-a05-verification",
-  "delivery_version": "p04-ic02-a05-v1.0",
+  "delivery_version": "p04-ic02-r1-a05-v1.0",
   "ic02_fixed_inputs": {
     "A01": "7395186679b6d4e2b672ae4e74f14c384c778d37",
     "A02": "807800777f929ed59db26b3368746701579cd827",
@@ -52,15 +52,25 @@
       "delivery_zip_path": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC01_A05.zip",
       "delivery_zip_size_bytes": 344788,
       "delivery_zip_sha256": "bc5609a3c761d8789310617966281a2ef667f5fb75083863735c3a482fb30f08"
+    },
+    {
+      "stage": "STAGE_3_IC02_LOCAL_REMEDIATION_AND_V3",
+      "work_package": "P04-IC02-A05",
+      "delivery_version": "p04-ic02-a05-v1.0",
+      "remote_commit_sha": "8a45a23b038a1786742862ae99ab25d5e6a6cd5c",
+      "tree_sha": "894fed452ea39ca6b363a402d14898ba087f09b6",
+      "delivery_zip_path": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_A05.zip",
+      "delivery_zip_size_bytes": 199851,
+      "delivery_zip_sha256": "639fc499f22d6deada01f1d12f96dce8d89b6e9869c55ced8df3329f47137e85"
     }
   ],
-  "non_circular_binding_note": "source_files_lf_sha256 hashes ONLY the 5 sibling files in design/P04-PRE-A05/ (never VERSION.json itself and never the unborn Git commit SHA). Final pushed Commit SHA, Tree SHA, and all 6 committed Git blob hashes are recorded externally in git_receipt/DELIVERY_COMMIT_RECEIPT.json inside OMEGA_AGENT_P04_IC02_A05.zip.",
+  "non_circular_binding_note": "source_files_lf_sha256 hashes ONLY the 5 sibling files in design/P04-PRE-A05/ (never VERSION.json itself and never the unborn Git commit SHA). Final pushed Commit SHA, Tree SHA, and all 6 committed Git blob hashes are recorded externally in git_receipt/DELIVERY_COMMIT_RECEIPT.json inside OMEGA_AGENT_P04_IC02_R1_A05.zip.",
   "source_files_lf_sha256": {
-    "design/P04-PRE-A05/DESIGN.md": "a0907c341f9384b063134a034dd4924d31b2824718408e41ad6474d424fbff85",
+    "design/P04-PRE-A05/DESIGN.md": "cdd8776c7f806d605f39e73a1bb026d19df356c0a2b0b1556c98fe7c1eedc5e9",
     "design/P04-PRE-A05/CONTRACT.json": "13d4cb32ea9fe9be3ddd3d2c8f652b69f3118c3fdfa370e34100971ec933b09d",
     "design/P04-PRE-A05/DEPENDENCIES.json": "187cc4deae0b8192225e46b728785c339ed7538d7cf460395033f32eb039833e",
-    "design/P04-PRE-A05/CHECKS.json": "3b7f80f6e1c852a7866bfc4e045991ce3ae18e6809df07cf4135d72de6db6137",
-    "design/P04-PRE-A05/VALIDATION.log": "27eec2fe1cce362d2078aad00748d6b744a3f4b075078af929f2167253502637"
+    "design/P04-PRE-A05/CHECKS.json": "6f544debee72200a35d0d8c76e7f25d989d77d1e54b546e8ee313bbb17b1d50b",
+    "design/P04-PRE-A05/VALIDATION.log": "aab5f8c2467f93b8c08660a79bbcd5216d3b1ab2d8fceaf043336daacb6a017f"
   },
   "non_circularity_excluded_files": [
     "design/P04-PRE-A05/VERSION.json"
@@ -69,5 +79,29 @@
     "experiments/P02-01/runner/contracts.py": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
     "tests/validate_p01_specs.py": "1dbccc5e273b5e3226acbe9a2596a54dc553f641ae9b7976cb92c3b69045a8c0",
     "benchmarks/task_suite_v0.json": "d84b60e0ac30a1d5f76c966a0a115064cc11414a010ca5935081773f7f9f6319"
-  }
+  },
+  "ic02_r1_fixed_inputs": {
+    "A01": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "A02": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+    "A03": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+    "A04": "6049cafafaf2ba5a4df173fa924a06b9258c520d",
+    "A05_parent": "8a45a23b038a1786742862ae99ab25d5e6a6cd5c"
+  },
+  "unified_checker_v3_1_provenance": {
+    "checker_version": "v3.1-ic02-r1-unified",
+    "v3_baseline_lf_sha256": "cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b",
+    "v3_1_checker_lf_sha256": "13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf",
+    "v3_1_test_lf_sha256": "9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846",
+    "v3_to_v3_1_diff_sha256": "d157ba4f04853576b41e560e9cbeac15dc3d415d224af6f4413e1edd077839a8"
+  },
+  "modified_files_in_r1": [
+    "design/P04-PRE-A05/DESIGN.md",
+    "design/P04-PRE-A05/CHECKS.json",
+    "design/P04-PRE-A05/VALIDATION.log",
+    "design/P04-PRE-A05/VERSION.json"
+  ],
+  "untouched_zero_defect_files_in_r1": [
+    "design/P04-PRE-A05/CONTRACT.json",
+    "design/P04-PRE-A05/DEPENDENCIES.json"
+  ]
 }
