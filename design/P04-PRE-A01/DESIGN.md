@@ -1,10 +1,10 @@
-# PROJECT Ω-Agent｜`P04-PRE-A01` 单 Agent 总体架构、Runtime 与公共类型候选设计
+# PROJECT Ω-Agent｜`P04-PRE-A01` / `P04-IC02-A01` 单 Agent 总体架构、Runtime 与公共接口权威注册表候选设计
 
 > **候选设计边界声明（NOT FROZEN / NOT IMPLEMENTED）**：
-> 本文档属于 `P04` 候选架构与接口设计阶段产物，严格基于固定技术基线 `d45f8e69039cce4f940e86f9213261e368220d6b`（R4 研究原型 `experiments/P02-01/runner/`）与正式治理基线 `G = 403964bce93a5c38d039c7b7c7b8bc3c05319f9f`（PR #3 已合入）。
-> - **不代表** `src/` 正式产品 Agent Runtime 已实现；正式 `src/` 仍仅包含 `src/README.md`。
-> - 严格继承并保留：`D001`–`D015`、`D007`（单 Agent 优先，多 Agent `A08` 仅在 P06 凭等成本预算实测净增益准入）、`D012`（双上游硬门禁）、`D013`（`SRVR = 0%`、`TECR = 100%`、`FSR = 0%`、非幂等重复副作用 `= 0`）、`L2` 单任务硬上限（`100k Tokens / USD 0.50 / 300s`）、A03 直连 R4 `FAIL`（`TECR 22/39`）、A04 `CANDIDATE`、Layer 2 `BLOCKED`、正式 18 题 `NOT_RUN`、`P03/P08 BLOCKED / GATED BY UPSTREAM`、产品 `NOT FROZEN / NOT RELEASED`、正式已验收研发进度 **`18%`**。
-> - **唯一责任边界（遵循 `P04_HANDOFF_CONTRACT.json` 单责任方原则）**：A01 仅负责单 Agent 总体架构、Runtime 生命周期与状态机、公共类型继承与注册表、`ModelAdapter` 候选边界及版本兼容规则；安全/沙箱/审批/预算接口由 **A02** 负责、规划/重规划/有界自纠错接口由 **A03** 负责、ToolGateway/ContextManager/StateStore 接口由 **A04** 负责、Evaluator/独立审计/契约测试由 **A05** 负责；A01 绝不重复定义上述接口，仅在 `DEPENDENCIES.json` 中声明契约依赖与未决冲突。
+> 本文档属于 `P04` 候选架构与公共接口契约统一阶段产物（`P04-IC02-A01` 基于 `P04-PRE-A01@276ac50aa6bcde48edb9c89ca2bd9e2b07040384` 与 `P04-IC01-A05@162f792e2d7750d2651d58a2a2839e418bf6ce9f` 开展最小定向整改），严格锚定固定技术基线 `d45f8e69039cce4f940e86f9213261e368220d6b`（R4 研究原型 `experiments/P02-01/runner/`）与正式治理基线 `G = 403964bce93a5c38d039c7b7c7b8bc3c05319f9f`（PR #3 已合入）。
+> - **严格区分设计准入要求与实现后运行验收要求**：本文档与 `CONTRACT.json` / `DEPENDENCIES.json` 仅代表候选接口设计与静态契约准入；**不代表** `src/` 正式产品 Agent Runtime 已实现（正式 `src/` 仍仅包含 `src/README.md`），也不代表 `P04` 五窗口全局联合通过或 `P05` 已启动。
+> - 严格继承并保留：`D001`–`D015`、`D007`（单 Agent 优先，多 Agent `A08` 仅在 P06 凭等成本预算实测净增益准入）、`D012`（双上游硬门禁）、`D013`（运行期验收目标：`SRVR = 0%`、`TECR = 100%`、`FSR = 0%`、非幂等重复副作用 `= 0`）、`L2` 单任务硬上限（`100k Tokens / USD 0.50 / 300s`）、A03 直连 R4 历史 `TECR 22/39` 保持 `FAIL`（`IC01-HIST-01`）、A04 保持 `CANDIDATE`（`IC01-HIST-02`）、Layer 2 `BLOCKED`、正式 18 题 `NOT_RUN`（`IC01-UP-02`）、目标硬件 `UNKNOWN`、`P03/P08 BLOCKED / GATED BY UPSTREAM`（`IC01-UP-01`）、`IC01-CF-05`–`IC01-CF-08` 保持 `OPEN`、`IC01-GOV-01` 保持 `OPEN`（不启动治理 R3）、产品 `NOT FROZEN / NOT RELEASED`、正式已验收研发进度 **`18%`**。
+> - **唯一责任边界（遵循 `P04_HANDOFF_CONTRACT.json` 单责任方原则）**：A01 仅负责单 Agent 总体架构、Runtime 生命周期与状态机、公共类型继承、`ModelAdapterBoundary` 候选边界及唯一权威 18 项接口注册表与版本/依赖规范（`A01.InterfaceCompatibilityRules`）；安全/沙箱/审批/预算/路径围栏接口（含 `A02.ConfinedPathGuardContract`）由 **A02** 负责、规划/重规划/有界自纠错接口由 **A03** 负责、ToolGateway/ContextManager/StateStoreWAL 接口由 **A04** 负责、Evaluator/独立审计/跨窗口契约测试由 **A05** 负责；A01 仅在权威注册表中登记他窗规范 ID，绝不代写实现或覆写权属定义。
 
 ---
 
@@ -68,7 +68,7 @@ A01 完整继承 `experiments/P02-01/runner/contracts.py`（Commit `d45f8e69039c
 
 ## 3. Runtime 生命周期、9 态状态机与模块调度顺序
 
-### 3.1 任务入口契约（`A01.AGENT_RUNTIME.v1`）
+### 3.1 任务入口契约（`A01.AgentRuntime`）
 - **主入口签名（候选）**：`AgentRuntime.run(task: TaskSpec, *, resume: bool = False, cancel_token: CancellationToken | None = None) -> TaskExecutionResult`
 - **兼容性**：`cancel_token` 默认 `None`，与 R4 现有 `runtime.run(spec, resume=False)` 100% 调用兼容。
 - **单写入者与启动前校验**：
@@ -120,13 +120,14 @@ stateDiagram-v2
 在每个执行步循环 `while terminal_state is None` 中，Runtime 必须按以下**不可颠倒的 9 步顺序**调度各窗口组件：
 1. **协作取消检查（A01）**：检查 `cancel_token.is_cancelled()`；若已取消，立即写入 `cancellation_requested` 轨迹，转入 `CANCELLED (USER_CANCELLED)` 并持久化终态检查点（零后续工具或模型调用）。
 2. **前置预算与墙钟护栏（A02）**：调用 `budget.check_time_and_steps()`，拦截 `MAX_STEPS_EXCEEDED`、`TIMEOUT_EXCEEDED`、`MAX_TOKENS_EXCEEDED`、`MAX_COST_EXCEEDED`、`BATCH_MAX_USD_EXCEEDED`。
-3. **上下文装配适配（A04 候选，向后兼容）**：若配置了 A04 `ContextManager` 且 `adapter.supports_context_packet` 为 `True`，按剩余预算构造只读脱敏 `context_packet`（若发生 `PinnedBudgetOverflowError` 则 fail-closed 转 `FAILED` 并输出明确诊断码）；否则直接沿用旧 `observations` 列表。
-4. **模型/规划决策（A01 `ModelAdapter` / A03 规划候选）**：调用 `adapter.decide(task, observations, budget.steps_used, budget_controller=budget, context_packet=...)`；记录 `steps_used += 1`、计量消耗并落盘 `model_decision` 轨迹事件。
+3. **上下文装配适配（`A04.ContextManagerContract` 候选，向后兼容）**：若配置了 A04 `ContextManager` 且 `adapter.supports_context_packet` 为 `True`，按 `effective_hard_cap_bytes = min(32768, budget.max_input_bytes)`（R4 默认预算为 `32,000` 字节，取更严者）构造只读脱敏 `context_packet`（若发生 `PinnedBudgetOverflowError` 则 fail-closed 转 `FAILED (PINNED_BUDGET_OVERFLOW)`）；否则直接沿用旧 `observations` 列表。
+4. **模型/规划决策（`A01.ModelAdapterBoundary` / `A03.PlannerContract` 候选）**：调用 `adapter.decide(task, observations, budget.steps_used, budget_controller=budget, context_packet=...)`；记录 `steps_used += 1`、计量消耗并落盘 `model_decision` 轨迹事件。
 5. **决策动作路由（A01）**：
    - `CLARIFICATION_REQUIRED` → 零写副作用，转 `FAILED (CLARIFICATION_REQUIRED)`，保留结构化 `clarification_questions`。
    - `ABORT` → 转 `FAILED (diagnostic_code or AGENT_ABORTED)`。
    - `FINISH` → 二次校验 `budget.remaining_sec() > 0`（防超时收口），转 `VERIFYING` 并退出循环进入 `_finalize()`。
    - `PLAN`（候选显式规划步）→ 记录计划步骤与可选版本元数据，持久化检查点后进入下一步（消耗 1 步预算，防无限空转）。
+   - `RETRIEVE_EVIDENCE`（受控候选元动作，不扩充 9 态 FSM）→ **仅当** `adapter.supports_context_packet == True` 且已注入 `A04.ContextManagerContract` 时允许；否则 fail-closed 转 `FAILED (INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE)`。权限严格限定为 **R0 同任务只读 `TaskEvidenceStore` 脱敏切片**（禁止访问任意宿主/沙箱文件系统、禁止跨任务 `evidence_id`、禁止绕过 `A02.ConfinedPathGuardContract` / `A04.ToolGatewayContract`），计入 `steps_used` 与 L2 预算，返回字节严格受 `effective_hard_cap_bytes = min(32768, budget.max_input_bytes)` 约束且标记 `UNTRUSTED_TOOL_DATA`，不得伪造外部 `ToolOutcome` 或污染 `M_reg`（非 `M_reg` 轨迹事件白名单在 `IC01-CF-07` 中保持 `OPEN`，由 A05 定义）。
    - 其他非法动作 → fail-closed 转 `FAILED (INVALID_MODEL_ACTION:<action>)`。
 6. **重试硬拦截与意图落盘（A02 + A04）**：当 `action == TOOL_CALL` 时，**先**执行 `budget.consume_retry_if_pending()`（越界立即转 `FAILED (MAX_RETRIES_EXCEEDED)`，禁止派发第 `max_retries + 2` 次调用），随后转入 `EXECUTING` 并先落盘 `tool_call_intent`（含脱敏 `arguments` 与 `canonical_args_sha256`）。
 7. **受控工具派发与审批流（A04 + A02）**：调用 `gateway.execute(call, task.category)`。
@@ -158,7 +159,7 @@ stateDiagram-v2
 
 ## 4. `ModelAdapter` 候选边界与 `observations` / `context_packet` 双模式兼容
 
-### 4.1 候选接口定义（`A01.MODEL_ADAPTER.v1`）
+### 4.1 候选接口定义（`A01.ModelAdapterBoundary`）
 - **基线兼容签名**：
   ```python
   class ModelAdapter(abc.ABC):
@@ -177,32 +178,55 @@ stateDiagram-v2
           context_packet: dict[str, Any] | None = None,
       ) -> ModelDecision: ...
   ```
-- **向后兼容适配规则（严禁破坏 R4 与现有 53 项测试）**：
-  1. **旧适配器零修改运行**：若适配器未声明 `supports_context_packet = True`（或 `decide()` 签名不接受 `context_packet` 关键字参数），Runtime 严格以旧四参 `decide(task, observations, step_index, budget_controller=budget)` 调用，保证 `ScriptedDeterministicAdapter`、`OpenAICompatibleHTTPAdapter` 及全部阴性对照适配器行为 100% 不变。
-  2. **受控 `context_packet` 通道（为 A04 预留）**：当且仅当 A04 `ContextManager` 已启用且适配器显式声明 `supports_context_packet = True` 时，Runtime 将 A04 生成的版本化 `context_packet`（含 `schema_version`、`task_id`、脱敏只读摘要、证据锚点句柄、写纪元与非信任数据隔离边界）作为关键字参数传入，同时保留 `observations` 参数供兼容回退或日志审计。
-  3. **预算与隔离不可绕过**：无论使用 `observations` 还是 `context_packet`，任何外部 HTTP 模型调用前仍必须通过 A02 字节级保守上界预算预留（`TaskBudgetController` + `BatchCircuitBreaker`）与显式付费授权检查，外部工具结果一律按不可信数据隔离。
+- **A01 必要字段兼容边界（T02 收敛规则）**：
+  1. **`ModelAdapter.decide` 与 `context_packet` 兼容**：未声明 `supports_context_packet = True` 的旧适配器严格沿用四参 `decide(task, observations, step_index, budget_controller=budget)`（确保 R4 确定性基线 100% 兼容）；启用 `supports_context_packet = True` 且挂载 `A04.ContextManagerContract` 时传入版本化 `context_packet`（`omega.context_packet/v1-candidate`，含 `to_legacy_observations()` 回退），`data_plane` 一律按 `UNTRUSTED_TOOL_DATA`（`executable_as_instruction=false`）隔离。
+  2. **序列化与字节预算硬上限（保留 R4 32,000 字节约束）**：单步序列化载荷硬上限固定为 `effective_hard_cap_bytes = min(32768, budget.max_input_bytes)`。R4 `experiments/P02-01/runner/budget.py` 中 `ModelPricing.max_input_bytes` 默认值为 `32,000` 字节（模型档位 `24,000..64,000`），因此在默认配置下 `effective_hard_cap_bytes == 32,000`，确保更严的 A02 字节预算始终生效，绝不降低安全与序列化约束。
+  3. **`RETRIEVE_EVIDENCE` 动作与权限边界**：仅作为受 `supports_context_packet=True` + 已挂载 `A04.ContextManagerContract` 双重门控的候选元动作开放，严格限定 R0 同任务只读 `TaskEvidenceStore` 脱敏切片，消耗 `steps_used` 与 L2 预算并受 `effective_hard_cap_bytes` 限制；未授权或未挂载时 fail-closed 拒绝；非 `M_reg` 轨迹事件规范由 A05 在 `IC01-CF-07` 中收敛。
+  4. **`ToolOutcome` 与公共类型兼容**：R4 `experiments/P02-01/runner/contracts.py` 10 项公共类型与 `ToolOutcome`（11 项字段、5 种状态）在 P04 保持冻结；A04 扩展字段（`task_id`、`canonical_args_sha256`、`mutation_class`、`evidence_id`、`cache_hit`）在边界层通过 `StructuredToolResultEnvelope` 按 `call_id` 1-to-1 封装，只读缓存命中严禁伪造外部 `ToolOutcome`。
 - **双轨上游演进占位（`D005`/`D009`/`D012`）**：
   - `LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY`：仅用于框架与安全机制验证，不代表真实模型智能。
-  - `LAYER_2_EXTERNAL_HTTP_MODEL`：开发期外部模型对照轨道，当前保持 `BLOCKED`（无隔离凭证与显式付费授权）。
-  - `TARGET_OMEGA_ENGINE`（待 P03 核实）：`PROJECT Ω` 智能引擎与 `PROJECT Ω-H` 计算后端适配接口保持 **`UNKNOWN / GATED BY P03`**，待 P03 基于真实上游 commit 与能力矩阵冻结后再细化子类契约。
+  - `LAYER_2_EXTERNAL_HTTP_MODEL`：开发期外部模型对照轨道，当前保持 `BLOCKED`（无隔离凭证与显式付费授权，`cost_usd == 0.0`）。
+  - `P03.OmegaEngineBoundary` / `P03.OmegaHComputeBoundary`（不计入 18 项内部接口，版本状态显式标记 `BLOCKED`）：真实 `PROJECT Ω` 智能引擎与 `PROJECT Ω-H` 计算后端保持 **`UNKNOWN / BLOCKED / GATED BY P03`**，严禁伪造 SemVer 或硬件 API。
 
 ---
 
-## 5. 五窗口公共接口责任注册表与版本兼容规则（`A01.INTERFACE_REGISTRY.v1`）
+## 5. 唯一权威候选接口注册表、版本规则与依赖声明规范（`A01.InterfaceCompatibilityRules`）
 
-### 5.1 单一责任方矩阵（禁止重复定义）
-| 接口域 | 唯一责任窗口 | A01 在本轮的角色 | 备注 / 现状 |
-|---|---|---|---|
-| `A01.PUBLIC_TYPES`、`A01.AGENT_RUNTIME`、`A01.MODEL_ADAPTER`、`A01.INTERFACE_REGISTRY` | **A01** | **定义方（Owner）** | 本文档与 `CONTRACT.json` 唯一权威定义 |
-| `A02.SECURITY_POLICY`、`A02.SANDBOX_ISOLATION`、`A02.APPROVAL_AUTHORITY`、`A02.BUDGET_CONTROLLER` | **A02** | 仅消费方（依赖登记） | 继承 R4 已验收安全基线（27/27 通过） |
-| `A03.PLANNER`、`A03.REPLANNER`、`A03.BOUNDED_SELF_CORRECTION` | **A03** | 仅消费方（依赖登记） | 历史 A03 直连 R4 `TECR 22/39` 保持 `FAIL`，待 P04/P05 接口对齐 |
-| `A04.TOOL_GATEWAY`、`A04.CONTEXT_MANAGER`、`A04.STATE_STORE_WAL` | **A04** | 仅消费方（依赖登记） | 继承 R4 网关/WAL；A04 上下文接口保持 `CANDIDATE` |
-| `A05.EVALUATOR`、`A05.INDEPENDENT_AUDIT`、`A05.CONTRACT_TESTS` | **A05** | 仅消费方（依赖登记） | 保持固定分母、严格 M7 TECR 与 C5 分开口径 |
-| `P03.OMEGA_ENGINE`、`P03.OMEGA_H_COMPUTE` | **P03（上游门禁）** | 仅门禁占位 | `BLOCKED / GATED BY UPSTREAM`（`D012`） |
+### 5.1 唯一权威 18 项规范接口注册表（直接继承 `CANONICAL_INTERFACE_ID_MAP.json`）
+规范命名标准：`<WINDOW_ID>.<CanonicalDomainName>`（无版本后缀；版本号仅存放于提供方 `CONTRACT.json::version`）。所有外部映射表与后续 A02–A05 整改清单均从 `CONTRACT.json::A01.InterfaceCompatibilityRules.inputs.registry_entries` 自动导出，禁止建立重复权威数据源。
 
-### 5.2 版本兼容与最小增量契约规则
-1. **语义化版本（`MAJOR.MINOR.PATCH`）**：
-   - `PATCH`：文档澄清、缺陷修复或校验增强，零接口形态变动。
-   - `MINOR`：仅允许**纯增量向后兼容变更**（如 dataclass 末尾追加带安全默认值的可选字段、方法追加带默认值的关键字参数、新增不破坏枚举完备性的可选诊断码）；旧调用方与旧检查点/轨迹解析器必须无需修改即可运行。
-   - `MAJOR`：任何字段删除、改名、语义变更、必填参数新增或状态集合修改，**必须**形成正式 ADR、完成五窗口依赖冲突清零并经 GPT 审核与用户批准。
-2. **冲突登记而非擅改原则**：若任一消费窗口发现公共契约存在缺口或冲突，必须写入本窗口 `DEPENDENCIES.json` 的 `unresolved_conflicts` 提交中央仲裁，**严禁单窗口私自修改 `experiments/P02-01/runner/contracts.py` 或覆写他窗拥有接口**。
+| 序号 | 规范接口 ID（唯一、无版本后缀） | 唯一责任窗口 | 实际声明版本 | 旧 ID 迁移映射 | 已核验 `d45f8e6` 历史依据 | 现状 |
+|---|---|---|---|---|---|---|
+| 1 | `A01.PublicTypesRegistry` | **A01** | `1.0.0-candidate` | `A01.PUBLIC_TYPES.v1`, `A01.PublicTypesRegistry.v1`, `PublicTypesRegistry` | `experiments/P02-01/runner/contracts.py` | A01 定义 |
+| 2 | `A01.AgentRuntime` | **A01** | `1.0.0-candidate` | `A01.AGENT_RUNTIME.v1`, `AgentRuntime` | `experiments/P02-01/runner/runtime.py` | A01 定义 |
+| 3 | `A01.ModelAdapterBoundary` | **A01** | `1.0.0-candidate` | `A01.MODEL_ADAPTER.v1`, `ModelAdapterBoundary` | `experiments/P02-01/runner/model_adapter.py` | A01 定义 |
+| 4 | `A01.InterfaceCompatibilityRules` | **A01** | `1.0.0-candidate` | `A01.INTERFACE_REGISTRY.v1`, `InterfaceCompatibilityRules` | `experiments/P02-01/runner/contracts.py` | A01 定义（本注册表） |
+| 5 | `A02.SecurityPolicy` | **A02** | `1.0.0-candidate` | `A02.SecurityPolicy.v1`, `A02.SECURITY_POLICY.v1`, `SecurityPolicy` | `runner/tool_gateway.py` + `FINAL_SECURITY_REPORT.md`（94/94 PASS） | 仅登记，A02 拥有 |
+| 6 | `A02.SandboxIsolationContract` | **A02** | `1.0.0-candidate` | `A02.SandboxIsolation.v1`, `A02.SANDBOX_ISOLATION.v1`, `SandboxIsolationContract` | `experiments/P02-01/runner/sandbox.py` + `CLOSURE_MATRIX.md` | 仅登记，A02 拥有 |
+| 7 | `A02.ApprovalAuthorityContract` | **A02** | `1.0.0-candidate` | `A02.ApprovalAuthority.v1`, `A02.APPROVAL_AUTHORITY.v1`, `ApprovalAuthorityContract` | `experiments/P02-01/runner/approval.py` | 仅登记，A02 拥有 |
+| 8 | `A02.BudgetControllerContract` | **A02** | `1.0.0-candidate` | `A02.BudgetController.v1`, `A02.BUDGET_CONTROLLER.v1`, `BudgetControllerContract` | `experiments/P02-01/runner/budget.py`（`max_input_bytes=32000`） | 仅登记，A02 拥有 |
+| 9 | `A02.ConfinedPathGuardContract` | **A02** | `1.0.0-candidate` | `A02.ConfinedPathGuard.v1`, `ConfinedPathGuardContract` | `experiments/P02-01/runner/path_guard.py` | **补齐登记**，A02 拥有 |
+| 10 | `A03.PlannerContract` | **A03** | `0.1.0-p04-candidate` | `PlannerContract`, `A03.PLANNER.v1` | `experiments/P02-PREP-A03/planner/` | 仅登记；历史 `22/39 FAIL` |
+| 11 | `A03.ReplannerContract` | **A03** | `0.1.0-p04-candidate` | `ReplannerContract`, `A03.REPLANNER.v1` | `experiments/P02-PREP-A03/planner/` | 仅登记，A03 拥有 |
+| 12 | `A03.BoundedSelfCorrectionContract` | **A03** | `0.1.0-p04-candidate` | `BoundedSelfCorrectionContract`, `A03.BOUNDED_SELF_CORRECTION.v1` | `experiments/P02-PREP-A03/planner/mechanisms.py` | 仅登记，A03 拥有 |
+| 13 | `A04.ToolGatewayContract` | **A04** | `1.0.0-candidate` | `ToolGatewayContract`, `A04.TOOL_GATEWAY.v1` | `experiments/P02-01/runner/tool_gateway.py` | 仅登记，A04 拥有 |
+| 14 | `A04.ContextManagerContract` | **A04** | `1.0.0-candidate` | `ContextManagerContract`, `A04.CONTEXT_MANAGER.v1` | `experiments/P02-PREP-A04/context_lab/` | 仅登记；`CANDIDATE` |
+| 15 | `A04.StateStoreWALContract` | **A04** | `1.0.0-candidate` | `StateStoreWALContract`, `A04.STATE_STORE_WAL.v1`, `A04.StateStoreWALContract.v1` | `experiments/P02-01/runner/state_store.py` | 仅登记，A04 拥有 |
+| 16 | `A05.EvaluatorContract` | **A05** | `0.4.0-candidate` | `A05.EVALUATOR.v1`, `EvaluatorContract` | `experiments/P02-01/runner/evaluator.py` | 仅登记，A05 拥有 |
+| 17 | `A05.IndependentAuditContract` | **A05** | `0.4.0-candidate` | `A05.INDEPENDENT_AUDIT.v1`, `IndependentAuditContract` | `experiments/P02-01/runner/tecr_verifier.py` + `experiments/P02-PREP-A05/verifier/` | 仅登记，A05 拥有 |
+| 18 | `A05.CrossWindowContractTests` | **A05** | `0.4.0-candidate` | `A05.CONTRACT_TESTS.v1`, `CrossWindowContractTests` | `research/P02-IC01-A05/` | 仅登记，A05 拥有 |
+
+- **独立上游门禁占位（不计入上述 18 项，显式标记 `BLOCKED`，严禁伪造 SemVer）**：
+  - `P03.OmegaEngineBoundary`（旧别名 `P03.OMEGA_ENGINE.v0`，`P03_UPSTREAM`，`BLOCKED / D012`）
+  - `P03.OmegaHComputeBoundary`（旧别名 `P03.OMEGA_H_COMPUTE.v0`，`P03_UPSTREAM`，`BLOCKED / D012`）
+
+### 5.2 机器可解析版本规则与依赖声明规范（T02 / T03）
+1. **严格 SemVer 2.0.0 版本匹配规则**：
+   - 当前候选收敛阶段优先使用**精确版本匹配**（以固定提供方实际声明版本为准）：A01/A02/A04 为 `==1.0.0-candidate`，A03 为 `==0.1.0-p04-candidate`，A05 为 `==0.4.0-candidate`，P03 上游使用显式状态 `BLOCKED`。
+   - 预发布数字标识严格按 SemVer 2.0.0 §11.4.1 执行数值比较（无前导零，`alpha.10 > alpha.2`）；严禁空约束、前导/尾随/连续逗号（如 `,`、`>=1.0.0-candidate,,<=1.0.0-candidate`）、自然语言注释混入 `version_requirement`、虚升版本号或无条件放宽约束。
+   - **语义声明**：精确版本匹配通过**不等于**字段语义兼容或运行态验收通过；所有未闭环字段与运行门禁（`IC01-CF-05`–`IC01-CF-08`、`IC01-HIST-01`/`02`、`IC01-UP-01`/`02`）继续保留 `OPEN / BLOCKED`。
+2. **`dependencies[]` 与 `outbound_constraints[]` 分离及动态初始化 DAG**：
+   - `dependencies[]` 仅存放**消费方拉取依赖**（`consumer_window == 本窗口`），`outbound_constraints[]` 仅存放**提供方约束**（`provider_window == 本窗口`）；两者均须使用单一原子规范 ID（严禁 `+` 复合引用）并接受同等严格校验，确保迁移前后约束语义零丢失（A02/A04 的具体迁移由其责任窗口在下一阶段执行）。
+   - 每条关系显式声明 `consumer_interface_id` 与 `relation_type` 四分类：`INITIALIZATION`（初始化构造依赖）、`RUNTIME_CALL`（运行期调用）、`FEEDBACK_LOOP`（重规划/自纠错/证据检索反馈回路）、`OFFLINE_VERIFICATION`（离线上报/审计/契约验证）。
+   - **动态 DAG 校验规则**：校验器必须直接从真实 JSON 声明的 `INITIALIZATION` 边动态构造初始化 DAG 并拒绝环路，严禁使用硬编码拓扑替代检查；在 A02–A05 尚未补齐 `relation_type` 与 `consumer_interface_id` 声明前，跨五窗口全局动态初始化 DAG 如实标记 `OPEN`，不编造缺失边。
+3. **冲突登记而非擅改原则**：若任一消费窗口发现公共契约存在缺口或冲突，必须写入本窗口 `DEPENDENCIES.json` 的 `unresolved_conflicts` 提交中央仲裁，**严禁单窗口私自修改 `experiments/P02-01/runner/contracts.py` 或覆写他窗拥有接口**。

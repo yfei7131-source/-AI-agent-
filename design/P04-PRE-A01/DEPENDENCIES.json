@@ -1,7 +1,9 @@
 {
-  "schema_version": "p04-window-dependencies/v1.0-candidate",
+  "schema_version": "p04-window-dependencies/v1.1-ic02-candidate",
   "window_id": "A01",
-  "work_package": "P04-PRE-A01",
+  "work_package": "P04-IC02-A01",
+  "baseline_work_package": "P04-PRE-A01",
+  "a01_remediation_baseline_commit": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
   "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
@@ -10,152 +12,288 @@
     "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
     "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
   },
+  "dependency_schema_conformance": {
+    "spec_owner": "A01.InterfaceCompatibilityRules",
+    "dependencies_role": "CONSUMER_PULL_ONLY (consumer_window == A01, provider_window != A01, atomic canonical interface_id)",
+    "outbound_constraints_role": "PROVIDER_CONSTRAINTS_ONLY (provider_window == A01, consumer_window != A01, atomic canonical interface_id, validated with zero semantic loss)",
+    "dynamic_init_dag_note": "A01 declares exact consumer_interface_id, relation_type, and init_required on every row plus intra_window_initialization_edges[] so init DAG is dynamically constructed from JSON declarations. Cross-window 5-window dynamic init DAG remains OPEN until A02-A05 declare relation_type/consumer_interface_id in their parallel remediation."
+  },
+  "intra_window_initialization_edges": [
+    {
+      "consumer_interface_id": "A01.AgentRuntime",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "provider_window": "A01",
+      "consumer_window": "A01",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "consumer_interface_id": "A01.AgentRuntime",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "provider_window": "A01",
+      "consumer_window": "A01",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "provider_window": "A01",
+      "consumer_window": "A01",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "consumer_interface_id": "A01.InterfaceCompatibilityRules",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "provider_window": "A01",
+      "consumer_window": "A01",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    }
+  ],
   "dependencies": [
     {
-      "dependency_interface_id": "A02.SECURITY_POLICY.v1",
+      "dependency_interface_id": "A02.SecurityPolicy",
       "provider_window": "A02",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-01/runner/tool_gateway.py + path_guard.py + SECURITY_VERIFICATION_REPORT.md (R4 baseline d45f8e6)",
-      "coordination_notes": "A01 Runtime enforces R0..R3 RiskTier dispatch through A04 ToolGateway backed by A02 security policy; A01 never defines or relaxes policy rules.",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-01/runner/tool_gateway.py + experiments/P02-01/runner/path_guard.py + research/P02-VERIFY-A02-R4/evidence/FINAL_SECURITY_REPORT.md + research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md (R4 baseline d45f8e6: 94/94 security checks PASS, D-A02-01..06 closed)",
+      "coordination_notes": "A01.AgentRuntime enforces R0..R3 RiskTier dispatch through A04.ToolGatewayContract backed by A02.SecurityPolicy; A01 never defines or relaxes security policy rules. Exact version match does not replace P05 runtime security verification.",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "A02.SANDBOX_ISOLATION.v1",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
       "provider_window": "A02",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-01/runner/linux_sandbox.py (R4 closed D-A02-01..06: seccomp ABI, nested ro-bind, mount propagation, fd hygiene, capability drop)",
-      "coordination_notes": "A01 Runtime delegates process/filesystem isolation entirely to A02/A04 and relies on deterministic cancellation propagation when CancellationToken fires.",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-01/runner/sandbox.py (LinuxNamespaceSandbox, SandboxLimits, SandboxResult, SandboxUnavailableError; R4 closed D-A02-01..06 per research/P02-VERIFY-A02-R4/evidence/CLOSURE_MATRIX.md)",
+      "coordination_notes": "A01.AgentRuntime delegates OS process/filesystem isolation strictly to A02.SandboxIsolationContract via A04.ToolGatewayContract and requires cooperative CancellationToken process-group cleanup in P05.",
       "unresolved_conflicts": [
         {
-          "conflict_id": "CONFLICT-A01-CANCEL-01",
-          "severity": "MEDIUM",
-          "summary": "Cooperative CancellationToken requires joint A01<->A02<->A04 wiring in P05 so active sandbox process groups terminate cleanly without orphan processes or partial WAL states.",
+          "conflict_id": "IC01-CF-08",
+          "legacy_conflict_id": "CONFLICT-A01-CANCEL-01",
+          "severity": "P2_MEDIUM",
+          "summary": "Cooperative CancellationToken propagation across A01.AgentRuntime, A04.ToolGatewayContract, and A02.SandboxIsolationContract process groups (SIGTERM->SIGKILL orphan cleanup) remains OPEN for P05 freeze.",
           "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
           "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
         }
       ]
     },
     {
-      "dependency_interface_id": "A02.APPROVAL_AUTHORITY.v1",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
       "provider_window": "A02",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
       "r4_or_p02_reference": "experiments/P02-01/runner/approval.py (ApprovalAuthority, ApprovalGrant, single-use nonce/expiry, argument digest binding, fail-closed default deny)",
-      "coordination_notes": "A01 Runtime transitions EXECUTING -> WAITING_APPROVAL on APPROVAL_REQUIRED outcome and resumes only with a verified single-use ApprovalGrant.",
+      "coordination_notes": "Injected optionally as approval_handler into A01.AgentRuntime.__init__; EXECUTING -> WAITING_APPROVAL resumes only with a verified single-use ApprovalGrant.",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "A02.BUDGET_CONTROLLER.v1",
+      "dependency_interface_id": "A02.BudgetControllerContract",
       "provider_window": "A02",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-01/runner/budget.py (TaskBudgetController, BatchCircuitBreaker, persisted started_epoch_sec end-to-end wall clock, L2 100k tokens / USD 0.50 / 300s)",
-      "coordination_notes": "A01 Runtime invokes precheck_time_and_steps, passes TaskBudgetController to ModelAdapter, and persists budget snapshot + started_epoch_sec across crash recovery.",
-      "unresolved_conflicts": []
-    },
-    {
-      "dependency_interface_id": "A03.PLANNER.v1",
-      "provider_window": "A03",
-      "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-PREP-A03/ + research/P02-IC01-A05/CANDIDATE_INTEGRATION.md + docs/P02-CLOSE.md",
-      "coordination_notes": "A01 reserves optional additive ModelDecision.plan_revision_id for A03 plan lineage; A03 planner MUST emit standard ModelDecision and MUST NOT mutate RuntimeState or bypass ToolGateway.",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "r4_or_p02_reference": "experiments/P02-01/runner/budget.py (TaskBudgetController, BatchCircuitBreaker, ModelPricing.max_input_bytes=32000 default, persisted started_epoch_sec end-to-end wall clock, L2 100k tokens / USD 0.50 / 300s)",
+      "coordination_notes": "Injected as optional batch_breaker into A01.AgentRuntime.__init__ and instantiated per task; enforces effective_hard_cap_bytes = min(32768, budget.max_input_bytes) so R4 32,000-byte serialized cap always wins.",
       "unresolved_conflicts": [
         {
-          "conflict_id": "CONFLICT-A03-01",
-          "severity": "HIGH",
-          "summary": "Historical A03 direct-to-R4 integration remains FAIL (TECR 22/39, 17/39 failed) with FSR/exit-code/audit-binding gaps recorded in docs/P02-CLOSE.md and research/P02-IC01-A05/CANDIDATE_INTEGRATION.md. A03 candidate admission is blocked until A03 aligns completely with R4/A01 contracts and passes independent A05 verification.",
+          "conflict_id": "IC01-CF-06",
+          "severity": "P1_HIGH",
+          "summary": "Interaction between transport-OK/business-FAIL verify_contract outcomes, TaskBudgetController.max_retries, and A03 max_repair_rounds(<=2) remains OPEN for joint A01/A02/A03/A04 P05 freeze.",
           "blocking_p04_pre": false,
           "blocking_p05_admission": true,
-          "target_resolution_stage": "P04_CROSS_WINDOW_ALIGNMENT_AND_A05_REVERIFY"
-        }
-      ]
-    },
-    {
-      "dependency_interface_id": "A03.REPLANNER.v1",
-      "provider_window": "A03",
-      "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-PREP-A03/ (PlanRevision / replan hook)",
-      "coordination_notes": "Replanning runs inside PLANNING/RECOVERING under A01 step and retry bounds and A02 L2 budgets.",
-      "unresolved_conflicts": [
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        },
         {
-          "conflict_id": "CONFLICT-A03-01",
-          "severity": "HIGH",
-          "summary": "Blocked from runtime admission pending resolution of historical A03 direct-R4 FAIL (TECR 22/39) and alignment of PlanRevision emission with M7 trace completeness.",
+          "conflict_id": "IC01-CF-08",
+          "severity": "P2_MEDIUM",
+          "summary": "compute_proven_prompt_token_upper_bound() remains fail-closed on provider-native 'tools' payload keys until A02 delivers formal byte-level upper-bound proof.",
           "blocking_p04_pre": false,
           "blocking_p05_admission": true,
-          "target_resolution_stage": "P04_CROSS_WINDOW_ALIGNMENT_AND_A05_REVERIFY"
-        }
-      ]
-    },
-    {
-      "dependency_interface_id": "A03.BOUNDED_SELF_CORRECTION.v1",
-      "provider_window": "A03",
-      "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-PREP-A03/ (verify_contract & bounded retry policy)",
-      "coordination_notes": "Self-correction verification MUST go through A04 ToolGateway and A05 M7 audit trail and obey A01 max_retries hard interception before dispatch.",
-      "unresolved_conflicts": [
-        {
-          "conflict_id": "CONFLICT-A03-01",
-          "severity": "HIGH",
-          "summary": "A03 self-correction exit-code handling and M7 verification audit binding failed direct R4 check (TECR 22/39); requires joint A01<->A03<->A05 alignment before P05 admission.",
-          "blocking_p04_pre": false,
-          "blocking_p05_admission": true,
-          "target_resolution_stage": "P04_CROSS_WINDOW_ALIGNMENT_AND_A05_REVERIFY"
-        }
-      ]
-    },
-    {
-      "dependency_interface_id": "A04.TOOL_GATEWAY.v1",
-      "provider_window": "A04",
-      "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-01/runner/tool_gateway.py (ToolGateway.execute, path_guard, allowlist, idempotency, R4 M7 redaction)",
-      "coordination_notes": "A01 Runtime dispatches all tool calls strictly through ToolGateway and requires cooperative cancellation propagation into long-running tools in P05.",
-      "unresolved_conflicts": [
-        {
-          "conflict_id": "CONFLICT-A01-CANCEL-01",
-          "severity": "MEDIUM",
-          "summary": "ToolGateway execute() needs an optional cancel_token propagation contract in P05 to interrupt in-flight tool subprocesses safely.",
-          "blocking_p04_pre": false,
           "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
         }
       ]
     },
     {
-      "dependency_interface_id": "A04.CONTEXT_MANAGER.v1",
-      "provider_window": "A04",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "provider_window": "A02",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-PREP-A04/ (context_packet, StructuredToolResultEnvelope, 32 KB cap, PinnedBudgetOverflowError, write-epoch read cache invalidation)",
-      "coordination_notes": "A01 exposes optional context_manager injection and ModelAdapter.supports_context_packet capability flag so legacy observations adapters remain 100% compatible while opt-in adapters receive bounded A04 context_packet.",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-01/runner/path_guard.py (open_confined_dir_fd, read_confined_bytes, read_confined_text, write_confined_text, sha256_confined_file, snapshot_confined_dir_sha256, PathEscapeError, FileOperationTimeoutError)",
+      "coordination_notes": "Registered in A01.InterfaceCompatibilityRules (IC01-CF-01); guarantees O_NOFOLLOW|O_NONBLOCK, S_ISREG, and remaining-timeout confinement across all workspace and artifact file operations invoked via gateway/sandbox.",
+      "unresolved_conflicts": []
+    },
+    {
+      "dependency_interface_id": "A03.PlannerContract",
+      "provider_window": "A03",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-PREP-A03/planner/ + research/P02-IC01-A05/CANDIDATE_INTEGRATION.md + docs/P02-CLOSE.md",
+      "coordination_notes": "Exact match to actual A03 declared version 0.1.0-p04-candidate (no version inflation). Exact SemVer match does NOT clear historical direct-R4 FAIL (TECR 22/39) or field/runtime admission gates.",
       "unresolved_conflicts": [
         {
-          "conflict_id": "CONFLICT-A04-01",
-          "severity": "MEDIUM",
-          "summary": "A04 context_packet schema, 32 KB envelope cap, PinnedBudgetOverflowError fail-closed mapping, and conservative run_unittest write-epoch invalidation remain CANDIDATE until joint A01<->A04 schema freeze in P04 convergence.",
+          "conflict_id": "IC01-HIST-01",
+          "legacy_conflict_id": "CONFLICT-A03-01",
+          "severity": "P0_HISTORICAL_FAIL",
+          "summary": "Historical A03 direct-to-R4 integration remains FAIL (TECR 22/39, 17/39 failed) with FSR/exit-code/audit-binding gaps recorded in docs/P02-CLOSE.md and research/P02-IC01-A05/CANDIDATE_INTEGRATION.md. A03 admission to P05 is blocked until all 12 falsifiable tests and 39-run A/B/C pass independent A05 verification.",
           "blocking_p04_pre": false,
           "blocking_p05_admission": true,
-          "target_resolution_stage": "P04_CONVERGENCE_SCHEMA_FREEZE"
+          "target_resolution_stage": "P05_IMPLEMENTATION_AND_A05_REVERIFY"
         }
       ]
     },
     {
-      "dependency_interface_id": "A04.STATE_STORE_WAL.v1",
-      "provider_window": "A04",
+      "dependency_interface_id": "A03.ReplannerContract",
+      "provider_window": "A03",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-01/runner/state_store.py (3-phase fsync WAL, atomic checkpoint, hash-chained JSONL trace) + experiments/P02-PREP-A04/ (WAL-first recovery order)",
-      "coordination_notes": "A01 Runtime persists run_metadata, state_transition, tool_call_intent, tool_outcome, checkpoint, verification_result, and final_summary through StateStore; recovery must remain fail-closed on corruption.",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-PREP-A03/planner/dag_planner.py + experiments/P02-PREP-A03/planner/loop_guard.py + experiments/P02-PREP-A03/planner/mechanisms.py",
+      "coordination_notes": "Runtime feedback edge invoked inside PLANNING/RECOVERING under A01 step/retry bounds and A02 L2 budgets (not an initialization cycle). Exact match to 0.1.0-p04-candidate only; behavioral admission remains blocked.",
       "unresolved_conflicts": [
         {
-          "conflict_id": "CONFLICT-A04-01",
-          "severity": "MEDIUM",
-          "summary": "A04 candidate WAL-first -> checkpoint -> evidence-blob recovery order requires joint A01<->A04<->A05 verification against R4 crash-recovery continuity tests before replacing R4 StateStore.",
+          "conflict_id": "IC01-HIST-01",
+          "legacy_conflict_id": "CONFLICT-A03-01",
+          "severity": "P0_HISTORICAL_FAIL",
+          "summary": "Blocked from runtime admission pending closure of historical A03 direct-R4 FAIL (TECR 22/39) and alignment of PlanRevision emission with M7 trace completeness.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P05_IMPLEMENTATION_AND_A05_REVERIFY"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A03",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-PREP-A03/planner/mechanisms.py + research/P02-IC01-A05/CANDIDATE_INTEGRATION.md",
+      "coordination_notes": "Runtime self-correction feedback edge; MUST route verify_contract exclusively through A04.ToolGatewayContract and obey A01 max_retries / A03 max_repair_rounds(<=2).",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-HIST-01",
+          "legacy_conflict_id": "CONFLICT-A03-01",
+          "severity": "P0_HISTORICAL_FAIL",
+          "summary": "A03 self-correction exit-code handling and M7 audit binding failed direct R4 verification (TECR 22/39); remains FAIL until P05 closure.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P05_IMPLEMENTATION_AND_A05_REVERIFY"
+        },
+        {
+          "conflict_id": "IC01-CF-06",
+          "severity": "P1_HIGH",
+          "summary": "Transport-OK verify_contract verdict==FAIL retry vs repair_rounds_used accounting remains OPEN for joint A01/A02/A03/A04 P05 freeze.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A04",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "r4_or_p02_reference": "experiments/P02-01/runner/tool_gateway.py (ToolGateway.execute, TOOL_SCHEMAS, allowlist, idempotency, R4 M7 redaction) + experiments/P02-01/runner/path_guard.py",
+      "coordination_notes": "Required constructor dependency of A01.AgentRuntime.__init__; sole execution chokepoint for all tool calls.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-05",
+          "severity": "P1_HIGH",
+          "summary": "R2 batch_overwrite consumes ApprovalGrant prior to writes without 3-phase WAL SIDE_EFFECT_INTENT/COMMITTED binding (owner: A04 with A02 sign-off); blocks P05 admission.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        },
+        {
+          "conflict_id": "IC01-CF-08",
+          "legacy_conflict_id": "CONFLICT-A01-CANCEL-01",
+          "severity": "P2_MEDIUM",
+          "summary": "ToolGateway.execute() requires optional cancel_token propagation in P05 to terminate in-flight subprocesses cleanly.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.ContextManagerContract",
+      "provider_window": "A04",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-PREP-A04/context_lab/ (contracts.py, evidence_store.py, isolation.py, mechanisms.py; context_packet, StructuredToolResultEnvelope, PinnedBudgetOverflowError, write_epoch cache invalidation)",
+      "coordination_notes": "Optional opt-in runtime context channel gated by supports_context_packet=True; enforces effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32,000 bytes under R4 default) and R0 task-scoped RETRIEVE_EVIDENCE permission boundary. A04 remains CANDIDATE until P05 6-suite verification.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-HIST-02",
+          "legacy_conflict_id": "CONFLICT-A04-01",
+          "severity": "P1_CANDIDATE",
+          "summary": "A04 ContextManagerContract remains CANDIDATE until all 6 P05 verification suites (cache invalidation, indirect-write run_unittest conservative invalidation, 4-phase SIGKILL recovery, cross-task isolation, EvidenceAnchor tamper controls, M_reg separation) pass under A05 independent audit.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P05_IMPLEMENTATION_AND_A05_VERIFY"
+        },
+        {
+          "conflict_id": "IC01-CF-07",
+          "severity": "P2_MEDIUM",
+          "summary": "Non-M_reg hash-chained trace event schemas for evidence_cache_hit and RETRIEVE_EVIDENCE (evidence_retrieval) remain OPEN under A05.IndependentAuditContract.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "provider_window": "A04",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "r4_or_p02_reference": "experiments/P02-01/runner/state_store.py (StateStore, CorruptedPersistenceError, redact_secrets, 3-phase fsync WAL, atomic checkpoint, hash-chained JSONL trace) + experiments/P02-PREP-A04/context_lab/",
+      "coordination_notes": "Required constructor dependency of A01.AgentRuntime.__init__; persists run_metadata, state_transition, tool_call_intent, tool_outcome, checkpoint, verification_result, and final_summary fail-closed on corruption.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-06",
+          "legacy_conflict_id": "CONFLICT-A04-01",
+          "severity": "P1_HIGH",
+          "summary": "Transition from R4 checkpoint-first resume in runtime.py to A04 4-phase WAL-first -> checkpoint -> evidence-blob SHA-256 -> context-rebuild recovery order remains OPEN for P05 freeze & crash verification.",
           "blocking_p04_pre": false,
           "blocking_p05_admission": true,
           "target_resolution_stage": "P04_CONVERGENCE_AND_P05_VERIFY"
@@ -163,44 +301,76 @@
       ]
     },
     {
-      "dependency_interface_id": "A05.EVALUATOR.v1",
+      "dependency_interface_id": "A05.EvaluatorContract",
       "provider_window": "A05",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-01/runner/evaluator.py (evaluate_task, fixed-denominator metrics, VerifierVerdict PASS/FAIL/UNKNOWN)",
-      "coordination_notes": "A01 Runtime invokes Evaluator unconditionally in VERIFYING and downgrades claimed_success=True to FAILED whenever verdict != PASS (FSR == 0%).",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "r4_or_p02_reference": "experiments/P02-01/runner/evaluator.py (evaluate_task, aggregate_batch_metrics, VerifierVerdict PASS/FAIL/UNKNOWN)",
+      "coordination_notes": "Required constructor dependency (evaluator_fn) of A01.AgentRuntime.__init__; exact match to actual A05 declared version 0.4.0-candidate; invoked unconditionally in VERIFYING to enforce FSR == 0%.",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "A05.INDEPENDENT_AUDIT.v1",
+      "dependency_interface_id": "A05.IndependentAuditContract",
       "provider_window": "A05",
       "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "experiments/P02-01/runner/audit.py (verify_trace_evidence_chain, reconstruct_tool_call_accounting) + C5 independent offline audit",
-      "coordination_notes": "A01 Runtime finalization consumes reconstruct_tool_call_accounting and verify_trace_evidence_chain so trace completeness (TECR 100%) and tool-call intent/execution/interruption counts remain auditable.",
-      "unresolved_conflicts": []
-    },
-    {
-      "dependency_interface_id": "A05.CONTRACT_TESTS.v1",
-      "provider_window": "A05",
-      "consumer_window": "A01",
-      "version_requirement": "^1.0.0-candidate",
-      "r4_or_p02_reference": "research/P02-IC01-A05/ + design/P04-PRE-A05/ (planned cross-window contract test suite)",
-      "coordination_notes": "A01 submits CONTRACT.json, DEPENDENCIES.json, and CHECKS.json to A05 for independent cross-window contract consistency checking in P04 convergence.",
-      "unresolved_conflicts": []
-    },
-    {
-      "dependency_interface_id": "P03.OMEGA_ENGINE.v0",
-      "provider_window": "P03_UPSTREAM",
-      "consumer_window": "A01",
-      "version_requirement": "BLOCKED_UNTIL_P03_VERIFIED",
-      "r4_or_p02_reference": "DECISIONS.md D012 + STATE.md + ROADMAP.md (PROJECT Omega upstream not yet verified)",
-      "coordination_notes": "A01 defines ModelAdapter capability boundary only; zero real PROJECT Omega API, token framing, or inference protocol is assumed or fabricated.",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
+      "r4_or_p02_reference": "experiments/P02-01/runner/tecr_verifier.py (verify_trace_evidence_chain, reconstruct_tool_call_accounting, compute_task_spec_sha256, TECRReport) + experiments/P02-PREP-A05/verifier/ (trace_audit.py, metrics_recomputer.py, side_effect_observer.py, artifact_consistency.py, negative_controls.py, sample_identity.py)",
+      "coordination_notes": "Finalization TECR accounting and post-run C5 independent offline audit; exact match to actual A05 declared version 0.4.0-candidate.",
       "unresolved_conflicts": [
         {
-          "conflict_id": "CONFLICT-P03-UPSTREAM-01",
+          "conflict_id": "IC01-CF-07",
+          "severity": "P2_MEDIUM",
+          "summary": "A05.IndependentAuditContract must formally whitelist non-M_reg evidence_cache_hit and evidence_retrieval events before A04 context retrieval enters P05.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": true,
+          "target_resolution_stage": "P04_CONVERGENCE_AND_P05_BUILD"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A05.CrossWindowContractTests",
+      "provider_window": "A05",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.InterfaceCompatibilityRules",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
+      "r4_or_p02_reference": "research/P02-IC01-A05/ + experiments/P02-PREP-A05/verifier/",
+      "coordination_notes": "Offline five-window contract verification suite; exact match to actual A05 declared version 0.4.0-candidate. Three known A05 Checker V2 risks (SemVer numeric pre-release/delimiter parsing, outbound_constraints[] omission, hardcoded init DAG) are recorded with reproducible counterexamples for A05 follow-up.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC02-A05-CHK-V2-RISKS",
+          "severity": "P1_HIGH",
+          "summary": "A05 isolated checker v2 (p04_contract_checker.py) exhibits 3 confirmed defects: (1) lexicographical pre-release comparison & empty/consecutive comma acceptance (e.g. ',' or '>=1.0.0-candidate,,<=1.0.0-candidate'); (2) outbound_constraints[] completely unchecked; (3) hardcoded concrete_init_graph ignoring real declared init edges. Counterexamples archived for A05 remediation without modifying A05 artifacts.",
+          "blocking_p04_pre": false,
+          "blocking_p05_admission": false,
+          "target_resolution_stage": "P04_IC02_A05_REMEDIATION"
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "P03.OmegaEngineBoundary",
+      "provider_window": "P03_UPSTREAM",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "BLOCKED",
+      "version_status": "BLOCKED",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "r4_or_p02_reference": "DECISIONS.md (D012) + STATE.md + ROADMAP.md (upstream PROJECT Omega not yet verified)",
+      "coordination_notes": "External blocked upstream placeholder (NOT counted in the 18 P04 interfaces). Explicit BLOCKED status used instead of forged SemVer; zero real PROJECT Omega API is assumed or fabricated.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-UP-01",
+          "legacy_conflict_id": "CONFLICT-P03-UPSTREAM-01",
           "severity": "BLOCKING_FORMAL_FREEZE",
-          "summary": "Upstream PROJECT Omega model/engine version, capability matrix, and formal API are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012). P04 architecture remains CANDIDATE and cannot formally freeze until P03 delivers verified upstream contracts.",
+          "summary": "Upstream PROJECT Omega version, capability matrix, and formal API are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012). P04 architecture remains CANDIDATE and cannot formally freeze until P03 delivers verified upstream contracts.",
           "blocking_p04_pre": false,
           "blocking_p04_formal_freeze": true,
           "target_resolution_stage": "P03_UPSTREAM_CAPABILITY_VERIFICATION"
@@ -208,15 +378,20 @@
       ]
     },
     {
-      "dependency_interface_id": "P03.OMEGA_H_COMPUTE.v0",
+      "dependency_interface_id": "P03.OmegaHComputeBoundary",
       "provider_window": "P03_UPSTREAM",
       "consumer_window": "A01",
-      "version_requirement": "BLOCKED_UNTIL_P03_VERIFIED",
-      "r4_or_p02_reference": "DECISIONS.md D012 + STATE.md + ROADMAP.md (PROJECT Omega-H compute/hardware upstream not yet verified)",
-      "coordination_notes": "Target hardware latency, memory, throughput, and deployment topology remain UNKNOWN; P08 hardware co-design remains BLOCKED / GATED BY UPSTREAM.",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "BLOCKED",
+      "version_status": "BLOCKED",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "r4_or_p02_reference": "DECISIONS.md (D012) + STATE.md + ROADMAP.md (upstream PROJECT Omega-H compute/hardware not yet verified)",
+      "coordination_notes": "External blocked upstream placeholder (NOT counted in the 18 P04 interfaces). Target hardware metrics remain UNKNOWN; P08 hardware co-design remains BLOCKED / GATED BY UPSTREAM.",
       "unresolved_conflicts": [
         {
-          "conflict_id": "CONFLICT-P03-UPSTREAM-01",
+          "conflict_id": "IC01-UP-01",
+          "legacy_conflict_id": "CONFLICT-P03-UPSTREAM-01",
           "severity": "BLOCKING_FORMAL_FREEZE",
           "summary": "Upstream PROJECT Omega-H compute/hardware specifications and runtime telemetry interfaces are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012). P04 formal freeze and P08 hardware integration remain gated.",
           "blocking_p04_pre": false,
@@ -226,30 +401,189 @@
       ]
     }
   ],
+  "outbound_constraints": [
+    {
+      "dependency_interface_id": "A01.InterfaceCompatibilityRules",
+      "provider_window": "A01",
+      "consumer_window": "A02",
+      "consumer_interface_id": "A02.SecurityPolicy",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
+      "constraint_semantics": "A02 MUST synchronize its 5 interfaces to canonical version-free IDs (including A02.ConfinedPathGuardContract), emit pure machine-parseable SemVer without prose, split its 2 compound '+' rows into atomic IDs, migrate its 4 provider constraints into outbound_constraints[] with zero semantic loss, and declare relation_type/consumer_interface_id.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-01",
+          "severity": "P0_CRITICAL",
+          "summary": "A02@80780077 still uses '.v1' suffixes on its 5 interface IDs; pending A02 parallel remediation."
+        },
+        {
+          "conflict_id": "IC01-CF-02",
+          "severity": "P1_HIGH",
+          "summary": "A02@80780077 mixes parenthetical prose into version_requirement; pending A02 parallel remediation."
+        },
+        {
+          "conflict_id": "IC01-CF-03",
+          "severity": "P1_HIGH",
+          "summary": "A02@80780077 contains 2 compound '+' rows and 4 provider constraints mixed inside dependencies[]; pending A02 parallel remediation."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "provider_window": "A01",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "constraint_semantics": "A03 MUST synchronize its 3 interfaces and 13 dependency refs to canonical version-free IDs, emit pure machine-parseable SemVer matching actual provider versions while keeping its own version at 0.1.0-p04-candidate (no artificial version bump), emit canonical ModelDecision without mutating RuntimeState, and route all tool/verification execution solely through A04.ToolGatewayContract.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-01",
+          "severity": "P0_CRITICAL",
+          "summary": "A03@3a5f4c7a uses bare domain names without window prefixes; pending A03 parallel remediation."
+        },
+        {
+          "conflict_id": "IC01-CF-02",
+          "severity": "P1_HIGH",
+          "summary": "A03@3a5f4c7a embeds narrative/blob strings in version_requirement; pending A03 parallel remediation."
+        },
+        {
+          "conflict_id": "IC01-HIST-01",
+          "severity": "P0_HISTORICAL_FAIL",
+          "summary": "A03 direct-R4 remains FAIL (TECR 22/39); blocks P05 admission until 39/39 closure."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "provider_window": "A01",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ContextManagerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "constraint_semantics": "A04 MUST synchronize its 3 interfaces and dependency refs to canonical version-free IDs, strip narrative prefixes from version_requirement, move its 3 provider constraints into outbound_constraints[] with zero semantic loss, preserve R4 ToolOutcome frozen via StructuredToolResultEnvelope, gate context_packet and RETRIEVE_EVIDENCE behind supports_context_packet=True, and enforce effective_hard_cap_bytes = min(32768, budget.max_input_bytes).",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-01",
+          "severity": "P0_CRITICAL",
+          "summary": "A04@3d533931 uses bare domain names without A04 prefix; pending A04 parallel remediation."
+        },
+        {
+          "conflict_id": "IC01-CF-02",
+          "severity": "P1_HIGH",
+          "summary": "A04@3d533931 embeds narrative prefixes in version_requirement; pending A04 parallel remediation."
+        },
+        {
+          "conflict_id": "IC01-CF-03",
+          "severity": "P1_HIGH",
+          "summary": "A04@3d533931 mixes 3 provider constraints inside dependencies[]; pending A04 parallel remediation."
+        }
+      ]
+    },
+    {
+      "dependency_interface_id": "A01.InterfaceCompatibilityRules",
+      "provider_window": "A01",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
+      "constraint_semantics": "A05 MUST align its consumer version_requirement entries to exact actual provider versions (==1.0.0-candidate for A01/A02/A04, ==0.1.0-p04-candidate for A03), keep its own declared version at 0.4.0-candidate, remediate V2 checker's 3 confirmed defects (SemVer numeric pre-release + illegal delimiter rejection, outbound_constraints[] validation, dynamic init-DAG construction), and define non-M_reg trace schemas for evidence_cache_hit / RETRIEVE_EVIDENCE.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-02",
+          "severity": "P1_HIGH",
+          "summary": "A05@162f792e requires >=0.4.0-candidate,<1.0.0 against A01/A02/A04 (1.0.0-candidate) and A03 (0.1.0-p04-candidate); pending A05 parallel remediation."
+        },
+        {
+          "conflict_id": "IC02-A05-CHK-V2-RISKS",
+          "severity": "P1_HIGH",
+          "summary": "Three confirmed V2 checker defects handed off with counterexamples for A05 remediation."
+        }
+      ]
+    }
+  ],
   "unresolved_conflicts_summary": [
     {
-      "conflict_id": "CONFLICT-A03-01",
-      "windows": ["A01", "A03", "A05"],
-      "status": "OPEN",
-      "description": "A03 direct integration against R4 remains FAIL (TECR 22/39, 17/39 failed) with FSR/exit-code/audit-binding gaps; blocks A03 P05 admission until aligned and re-verified."
+      "conflict_id": "IC01-CF-01",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "A01_CLOSED_PEERS_PENDING",
+      "description": "A01 has established the sole authoritative 18-entry version-free registry (including A02.ConfinedPathGuardContract) and renamed its own 4 interfaces + 14 internal dependency refs. A02/A03/A04 remain pending parallel remediation."
     },
     {
-      "conflict_id": "CONFLICT-A04-01",
-      "windows": ["A01", "A04", "A05"],
-      "status": "OPEN",
-      "description": "A04 context_packet schema, 32 KB envelope cap, PinnedBudgetOverflowError handling, write-epoch cache invalidation, and WAL-first recovery order remain CANDIDATE pending joint P04 schema freeze."
+      "conflict_id": "IC01-CF-02",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "A01_CLOSED_PEERS_PENDING",
+      "description": "A01 has formalized strict SemVer 2.0.0 grammar, aligned all A01 version requirements to exact actual provider versions (1.0.0-candidate / 0.1.0-p04-candidate / 0.4.0-candidate, BLOCKED for P03), and defined A01's 4 field compatibility boundaries (ModelAdapter/context_packet, RETRIEVE_EVIDENCE, ToolOutcome, effective_hard_cap_bytes=min(32768, budget.max_input_bytes)). A02-A05 version strings remain pending parallel remediation."
     },
     {
-      "conflict_id": "CONFLICT-A01-CANCEL-01",
+      "conflict_id": "IC01-CF-03",
       "windows": ["A01", "A02", "A04"],
-      "status": "OPEN",
-      "description": "Cooperative CancellationToken propagation across ToolGateway and LinuxNamespaceSandbox process groups requires joint wiring specification before P05 implementation."
+      "status": "A01_SPEC_CLOSED_A02_A04_MIGRATION_PENDING",
+      "description": "A01 has formalized dependencies[] vs outbound_constraints[], atomic IDs, relation_type taxonomy, and dynamic init-DAG extraction; cross-window full 5-window init DAG stays OPEN until A02/A04/A03/A05 migrate their declarations."
     },
     {
-      "conflict_id": "CONFLICT-P03-UPSTREAM-01",
-      "windows": ["A01", "P03_UPSTREAM"],
+      "conflict_id": "IC01-CF-04",
+      "windows": ["A01"],
+      "status": "CLOSED_IN_P04_IC02_A01",
+      "description": "All 3 historical d45f8e6 source references fixed and verified against d45f8e69039cce4f940e86f9213261e368220d6b: runner/sandbox.py, runner/tecr_verifier.py + experiments/P02-PREP-A05/verifier/, and research/P02-VERIFY-A02-R4/evidence/{FINAL_SECURITY_REPORT.md,CLOSURE_MATRIX.md}."
+    },
+    {
+      "conflict_id": "IC01-CF-05",
+      "windows": ["A04", "A02"],
+      "status": "OPEN_P05_GATE",
+      "description": "R2 batch_overwrite 3-phase WAL binding (owner: A04 with A02 sign-off); preserved untouched."
+    },
+    {
+      "conflict_id": "IC01-CF-06",
+      "windows": ["A01", "A02", "A03", "A04"],
+      "status": "OPEN_P05_GATE",
+      "description": "Retry accounting (max_retries vs A03 max_repair_rounds <= 2) and 4-phase WAL-first recovery order; preserved untouched for P05 freeze."
+    },
+    {
+      "conflict_id": "IC01-CF-07",
+      "windows": ["A05", "A04"],
+      "status": "OPEN_P05_GATE",
+      "description": "Non-M_reg hash-chained trace event whitelist for evidence_cache_hit and evidence_retrieval (RETRIEVE_EVIDENCE); owner A05, preserved untouched."
+    },
+    {
+      "conflict_id": "IC01-CF-08",
+      "windows": ["A01", "A02", "A04"],
+      "status": "OPEN_P05_GATE",
+      "description": "Cooperative CancellationToken propagation across ToolGateway/LinuxNamespaceSandbox and formal byte upper-bound proof before unlocking native 'tools' payload keys; preserved untouched."
+    },
+    {
+      "conflict_id": "IC01-HIST-01",
+      "windows": ["A03", "A04", "A05", "A01", "A02"],
+      "status": "OPEN_HISTORICAL_FAIL",
+      "description": "Historical A03 direct-to-R4 remains FAIL (TECR 22/39, 17/39 failed); blocks P05 admission until 39/39 independent A05 closure."
+    },
+    {
+      "conflict_id": "IC01-HIST-02",
+      "windows": ["A04", "A01", "A02", "A05"],
+      "status": "OPEN_CANDIDATE",
+      "description": "A04 ContextManager remains CANDIDATE until all 6 P05 verification suites pass under A05 audit."
+    },
+    {
+      "conflict_id": "IC01-GOV-01",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "OPEN_NO_GOV_R3_AUTHORIZED",
+      "description": "Frozen tests/validate_p01_specs.py mutation fixtures (test_p04_gov_04..07) do not clear root/design before mutating temp copies; preserved OPEN without initiating governance R3."
+    },
+    {
+      "conflict_id": "IC01-UP-01",
+      "windows": ["A01", "P03_UPSTREAM", "P08"],
       "status": "BLOCKED_BY_UPSTREAM",
-      "description": "Real PROJECT Omega and PROJECT Omega-H versions, capability matrices, and APIs are UNKNOWN / GATED BY UPSTREAM (D012); blocks P04 formal freeze and P08."
+      "description": "Real PROJECT Omega and PROJECT Omega-H versions, capability matrices, and APIs are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012); blocks P04 formal freeze and P08."
+    },
+    {
+      "conflict_id": "IC01-UP-02",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "BLOCKED_EXTERNAL",
+      "description": "Layer 2 external real model experiments remain BLOCKED (cost_usd == 0.0) and official 18-task benchmark remains NOT_RUN (D013)."
     }
   ]
 }

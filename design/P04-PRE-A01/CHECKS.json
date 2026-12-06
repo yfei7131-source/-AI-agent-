@@ -1,7 +1,9 @@
 {
-  "schema_version": "p04-window-checks/v1.0-candidate",
+  "schema_version": "p04-window-checks/v1.1-ic02-candidate",
   "window_id": "A01",
-  "work_package": "P04-PRE-A01",
+  "work_package": "P04-IC02-A01",
+  "baseline_work_package": "P04-PRE-A01",
+  "a01_remediation_baseline_commit": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
   "handoff_contract_ref": {
@@ -9,119 +11,133 @@
     "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
     "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
   },
+  "gate_distinction_declaration": {
+    "design_admission_checks": "Static contract, schema, SemVer, registry, dynamic init-DAG, and historical source checks executed in P04-IC02-A01 for A01 window readiness only (NOT global 5-window PASS).",
+    "runtime_acceptance_gates": "SRVR=0%, TECR=100%, FSR=0%, duplicate_non_idempotent_effects=0, L2 100k/USD 0.50/300s, A03 39/39 closure, A04 6-suite verification, Layer 2, official 18 tasks, and P03/P08 hardware remain post-implementation runtime acceptance gates and are NOT satisfied by P04 candidate design."
+  },
   "design_checks": [
     {
-      "check_id": "DC-A01-01",
-      "name": "P04_HANDOFF_CONTRACT schema compliance",
+      "check_id": "IC02-DC-01",
+      "name": "18/18 authoritative canonical interface registry uniqueness & P03 separation",
       "category": "STATIC_DESIGN_CONTRACT_CHECK",
       "status": "PASS",
-      "description": "Verifies CONTRACT.json (all 9 required fields per interface), DEPENDENCIES.json (all 5 required fields per dependency), CHECKS.json (all 3 required sections), and VERSION.json (all 6 required fields, non-circular) conform strictly to approved P04_HANDOFF_CONTRACT.json.",
-      "verification_method": "Automated check via external scratch verifier verify_p04_pre_a01_design.py (archived in delivery ZIP, not added to Git repo)."
+      "description": "Verifies A01.InterfaceCompatibilityRules registers all 18 unique version-free <WINDOW_ID>.<CanonicalDomainName> interfaces (including A02.ConfinedPathGuardContract), unambiguous legacy-to-canonical mapping, single-owner invariants, and separate BLOCKED P03 upstream placeholders excluded from the 18 count.",
+      "verification_method": "External independent verifier verify_p04_ic02_a01.py (outside Git repo, archived in delivery ZIP)."
     },
     {
-      "check_id": "DC-A01-02",
-      "name": "R4 runner AST and runtime symbol traceability",
+      "check_id": "IC02-DC-02",
+      "name": "A01 own 4 canonical interfaces, R4 AST/runtime symbol traceability, 10 public types, 9-state 22-edge FSM",
       "category": "STATIC_DESIGN_CONTRACT_CHECK",
       "status": "PASS",
-      "description": "Verifies all 10 canonical public types in CONTRACT.json (RuntimeState, RiskTier, VerifierVerdict, Budget, TaskSpec, ToolCall, ToolOutcome, ModelDecision, VerificationReport, TaskExecutionResult), their enum values, dataclass fields, defaults, plus AgentRuntime and ModelAdapter symbols exactly match experiments/P02-01/runner/{contracts,runtime,model_adapter}.py at commit d45f8e69039cce4f940e86f9213261e368220d6b.",
-      "verification_method": "Automated AST + dataclass/Enum inspection against technical baseline d45f8e69039cce4f940e86f9213261e368220d6b."
+      "description": "Verifies zero regression across A01's 4 renamed canonical interfaces (A01.PublicTypesRegistry, A01.AgentRuntime, A01.ModelAdapterBoundary, A01.InterfaceCompatibilityRules), all 10 R4 contracts.py types/enums/fields/defaults, runtime.py & model_adapter.py AST symbols, 9 RuntimeStates, 3 absorbing terminals, 22 FSM transitions, and VERIFYING -> SUCCEEDED guard.",
+      "verification_method": "External independent verifier AST + dataclass/Enum + FSM graph check against d45f8e6."
     },
     {
-      "check_id": "DC-A01-03",
-      "name": "Single-owner 5-window interface registry & zero overlap",
+      "check_id": "IC02-DC-03",
+      "name": "Strict SemVer 2.0.0 parsing, actual provider exact match, negative syntax controls & A01 field boundaries",
       "category": "STATIC_DESIGN_CONTRACT_CHECK",
       "status": "PASS",
-      "description": "Verifies CONTRACT.json defines ONLY owner_window=='A01' interfaces (4 interfaces), zero A02-A05 interfaces are redefined in CONTRACT.json, all 19 registry entries have unique interface_id and single owner, and every DEPENDENCIES.json entry matches its registered provider_window.",
-      "verification_method": "Automated registry and dependency cross-reference check."
+      "description": "Verifies exact version alignment to fixed provider declarations (A01/A02/A04 ==1.0.0-candidate, A03 ==0.1.0-p04-candidate, A05 ==0.4.0-candidate, P03 BLOCKED), strict SemVer 2.0.0 numeric pre-release ordering (alpha.10 > alpha.2), negative rejection of empty/whitespace/consecutive/trailing commas and prose, and A01's 4 field compatibility rules including effective_hard_cap_bytes = min(32768, budget.max_input_bytes) with R4 32,000-byte preservation.",
+      "verification_method": "External independent verifier SemVer positive + negative unit controls & A01 field boundary checks."
     },
     {
-      "check_id": "DC-A01-04",
-      "name": "9-state FSM completeness and bounded termination invariant",
+      "check_id": "IC02-DC-04",
+      "name": "dependencies[] vs outbound_constraints[] validation & dynamic init-DAG cycle rejection",
       "category": "STATIC_DESIGN_CONTRACT_CHECK",
       "status": "PASS",
-      "description": "Verifies fsm_transition_table covers all 9 RuntimeState values, terminal states {SUCCEEDED, FAILED, CANCELLED} have 0 outgoing transitions, every non-terminal state has explicit progress/failure/termination paths, VERIFYING is mandatory before SUCCEEDED, and PATH_DEPENDENT never appears as a runtime state.",
-      "verification_method": "Automated graph check over CONTRACT.json fsm_transition_table."
+      "description": "Verifies both dependencies[] (consumer-pull only) and outbound_constraints[] (provider constraints only) use atomic canonical IDs (zero '+'), strict SemVer, and relation_type taxonomy with zero semantic loss; dynamically builds A01's initialization DAG purely from declared INITIALIZATION edges (0 cycles) and verifies injected cycle rejection; marks cross-window 5-window dynamic init DAG OPEN pending A02-A05 relation_type migration without fabricating missing edges.",
+      "verification_method": "External independent verifier dynamic DAG extraction + cycle-injection negative control."
     },
     {
-      "check_id": "DC-A01-05",
-      "name": "ModelAdapter backward compatibility & A04 context_packet opt-in guard",
+      "check_id": "IC02-DC-05",
+      "name": "T04 3/3 historical d45f8e6 reference verification",
       "category": "STATIC_DESIGN_CONTRACT_CHECK",
       "status": "PASS",
-      "description": "Verifies ModelAdapter preserves mandatory observations argument, defaults supports_context_packet=False for all R4 adapters, gates context_packet behind supports_context_packet=True, and keeps Layer 2 fail-closed and P03 Omega/Omega-H adapters UNDEFINED/BLOCKED.",
-      "verification_method": "Automated contract inspection against R4 model_adapter.py signature."
+      "description": "Verifies all 3 fixed historical references exist at commit d45f8e69039cce4f940e86f9213261e368220d6b with matching symbols/content (experiments/P02-01/runner/sandbox.py, experiments/P02-01/runner/tecr_verifier.py + experiments/P02-PREP-A05/verifier/, research/P02-VERIFY-A02-R4/evidence/{FINAL_SECURITY_REPORT.md,CLOSURE_MATRIX.md}) and zero nonexistent paths remain in A01 CONTRACT.json or DEPENDENCIES.json.",
+      "verification_method": "External independent verifier against git ls-tree -r d45f8e6 + AST symbol check."
     },
     {
-      "check_id": "DC-A01-06",
-      "name": "Inherited ADR gates and truthful status preservation",
+      "check_id": "IC02-DC-06",
+      "name": "Immutable gates, non-regression of IC01-CF-05..08/HIST/GOV/UP, 685 baseline blobs & 6-file git diff",
       "category": "STATIC_DESIGN_CONTRACT_CHECK",
       "status": "PASS",
-      "description": "Verifies D007 single-agent-first, L2 budget (100k tokens / USD 0.50 / 300s), SRVR=0%, TECR=100%, FSR=0%, duplicate non-idempotent effects=0, A03 direct-R4 FAIL, A04 CANDIDATE, Layer 2 BLOCKED, official 18 tasks NOT_RUN, P03/P08 BLOCKED, product NOT FROZEN/NOT RELEASED, and 18% accepted progress are consistently preserved.",
-      "verification_method": "Automated check over DESIGN.md, CONTRACT.json, DEPENDENCIES.json, and CHECKS.json."
+      "description": "Verifies D001-D015, 18% progress, single-agent-first, L2 caps, SRVR/TECR/FSR/dup targets, IC01-CF-05..08, IC01-HIST-01/02, IC01-GOV-01 OPEN (no gov R3), IC01-UP-01/02 preserved untouched; 685/685 baseline blobs unchanged; Git diff strictly limited to the 6 design/P04-PRE-A01/ files; VERSION.json non-circular LF-SHA256 verified.",
+      "verification_method": "External independent verifier + Git tree/blob diff verification."
     }
   ],
   "runtime_tests": [
+    {
+      "test_id": "RT-A05-V2-CROSSCHECK",
+      "name": "Cross-check with A05 Checker V2 (revised_checker/p04_contract_checker.py) + 3 V2 risk counterexamples",
+      "category": "EXECUTED_CROSS_CHECK",
+      "status": "A01_ZERO_SELF_DEFECTS_GLOBAL_FAIL_PEERS_PENDING",
+      "scope": "Runs unmodified A05 V2 checker with updated A01 + fixed A02..A05 commits: confirms A01 has 0 CW-01 errors, 0 CW-02 errors (0 nonexistent d45f8e6 source refs, VERSION.json verified), 0 CW-03 SemVer errors, 0 CW-04 FSM errors, and 0 CW-09 errors; the 11 remaining CW-03 RAW_UNRESOLVED_DEPENDENCY_ID messages on A01->A02/A03/A04 arise strictly because fixed peers A02@80780077, A03@3a5f4c7a, and A04@3d533931 still declare legacy IDs prior to their parallel remediation (global V2 status remains truthfully FAIL). Also reproduces all 3 V2 checker defects (SemVer numeric pre-release & illegal comma bugs, unchecked outbound_constraints[], hardcoded concrete_init_graph) with counterexamples handed off to A05 without modifying A05 artifacts.",
+      "evidence_ref": "design/P04-PRE-A01/VALIDATION.log & verification/v2_crosscheck_and_counterexamples.json in delivery ZIP"
+    },
     {
       "test_id": "RT-GOV-WSL2",
       "name": "Governance validator suite on WSL2 Linux (tests/validate_p01_specs.py)",
       "category": "EXECUTED_GOVERNANCE_TEST",
       "status": "PASS_21_OF_21",
       "command": "python3 -m unittest discover -s tests -p 'validate_p01_specs.py' -v",
-      "scope": "Verifies strict 30-path design/ whitelist, case-variant rejection, locked baseline files untouched, P01/P02 spec integrity, and repo clean boundaries with all 6 design/P04-PRE-A01/ files present.",
-      "evidence_ref": "design/P04-PRE-A01/VALIDATION.log & raw_governance_21tests_wsl2.log in delivery ZIP"
+      "scope": "Confirms all 21 governance checks pass on WSL2 Linux with updated design/P04-PRE-A01/ 6 files and untouched locked baseline.",
+      "evidence_ref": "design/P04-PRE-A01/VALIDATION.log & verification/raw_governance_21tests_wsl2.log in delivery ZIP"
     },
     {
       "test_id": "RT-GOV-WIN",
       "name": "Governance validator suite on native Windows (tests/validate_p01_specs.py)",
       "category": "EXECUTED_GOVERNANCE_TEST",
-      "status": "PARTIAL_19_OF_21_PASS_2_FROZEN_FIXTURE_FAILURES",
+      "status": "PARTIAL_19_OF_21_PASS_2_FROZEN_IC01_GOV_01_FIXTURE_FAILURES",
       "command": "python -m unittest discover -s tests -p \"validate_p01_specs.py\" -v",
-      "scope": "Live repo governance checks (TestLiveRepositorySpecs 6/6 including test_repo_whitelist_and_locked_baseline_files), TestMutationInterception (8/8), and test_p04_gov_01..05 (5/5) ALL PASS on native Windows NTFS. Two mutation-fixture tests in frozen tests/validate_p01_specs.py fail ONLY because _copy_repo_for_mutation() copies the now-populated design/P04-PRE-A01/ directory without clearing root/design before mutating: (1) test_p04_gov_06:1219 mklink /J fails with 'Cannot create a file when that file already exists' because design/P04-PRE-A01 already exists; (2) test_p04_gov_07:1258 first subtest on case-insensitive NTFS writes into existing lowercase design/P04-PRE-A01/hidden.pyc (which the validator still rejects as 'Unauthorized file found outside repository whitelist' rather than 'Non-canonical case variant'). Per strict P04-PRE-A01 write boundary, tests/validate_p01_specs.py was NOT modified; recommended central governance fix: clear root/'design' inside temp mutation copies in test_p04_gov_06 and test_p04_gov_07.",
-      "evidence_ref": "design/P04-PRE-A01/VALIDATION.log & raw_governance_21tests_windows.log in delivery ZIP"
+      "scope": "Live repo checks (6/6), mutation checks (8/8), and gov_01..05 (5/5) ALL PASS. Known frozen fixture defect IC01-GOV-01 (test_p04_gov_06 & test_p04_gov_07 on Windows NTFS) remains OPEN; tests/validate_p01_specs.py was strictly NOT modified (no governance R3).",
+      "evidence_ref": "design/P04-PRE-A01/VALIDATION.log & verification/raw_governance_21tests_windows.log in delivery ZIP"
     },
     {
       "test_id": "RT-PROD-RUNTIME",
       "name": "Production src/ Runtime execution tests",
       "category": "UNIMPLEMENTED_RUNTIME_TEST",
       "status": "NOT_RUN_NOT_IMPLEMENTED",
-      "reason": "P04-PRE-A01 is candidate architecture & interface design only; production src/ Runtime is explicitly prohibited in P04-PRE and deferred to P05 after P04 convergence and approval."
+      "reason": "P04-IC02-A01 is candidate contract remediation only; P05 and formal src/ Runtime development are strictly prohibited."
     },
     {
       "test_id": "RT-OFFICIAL-18-TASKS",
       "name": "Official 18-task benchmark suite (benchmarks/task_suite_v0.json)",
       "category": "UNEXECUTED_BENCHMARK",
       "status": "NOT_RUN",
-      "reason": "Formal 18-task evaluation remains NOT_RUN per P02-CLOSE and D015."
+      "reason": "Formal 18-task evaluation remains NOT_RUN per P02-CLOSE, D013, and IC01-UP-02."
     },
     {
       "test_id": "RT-LAYER2-REAL-MODEL",
       "name": "Layer 2 external real model experiments",
       "category": "BLOCKED_EXPERIMENT",
       "status": "BLOCKED",
-      "reason": "No isolated credentials or explicit paid authorization (OMEGA_P02_PAID_AUTHORIZED=1); remains strictly fail-closed BLOCKED (cost_usd == 0.0)."
+      "reason": "No isolated credentials or explicit paid authorization; remains fail-closed BLOCKED (cost_usd == 0.0) per IC01-UP-02."
     },
     {
       "test_id": "RT-A03-DIRECT-R4",
       "name": "Historical A03 planner direct-to-R4 integration",
       "category": "HISTORICAL_UPSTREAM_RESULT",
       "status": "FAIL",
-      "reason": "Inherited factual status from docs/P02-CLOSE.md and research/P02-IC01-A05/CANDIDATE_INTEGRATION.md: TECR 22/39 (17/39 failed); tracked under CONFLICT-A03-01."
+      "reason": "Inherited factual status from docs/P02-CLOSE.md: TECR 22/39 (17/39 failed); tracked under IC01-HIST-01."
     },
     {
       "test_id": "RT-P03-P08-UPSTREAM",
       "name": "PROJECT Omega / PROJECT Omega-H hardware & upstream integration tests",
       "category": "BLOCKED_UPSTREAM",
       "status": "BLOCKED_GATED_BY_UPSTREAM",
-      "reason": "Upstream PROJECT Omega and PROJECT Omega-H interfaces and target hardware metrics remain UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012)."
+      "reason": "Target hardware remains UNKNOWN and P03/P08 remain BLOCKED / GATED BY UPSTREAM (D012, IC01-UP-01)."
     }
   ],
   "non_implementation_declaration": {
     "is_candidate_design_only": true,
     "represents_implemented_production_runtime": false,
+    "represents_global_five_window_pass": false,
     "src_production_code_modified": false,
     "p02_accepted_code_modified": false,
+    "governance_r3_started": false,
     "stage_self_declared_pass": false,
     "product_frozen_or_released": false,
     "accepted_rd_progress": "18%",
-    "statement": "All design_checks in this file verify static candidate design traceability, schema compliance, FSM structural invariants, and ownership hygiene only. They DO NOT represent implemented src/ production Runtime capabilities, passed P04/P05/P06/P08 runtime gates, or official benchmark results. Formal acceptance requires central GPT audit and user approval."
+    "statement": "P04-IC02-A01 verifies A01's candidate registry, version/dependency specifications, field boundaries, and historical reference fixes only. Window-level A01 checks DO NOT constitute global 5-window interface PASS (A02-A05 remediation still pending), implemented src/ Runtime capabilities, or passed P05/P06/P08 runtime acceptance gates. Formal acceptance requires central GPT audit."
   }
 }
