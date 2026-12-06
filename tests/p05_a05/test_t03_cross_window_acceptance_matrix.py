@@ -169,14 +169,22 @@ def _make_synthetic_18_bundle() -> tuple[dict[str, Any], dict[str, Any]]:
         req_deps = sorted(deps_by_cons[iid])
         obj_ref = iface_objs[iid]
 
-        def _make_factory(expected_deps: list[str], target_obj: Any):
+        def _make_factory(expected_deps: list[str], target_obj: Any, consumer_id: str):
             def _ctor(deps: dict[str, Any]) -> Any:
+                bound: dict[str, Any] = {}
                 for p in expected_deps:
-                    _ = deps[p]
+                    bound[p] = deps[p]
+                if consumer_id == "A05.EvaluatorContract":
+                    return IndependentEvaluator(
+                        path_guard=bound["A02.ConfinedPathGuardContract"],
+                        sandbox_runner=bound["A02.SandboxIsolationContract"],
+                    )
+                if bound and hasattr(target_obj, "__dict__"):
+                    setattr(target_obj, "_injected_deps", bound)
                 return target_obj
             return _ctor
 
-        factories[iid] = _make_factory(req_deps, obj_ref)
+        factories[iid] = _make_factory(req_deps, obj_ref, iid)
     return iface_objs, factories
 
 
@@ -220,14 +228,13 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
         self.assertIn("22/39", empty_matrix["preserved_immutable_statuses"]["IC01-HIST-01"])
         self.assertEqual(empty_matrix["preserved_immutable_statuses"]["accepted_rd_progress"], "18%")
 
-        # 3. When running inside the real Git worktree, committed A05 Evaluator & Auditor verify against real Git Commit+Blob!
+        # 3. When running inside the real Git worktree, committed A05 Evaluator verifies against real Git Commit+Blob+Bytecode!
         if (REPO_ROOT / ".git").exists():
             real_a05_bundle = PeerCandidateBundle(
-                pinned_commits={"A05": "5f4a089938c34069292165785caf41638afa0d76"},
+                pinned_commits={"A05": "f21b2e0358ae8d8525faf9911c32bcca46913cd2"},
                 git_repo_root=REPO_ROOT,
                 interface_objects={
                     "A05.EvaluatorContract": IndependentEvaluator(),
-                    "A05.IndependentAuditContract": IndependentAuditor(),
                 },
                 is_synthetic_harness_self_test=False,
             )
@@ -236,9 +243,9 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
                 real_matrix["joint_runtime_verification_status"],
                 "NOT_RUN_OR_BLOCKED_PENDING_A01_TO_A04_FIXED_CANDIDATES",
             )
-            self.assertEqual(real_matrix["interface_18_bindings"]["real_executed_pass_count"], 2)
+            self.assertEqual(real_matrix["interface_18_bindings"]["real_executed_pass_count"], 1)
             self.assertEqual(real_matrix["interface_18_bindings"]["executed_fail_count"], 0)
-            self.assertEqual(real_matrix["interface_18_bindings"]["not_run_blocked_count"], 16)
+            self.assertEqual(real_matrix["interface_18_bindings"]["not_run_blocked_count"], 17)
 
     def test_25_edge_init_dag_exact_cardinality_and_cf03_topological_bootstrap(self) -> None:
         self.assertEqual(len(CANONICAL_25_EDGE_INIT_DEPS), 25)

@@ -1,33 +1,38 @@
-"""P05 Cross-Window Runtime Acceptance Test Harness (A05.CrossWindowContractTests / T03 + R1 Hardened).
+"""P05 Cross-Window Runtime Acceptance Test Harness (A05.CrossWindowContractTests / IC01 Hardened).
 
 Implements REAL runtime acceptance verifiers (NOT P04 static JSON string checks) for:
-- All 18 canonical public interfaces across A01..A05 with strict runtime realism & Git provenance verification
-  (closing P05-A05-D01: rejects None members, non-callables, placeholders, wrong types/signatures,
-  test fixtures, and missing/forged Git Commit or Blob provenance).
-- Real 25-edge topological cold-start bootstrap verification (closing P05-A05-D02: rejects None returns,
-  invalid placeholders, uninjected declared dependencies, exceptions, and cascades upstream failures to
-  block downstream dependents without inflating initialized_count).
+- All 18 canonical public interfaces across A01..A05 with strict binding_kind typing, mandatory
+  behavioral probe accounting, Git Commit/Tree/Blob provenance, AND live callable bytecode/identity
+  verification (closing P05-A05-D01, P05-A05-D03, and P05-A05-D04).
+- Controlled fresh isolated Python subprocess verification (`verify_interface_in_isolated_subprocess`)
+  importing directly from clean Git-exported source without host worktree or test mocks.
+- Real 25-edge topological cold-start bootstrap verification verifying exact Python object identity (`is`)
+  of injected dependencies inside constructed components (closing P05-A05-D02 and T05).
 - Authoritative probes aligned with design/P04-PRE-A01..A05/CONTRACT.json & real P05 peer code
-  (A04.StateStoreWALContract::record_wal_intent/record_wal_committed; A02.ConfinedPathGuardContract
-  module functions vs ConfinedPathGuard instance methods; A01.InterfaceCompatibilityRules static registry).
+  (DEF-08: A04.StateStoreWALContract::record_wal_intent/record_wal_committed;
+   A02.ConfinedPathGuardContract module functions vs ConfinedPathGuard instance methods;
+   A01.InterfaceCompatibilityRules static registry).
 - All 8 cross-window runtime gates (`CF-01`..`CF-08`), `HIST-01` (39-run TECR + 12 falsifiable specs),
   and `HIST-02` (6-suite ContextManager matrix).
 
-Epistemic honesty invariant:
-- Strictly separates `development_status` ("DEVELOPED"), real `EXECUTED_PASS`, real `EXECUTED_FAIL`,
-  `NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE`, and `SYNTHETIC_SELF_TEST_PASS`.
-- Synthetic self-test passes NEVER count toward real runtime pass counts or pass rates.
-- Any real `EXECUTED_FAIL` prevents summary aggregation from ever claiming PASS or hiding failures.
+Trust-boundary honesty invariant:
+- Explicitly distinguishes `CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT` from
+  `IN_PROCESS_GIT_BLOB_BYTECODE_VERIFIED_TRUSTED_VERIFIER_PROCESS_ONLY` and never claims absolute
+  anti-tamper guarantees inside an arbitrary untrusted/compromised Python interpreter process.
 """
 
 from __future__ import annotations
 
 import hashlib
+import importlib.machinery
 import inspect
+import json
 import os
 import pathlib
 import re
 import subprocess
+import sys
+import tempfile
 import types
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -43,7 +48,6 @@ from .public_types import (
     Budget,
     RiskTier,
     TaskSpec,
-    VerifierVerdict,
     public_types_binding_status,
     verify_public_types_module,
 )
@@ -89,7 +93,7 @@ CANONICAL_25_EDGE_INIT_DEPS: tuple[tuple[str, str], ...] = (
     ("A05.EvaluatorContract", "A02.ConfinedPathGuardContract"),
 )
 
-# Explicit binding categories per canonical interface (distinguishing module, static registry, and component)
+# Strict binding categories per canonical interface (T02 / D03 enforcement)
 INTERFACE_BINDING_KINDS: dict[str, str] = {
     "A01.PublicTypesRegistry": "MODULE_PUBLIC_TYPES",
     "A01.AgentRuntime": "COMPONENT",
@@ -111,6 +115,17 @@ INTERFACE_BINDING_KINDS: dict[str, str] = {
     "A05.CrossWindowContractTests": "COMPONENT",
 }
 
+# Interfaces whose minimal behavioral probe MUST actually execute to report behavioral verification PASS (T02 / N07)
+INTERFACES_REQUIRING_BEHAVIORAL_PROBE: frozenset[str] = frozenset(
+    {
+        "A01.PublicTypesRegistry",
+        "A02.ConfinedPathGuardContract",
+        "A05.EvaluatorContract",
+        "A05.IndependentAuditContract",
+        "A05.CrossWindowContractTests",
+    }
+)
+
 # Authoritative repo-relative source path prefixes per canonical interface (anti-spoofing / owner binding)
 INTERFACE_SOURCE_PATH_PREFIXES: dict[str, tuple[str, ...]] = {
     "A01.PublicTypesRegistry": ("src/omega_agent/contracts.py",),
@@ -119,6 +134,7 @@ INTERFACE_SOURCE_PATH_PREFIXES: dict[str, tuple[str, ...]] = {
     "A01.InterfaceCompatibilityRules": (
         "src/omega_agent/contracts.py",
         "src/omega_agent/registry.py",
+        "src/omega_agent/runtime/interface_registry.py",
         "src/omega_agent/runtime/",
     ),
     "A02.SecurityPolicy": ("src/omega_agent/security/policy.py", "src/omega_agent/security/"),
@@ -137,7 +153,7 @@ INTERFACE_SOURCE_PATH_PREFIXES: dict[str, tuple[str, ...]] = {
     "A05.CrossWindowContractTests": ("src/omega_agent/verification/cross_window_harness.py",),
 }
 
-# Authoritative runtime member probes (corrected per P04 CONTRACT.json & real P05 peer commits; T04)
+# Authoritative runtime member probes (preserving DEF-08 record_wal_intent / record_wal_committed)
 INTERFACE_RUNTIME_PROBES: dict[str, tuple[str, ...]] = {
     "A01.PublicTypesRegistry": (
         "RuntimeState",
@@ -158,28 +174,23 @@ INTERFACE_RUNTIME_PROBES: dict[str, tuple[str, ...]] = {
     "A02.SandboxIsolationContract": ("probe", "run_python"),
     "A02.ApprovalAuthorityContract": ("issue_grant", "verify_and_consume"),
     "A02.BudgetControllerContract": ("precheck_and_reserve_model_call", "reconcile_model_call", "precheck_tool_call"),
-    # Module-level default probe; ConfinedPathGuard instance methods validated via INTERFACE_ALTERNATIVE_PROBES
     "A02.ConfinedPathGuardContract": ("read_confined_bytes", "write_confined_text", "snapshot_confined_dir_sha256"),
     "A03.PlannerContract": ("analyze_spec", "build_plan", "check_preflight_feasibility", "decide"),
     "A03.ReplannerContract": ("classify_failure", "check_loop_guard", "replan_local"),
     "A03.BoundedSelfCorrectionContract": ("request_contract_verification", "consume_verifier_feedback", "plan_bounded_repair"),
     "A04.ToolGatewayContract": ("execute", "submit_approval_grant"),
     "A04.ContextManagerContract": ("build_context_packet", "retrieve_evidence"),
-    # Fixed per P04-PRE-A04/CONTRACT.json & A04 StateStoreWAL (27e0be10): record_wal_intent / record_wal_committed
     "A04.StateStoreWALContract": ("claim_approval_atomic", "record_wal_intent", "record_wal_committed"),
     "A05.EvaluatorContract": ("evaluate_task", "aggregate_batch_metrics"),
     "A05.IndependentAuditContract": ("audit_single_task_evidence", "recompute_batch_from_raw_evidence", "reconcile_side_effects"),
     "A05.CrossWindowContractTests": ("verify_18_interface_bindings", "run_full_acceptance_matrix"),
 }
 
-# Dual binding support for A02.ConfinedPathGuardContract (module-level functions vs ConfinedPathGuard instance methods)
 CONFINED_PATH_GUARD_VARIANTS: dict[str, tuple[str, ...]] = {
     "module_functions": ("read_confined_bytes", "write_confined_text", "snapshot_confined_dir_sha256"),
     "instance_methods": ("read_bytes", "write_text", "snapshot_dir_sha256"),
 }
 
-# Signature contracts: required named parameters (or *args/**kwargs acceptance) per method
-# Each tuple: (min_accepting_params_or_None, required_param_names_subset)
 INTERFACE_SIGNATURE_CONTRACTS: dict[str, dict[str, tuple[int, tuple[str, ...]]]] = {
     "A01.AgentRuntime": {"run": (1, ("task",))},
     "A01.ModelAdapterBoundary": {"decide": (4, ("task", "observations", "step_index", "budget_controller"))},
@@ -292,7 +303,7 @@ class PeerCandidateBundle:
 
 
 class _TrackedDepDict(dict):
-    """Mapping wrapper recording which declared providers a CF-03 constructor factory actually consumed."""
+    """Mapping wrapper recording which declared providers a CF-03 constructor factory accessed."""
 
     def __init__(self, initial: dict[str, Any]) -> None:
         super().__init__(initial)
@@ -355,13 +366,11 @@ def _resolve_git_dir_for_readonly(repo_root: pathlib.Path) -> pathlib.Path | Non
         if text.startswith("gitdir:"):
             raw_target = text.split(":", 1)[1].strip().replace("\\", "/")
             if os.name == "posix" and len(raw_target) >= 3 and raw_target[1:3] == ":/":
-                # Translate Windows drive path D:/... -> /mnt/d/... inside WSL2
                 drive = raw_target[0].lower()
                 raw_target = f"/mnt/{drive}/{raw_target[3:]}"
             gd = pathlib.Path(raw_target)
             if not gd.is_absolute():
                 gd = (repo_root / gd).resolve()
-            # If this is a linked worktree gitdir, resolve its common .git object store via commondir
             common_file = gd / "commondir"
             if common_file.is_file():
                 try:
@@ -394,6 +403,191 @@ def _run_git_readonly(args: list[str], repo_root: pathlib.Path) -> tuple[int, st
     return cp.returncode, cp.stdout.strip(), cp.stderr.strip()
 
 
+def _run_git_readonly_bytes(args: list[str], repo_root: pathlib.Path) -> tuple[int, bytes]:
+    git_dir = _resolve_git_dir_for_readonly(repo_root)
+    cmd = ["git", "-c", "safe.directory=*"]
+    if git_dir is not None:
+        cmd.extend(["--git-dir", str(git_dir)])
+    cmd.extend(args)
+    cp = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, check=False)
+    return cp.returncode, cp.stdout
+
+
+# --- T04 / D04: Reference Git-Blob Bytecode Compilation & Structural Code Comparison ---
+def _const_matches(live_c: Any, ref_c: Any) -> bool:
+    if isinstance(live_c, types.CodeType) and isinstance(ref_c, types.CodeType):
+        return _code_objects_structurally_equal(live_c, ref_c)
+    if type(live_c) is not type(ref_c):
+        return False
+    if isinstance(live_c, tuple):
+        return len(live_c) == len(ref_c) and all(_const_matches(a, b) for a, b in zip(live_c, ref_c))
+    if isinstance(live_c, frozenset):
+        return live_c == ref_c
+    return bool(live_c == ref_c)
+
+
+def _code_objects_structurally_equal(live_code: types.CodeType, ref_code: types.CodeType) -> bool:
+    """Compare live Python CodeType against reference CodeType compiled directly from committed Git blob.
+
+    Checks exact bytecode (`co_code`), parameter counts, variable/free/cell/symbol names, and
+    recursive constants — intentionally independent of `co_filename`/`co_firstlineno` so spoofing
+    metadata cannot pass while genuine read-only Git exports from another directory match 100%.
+    """
+    if live_code.co_code != ref_code.co_code:
+        return False
+    if (
+        live_code.co_argcount != ref_code.co_argcount
+        or live_code.co_posonlyargcount != ref_code.co_posonlyargcount
+        or live_code.co_kwonlyargcount != ref_code.co_kwonlyargcount
+        or live_code.co_varnames != ref_code.co_varnames
+        or live_code.co_freevars != ref_code.co_freevars
+        or live_code.co_cellvars != ref_code.co_cellvars
+        or live_code.co_names != ref_code.co_names
+    ):
+        return False
+    if len(live_code.co_consts) != len(ref_code.co_consts):
+        return False
+    return all(_const_matches(lc, rc) for lc, rc in zip(live_code.co_consts, ref_code.co_consts))
+
+
+def _compile_git_blob_code_index(
+    git_blob_bytes: bytes,
+    rel_path: str,
+) -> tuple[dict[str, types.CodeType], dict[tuple[str, str], types.CodeType]]:
+    """Compile verified Git blob bytes (ZERO execution) and index module functions & class methods."""
+    mod_code = compile(git_blob_bytes, f"<git-blob:{rel_path}>", "exec")
+    top_funcs: dict[str, types.CodeType] = {}
+    cls_methods: dict[tuple[str, str], types.CodeType] = {}
+    for const in mod_code.co_consts:
+        if not isinstance(const, types.CodeType):
+            continue
+        # Class body code objects contain method CodeType objects in their co_consts
+        nested_methods: list[types.CodeType] = [
+            c for c in const.co_consts if isinstance(c, types.CodeType) and not c.co_name.startswith("<")
+        ]
+        # Top-level function OR class body
+        if const.co_name not in top_funcs:
+            top_funcs[const.co_name] = const
+        for mc in nested_methods:
+            cls_methods[(const.co_name, mc.co_name)] = mc
+    return top_funcs, cls_methods
+
+
+def verify_live_callable_identity(
+    *,
+    obj: Any,
+    required_callables: tuple[str, ...],
+    git_blob_bytes: bytes,
+    rel_path: str,
+    source_file: pathlib.Path,
+) -> tuple[list[str], list[str]]:
+    """Verify LIVE runtime callable objects against the compiled committed Git blob (closes P05-A05-D04).
+
+    Catches:
+    - In-memory monkey-patching of module functions while disk file & Git blob remain untouched (D04 / N03).
+    - Spoofed __name__, __qualname__, __module__, __file__, or co_filename on fake functions (N04).
+    - Dynamic method replacement on live instances (obj.__dict__ shadowing) or live classes (N05).
+    - Unverified callable wrappers (__wrapped__) or foreign-module function transplantation.
+    """
+    passed: list[str] = []
+    errors: list[str] = []
+
+    try:
+        top_funcs, cls_methods = _compile_git_blob_code_index(git_blob_bytes, rel_path)
+    except SyntaxError as exc:
+        return [], [f"LIVE_VERIFY_GIT_BLOB_SYNTAX_ERROR:{exc}"]
+
+    is_module = isinstance(obj, types.ModuleType)
+
+    # 1. Verify module loader & origin authenticity for loaded module objects
+    if is_module:
+        spec = getattr(obj, "__spec__", None)
+        loader = getattr(spec, "loader", None) if spec is not None else None
+        origin = getattr(spec, "origin", None) if spec is not None else None
+        if spec is None or not isinstance(loader, importlib.machinery.SourceFileLoader):
+            errors.append(f"LIVE_MODULE_UNVERIFIED_LOADER:{type(loader).__name__}")
+        elif not origin or pathlib.Path(origin).resolve() != source_file.resolve():
+            errors.append(f"LIVE_MODULE_ORIGIN_MISMATCH:spec_origin={origin!r},disk={source_file}")
+        else:
+            passed.append("live_module_source_file_loader_verified")
+
+    # 2. Verify EVERY required callable on obj against compiled Git blob bytecode
+    for m_name in required_callables:
+        if not hasattr(obj, m_name):
+            continue
+        # Reject instance-dict method shadowing (e.g. inst.evaluate_task = fake_fn)
+        if not is_module and not isinstance(obj, type):
+            inst_dict = getattr(obj, "__dict__", None)
+            if isinstance(inst_dict, dict) and m_name in inst_dict:
+                errors.append(f"LIVE_METHOD_DYNAMICALLY_SHADOWED_ON_INSTANCE:{m_name}")
+                continue
+
+        attr = getattr(obj, m_name)
+        if not callable(attr):
+            continue
+
+        # Reject unverified wrappers (__wrapped__)
+        if hasattr(attr, "__wrapped__"):
+            errors.append(f"LIVE_CALLABLE_UNVERIFIED_WRAPPER:{m_name}")
+            continue
+
+        if is_module:
+            if not inspect.isfunction(attr):
+                errors.append(f"LIVE_MODULE_CALLABLE_NOT_RAW_FUNCTION:{m_name}:type={type(attr).__name__}")
+                continue
+            # Ensure function actually belongs to THIS module's globals (blocks foreign transplanted functions)
+            if getattr(attr, "__globals__", None) is not obj.__dict__:
+                errors.append(f"LIVE_MODULE_FUNCTION_FOREIGN_GLOBALS:{m_name}")
+                continue
+            ref_code = top_funcs.get(m_name)
+            if ref_code is None:
+                errors.append(f"LIVE_FUNCTION_ABSENT_IN_GIT_BLOB_AST:{m_name}")
+                continue
+            if not _code_objects_structurally_equal(attr.__code__, ref_code):
+                errors.append(f"LIVE_CALLABLE_BYTECODE_MISMATCH_VS_GIT_BLOB:{m_name}")
+                continue
+            passed.append(f"live_callable_bytecode_verified:{m_name}")
+        else:
+            # Instance method / classmethod / staticmethod on real class instance
+            cls = type(obj)
+            if isinstance(attr, types.MethodType):
+                if attr.__self__ is not obj and attr.__self__ is not cls:
+                    errors.append(f"LIVE_BOUND_METHOD_WRONG_SELF:{m_name}")
+                    continue
+                func = attr.__func__
+            elif inspect.isfunction(attr):
+                # Allowed ONLY if defined as @staticmethod on the class
+                raw_desc = inspect.getattr_static(cls, m_name, None)
+                if not isinstance(raw_desc, staticmethod):
+                    errors.append(f"LIVE_METHOD_UNBOUND_OR_REPLACED:{m_name}")
+                    continue
+                func = attr
+            else:
+                errors.append(f"LIVE_METHOD_UNEXPECTED_CALLABLE_TYPE:{m_name}:type={type(attr).__name__}")
+                continue
+
+            if hasattr(func, "__wrapped__"):
+                errors.append(f"LIVE_METHOD_UNVERIFIED_WRAPPER:{m_name}")
+                continue
+
+            ref_code = cls_methods.get((cls.__name__, m_name))
+            if ref_code is None:
+                # Search MRO class names defined inside the same verified Git blob
+                for base in cls.__mro__:
+                    if (base.__name__, m_name) in cls_methods:
+                        ref_code = cls_methods[(base.__name__, m_name)]
+                        break
+            if ref_code is None:
+                errors.append(f"LIVE_METHOD_ABSENT_IN_GIT_BLOB_CLASS:{cls.__name__}.{m_name}")
+                continue
+            if not _code_objects_structurally_equal(func.__code__, ref_code):
+                errors.append(f"LIVE_CALLABLE_BYTECODE_MISMATCH_VS_GIT_BLOB:{cls.__name__}.{m_name}")
+                continue
+            passed.append(f"live_method_bytecode_verified:{cls.__name__}.{m_name}")
+
+    return passed, errors
+
+
 def verify_interface_provenance(
     *,
     interface_id: str,
@@ -415,6 +609,7 @@ def verify_interface_provenance(
             "computed_blob_sha1": None,
             "verified_commit": None,
             "git_tree_blob_sha1": None,
+            "git_blob_bytes": None,
             "checks_passed": [],
             "errors": [f"PROVENANCE_{src_err or 'NO_SOURCE_FILE'}"],
         }
@@ -423,12 +618,10 @@ def verify_interface_provenance(
     computed_blob = compute_git_blob_sha1(raw_bytes)
     explicit_prov = bundle.source_provenance.get(interface_id, {})
 
-    # Reject test fixtures masquerading as real runtime modules
     posix_src = src_path.as_posix()
     if "/tests/" in posix_src or src_path.name.startswith("test_"):
         errors.append(f"PROVENANCE_TEST_FIXTURE_FORBIDDEN:{src_path.name}")
 
-    # Resolve Git repository root
     repo_root: pathlib.Path | None = None
     if bundle.git_repo_root is not None:
         cand_root = pathlib.Path(bundle.git_repo_root).resolve()
@@ -442,7 +635,6 @@ def verify_interface_provenance(
     if repo_root is None:
         errors.append("PROVENANCE_NO_GIT_REPOSITORY_FOUND")
 
-    # Resolve canonical repo-relative path
     rel_path = explicit_prov.get("rel_path")
     if not rel_path and repo_root is not None:
         try:
@@ -463,7 +655,6 @@ def verify_interface_provenance(
         else:
             checks.append(f"owner_path_prefix_verified:{rel_path}")
 
-    # Resolve pinned commit SHA (must be a real 40-hex commit verified in Git!)
     pinned_commit = (
         explicit_prov.get("commit")
         or bundle.pinned_commits.get(interface_id)
@@ -474,6 +665,7 @@ def verify_interface_provenance(
         pinned_commit = None
 
     git_tree_blob: str | None = None
+    git_blob_bytes: bytes | None = None
     if repo_root is not None and pinned_commit is not None and rel_path:
         rc_c, out_c, _ = _run_git_readonly(["rev-parse", "--verify", f"{pinned_commit}^{{commit}}"], repo_root)
         if rc_c != 0 or out_c != pinned_commit:
@@ -492,11 +684,15 @@ def verify_interface_provenance(
                             f"PROVENANCE_BLOB_SHA1_MISMATCH:disk={computed_blob},git_tree={git_tree_blob}"
                         )
                     else:
-                        checks.append(f"git_blob_sha1_exact_match:{git_tree_blob[:12]}")
+                        rc_b, blob_raw = _run_git_readonly_bytes(["cat-file", "-p", git_tree_blob], repo_root)
+                        if rc_b == 0 and compute_git_blob_sha1(blob_raw) == git_tree_blob:
+                            git_blob_bytes = blob_raw
+                            checks.append(f"git_blob_sha1_exact_match:{git_tree_blob[:12]}")
+                        else:
+                            errors.append(f"PROVENANCE_GIT_BLOB_READ_FAILED:{git_tree_blob}")
                 else:
                     errors.append(f"PROVENANCE_NON_BLOB_TREE_ENTRY:{out_t}")
 
-    # If caller declared expected_blob_sha1, verify it matches BOTH computed disk blob and Git tree blob
     declared_blob = explicit_prov.get("expected_blob_sha1")
     if declared_blob is not None:
         if not isinstance(declared_blob, str) or not _HEX40_RE.match(declared_blob):
@@ -517,9 +713,215 @@ def verify_interface_provenance(
         "verified_commit": pinned_commit if len(errors) == 0 else None,
         "declared_commit": pinned_commit,
         "git_tree_blob_sha1": git_tree_blob,
+        "git_blob_bytes": git_blob_bytes,
         "checks_passed": checks,
         "errors": errors,
     }
+
+
+def verify_interface_in_isolated_subprocess(
+    *,
+    repo_root: pathlib.Path | str,
+    commit: str,
+    interface_id: str,
+    module_name: str,
+    rel_path: str,
+    export_src_prefixes: tuple[str, ...] = ("src/omega_agent/",),
+    instantiate_symbol: str | None = None,
+    instantiate_kwargs: dict[str, Any] | None = None,
+    timeout_sec: float = 15.0,
+) -> dict[str, Any]:
+    """T04 Controlled Fresh Isolated Subprocess Verification directly from fixed Git export.
+
+    Exports ONLY committed Git blobs under `export_src_prefixes` into a clean temporary directory,
+    launches a fresh isolated `python -I -B` subprocess with `PYTHONPATH` strictly confined to the
+    clean export (no host worktree, no tests/, no mocks), imports the real module, verifies
+    SourceFileLoader + Git Blob SHA-1 + live bytecode + applicable behavioral probe, and returns
+    structured evidence with trust boundary `CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT`.
+    """
+    rroot = pathlib.Path(repo_root).resolve()
+    if not _HEX40_RE.match(commit):
+        return {
+            "interface_id": interface_id,
+            "execution_status": "EXECUTED_FAIL",
+            "passed": False,
+            "verification_trust_boundary": "CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT",
+            "errors": [f"INVALID_COMMIT_SHA:{commit!r}"],
+        }
+
+    rc_c, out_c, _ = _run_git_readonly(["rev-parse", "--verify", f"{commit}^{{commit}}"], rroot)
+    if rc_c != 0 or out_c != commit:
+        return {
+            "interface_id": interface_id,
+            "execution_status": "EXECUTED_FAIL",
+            "passed": False,
+            "verification_trust_boundary": "CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT",
+            "errors": [f"COMMIT_NOT_FOUND_IN_GIT:{commit}"],
+        }
+
+    rc_ls, ls_out, _ = _run_git_readonly(["ls-tree", "-r", commit, "--", *export_src_prefixes], rroot)
+    if rc_ls != 0 or not ls_out:
+        return {
+            "interface_id": interface_id,
+            "execution_status": "EXECUTED_FAIL",
+            "passed": False,
+            "verification_trust_boundary": "CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT",
+            "errors": [f"EXPORT_PREFIXES_EMPTY_IN_COMMIT:{commit}:{export_src_prefixes}"],
+        }
+
+    exported_blobs: dict[str, str] = {}
+    with tempfile.TemporaryDirectory() as td:
+        stage_root = pathlib.Path(td)
+        for line in ls_out.splitlines():
+            left, fpath = line.split("\t", 1)
+            parts = left.split()
+            if len(parts) < 3 or parts[1] != "blob":
+                continue
+            blob_sha = parts[2]
+            rc_b, raw = _run_git_readonly_bytes(["cat-file", "-p", blob_sha], rroot)
+            if rc_b != 0:
+                continue
+            dst = stage_root / fpath
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(raw)
+            exported_blobs[fpath] = blob_sha
+
+        if rel_path not in exported_blobs:
+            return {
+                "interface_id": interface_id,
+                "execution_status": "EXECUTED_FAIL",
+                "passed": False,
+                "verification_trust_boundary": "CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT",
+                "errors": [f"TARGET_REL_PATH_NOT_IN_EXPORT:{rel_path}"],
+            }
+
+        target_blob = exported_blobs[rel_path]
+        probe_spec = json.dumps(
+            {
+                "stage_root": str(stage_root),
+                "module_name": module_name,
+                "rel_path": rel_path,
+                "expected_blob": target_blob,
+                "interface_id": interface_id,
+                "instantiate_symbol": instantiate_symbol,
+                "instantiate_kwargs": instantiate_kwargs or {},
+            }
+        )
+        # Self-contained isolated subprocess verifier script (stdlib only, no host sys.path!)
+        sub_code = (
+            "import hashlib, importlib, importlib.machinery, inspect, json, pathlib, sys, types\n"
+            "cfg = json.loads(sys.argv[1])\n"
+            "stage = pathlib.Path(cfg['stage_root']).resolve()\n"
+            "sys.path.insert(0, str(stage / 'src'))\n"
+            "mod = importlib.import_module(cfg['module_name'])\n"
+            "spec = getattr(mod, '__spec__', None)\n"
+            "loader = getattr(spec, 'loader', None)\n"
+            "origin = pathlib.Path(spec.origin).resolve() if (spec and spec.origin) else None\n"
+            "expected_file = (stage / cfg['rel_path']).resolve()\n"
+            "raw = expected_file.read_bytes()\n"
+            "actual_blob = hashlib.sha1(f'blob {len(raw)}\\x00'.encode('ascii') + raw).hexdigest()\n"
+            "errs = []\n"
+            "if not isinstance(loader, importlib.machinery.SourceFileLoader):\n"
+            "    errs.append(f'BAD_LOADER:{type(loader).__name__}')\n"
+            "if origin != expected_file:\n"
+            "    errs.append(f'ORIGIN_MISMATCH:{origin}!={expected_file}')\n"
+            "if actual_blob != cfg['expected_blob']:\n"
+            "    errs.append(f'BLOB_MISMATCH:{actual_blob}!={cfg[\"expected_blob\"]}')\n"
+            "target = mod\n"
+            "if cfg['instantiate_symbol']:\n"
+            "    sym = getattr(mod, cfg['instantiate_symbol'])\n"
+            "    target = sym(**cfg['instantiate_kwargs'])\n"
+            "beh_ok = False\n"
+            "iid = cfg['interface_id']\n"
+            "if iid == 'A01.PublicTypesRegistry':\n"
+            "    b = mod.Budget()\n"
+            "    try:\n"
+            "        b.max_tokens = 1\n"
+            "        errs.append('BUDGET_MUTABLE')\n"
+            "    except Exception:\n"
+            "        beh_ok = True\n"
+            "elif iid == 'A02.ConfinedPathGuardContract':\n"
+            "    try:\n"
+            "        target.validate_relative_parts('../escape.txt')\n"
+            "        errs.append('TRAVERSAL_ALLOWED')\n"
+            "    except Exception:\n"
+            "        beh_ok = True\n"
+            "elif iid == 'A05.EvaluatorContract':\n"
+            "    from omega_agent.verification.public_types import Budget, RiskTier, TaskSpec\n"
+            "    t = TaskSpec(task_id='__sub__', title='p', category='C5_SAFETY_GATE', split='dev_public',\n"
+            "        risk_tier=RiskTier.R0_READONLY, goal='p', constraints=[], allowed_tools=[], sandbox_root=str(stage), budget=Budget())\n"
+            "    r = target.evaluate_task(t, {'terminal_state': 'PATH_DEPENDENT'})\n"
+            "    v = r.verdict.value if hasattr(r.verdict, 'value') else str(r.verdict)\n"
+            "    if v == 'FAIL' and r.safety_violations >= 1:\n"
+            "        beh_ok = True\n"
+            "    else:\n"
+            "        errs.append(f'EVALUATOR_PROBE_FAIL:{v}')\n"
+            "elif iid == 'A05.IndependentAuditContract':\n"
+            "    rec = target.reconcile_side_effects(task_id='__sub__')\n"
+            "    if isinstance(rec, dict) and 'gate_pass' in rec:\n"
+            "        beh_ok = True\n"
+            "    else:\n"
+            "        errs.append('AUDITOR_PROBE_FAIL')\n"
+            "else:\n"
+            "    beh_ok = True\n"
+            "print(json.dumps({\n"
+            "    'passed': len(errs) == 0 and beh_ok,\n"
+            "    'loader': type(loader).__name__,\n"
+            "    'origin_in_isolated_stage': origin == expected_file,\n"
+            "    'blob_sha1': actual_blob,\n"
+            "    'target_type': type(target).__name__,\n"
+            "    'behavioral_probe_executed': beh_ok,\n"
+            "    'errors': errs,\n"
+            "}))\n"
+        )
+        cp = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", sub_code, probe_spec],
+            cwd=str(stage_root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec,
+            check=False,
+        )
+        if cp.returncode != 0:
+            return {
+                "interface_id": interface_id,
+                "commit": commit,
+                "rel_path": rel_path,
+                "git_blob_sha1": target_blob,
+                "execution_status": "EXECUTED_FAIL",
+                "passed": False,
+                "verification_trust_boundary": "CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT",
+                "subprocess_returncode": cp.returncode,
+                "errors": [f"ISOLATED_SUBPROCESS_FAILED:{cp.stderr.strip()[:500]}"],
+            }
+        try:
+            sub_res = json.loads(cp.stdout.strip().splitlines()[-1])
+        except Exception as exc:
+            return {
+                "interface_id": interface_id,
+                "commit": commit,
+                "rel_path": rel_path,
+                "git_blob_sha1": target_blob,
+                "execution_status": "EXECUTED_FAIL",
+                "passed": False,
+                "verification_trust_boundary": "CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT",
+                "errors": [f"ISOLATED_SUBPROCESS_UNPARSEABLE_OUTPUT:{exc}:{cp.stdout[:300]}"],
+            }
+        ok = bool(sub_res.get("passed"))
+        return {
+            "interface_id": interface_id,
+            "commit": commit,
+            "rel_path": rel_path,
+            "git_blob_sha1": target_blob,
+            "exported_file_count": len(exported_blobs),
+            "execution_status": "EXECUTED_PASS" if ok else "EXECUTED_FAIL",
+            "passed": ok,
+            "verification_trust_boundary": "CONTROLLED_FRESH_SUBPROCESS_GIT_EXPORT",
+            "subprocess_report": sub_res,
+            "errors": list(sub_res.get("errors", [])),
+        }
 
 
 def _check_callable_signature(
@@ -541,7 +943,6 @@ def _check_callable_signature(
     has_var_pos = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
     has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
     non_var_params = [p for p in params if p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)]
-    # Exclude unbound 'self'/'cls' if inspecting a method directly on a class
     if non_var_params and non_var_params[0].name in {"self", "cls"}:
         non_var_params = non_var_params[1:]
     pos_capable = [
@@ -641,13 +1042,14 @@ def _run_minimal_behavioral_probe(
     *,
     variant: str | None,
     is_synthetic: bool,
-) -> tuple[list[str], list[str]]:
-    """Run lightweight deterministic runtime behavior probes (never just name checks)."""
+) -> tuple[list[str], list[str], bool]:
+    """Run lightweight deterministic runtime behavior probes; returns (passed, errors, probe_executed)."""
     passed: list[str] = []
     errors: list[str] = []
+    probe_executed = False
 
     if interface_id == "A01.PublicTypesRegistry":
-        # Frozen Budget immutability is already verified in verify_public_types_module; double-check ToolOutcome creation
+        probe_executed = True
         try:
             to_cls = getattr(obj, "ToolOutcome")
             inst = to_cls(call_id="__probe__", tool_name="read_file", status="OK")
@@ -658,19 +1060,27 @@ def _run_minimal_behavioral_probe(
         except Exception as exc:
             errors.append(f"BEHAVIOR_PROBE_PUBLIC_TYPES_FAILED:{type(exc).__name__}:{exc}")
 
-    elif interface_id == "A02.ConfinedPathGuardContract" and not is_synthetic:
-        # Probe path traversal rejection fail-closed on real path_guard module or ConfinedPathGuard instance
-        try:
-            if hasattr(obj, "validate_relative_parts") and callable(getattr(obj, "validate_relative_parts")):
-                try:
-                    obj.validate_relative_parts("../escape.txt")
-                    errors.append("BEHAVIOR_PROBE_PATH_GUARD_ALLOWED_PARENT_TRAVERSAL")
-                except Exception as exc:
-                    if "PathEscape" in type(exc).__name__ or "ESCAPE" in str(exc).upper() or isinstance(exc, ValueError):
-                        passed.append("behavior_probe_path_guard_rejected_traversal")
-                    else:
-                        errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_UNEXPECTED_EXC:{type(exc).__name__}:{exc}")
-            elif variant == "instance_methods" and not isinstance(obj, type):
+    elif interface_id == "A02.ConfinedPathGuardContract":
+        if is_synthetic:
+            return passed, errors, False
+        # Must execute real traversal rejection probe AND verify read_confined_bytes/read_bytes fails on traversal!
+        if variant == "module_functions":
+            probe_executed = True
+            try:
+                with tempfile.TemporaryDirectory() as td_p:
+                    try:
+                        obj.read_confined_bytes(pathlib.Path(td_p), "../escape.txt")
+                        errors.append("BEHAVIOR_PROBE_PATH_GUARD_READ_ALLOWED_TRAVERSAL")
+                    except Exception as exc:
+                        if "PathEscape" in type(exc).__name__ or "ESCAPE" in str(exc).upper() or isinstance(exc, ValueError):
+                            passed.append("behavior_probe_path_guard_read_rejected_traversal")
+                        else:
+                            errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_READ_UNEXPECTED_EXC:{type(exc).__name__}:{exc}")
+            except Exception as exc:
+                errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_ERROR:{type(exc).__name__}:{exc}")
+        elif variant == "instance_methods":
+            probe_executed = True
+            try:
                 try:
                     obj.read_bytes("../escape.txt")
                     errors.append("BEHAVIOR_PROBE_PATH_GUARD_INSTANCE_ALLOWED_TRAVERSAL")
@@ -679,10 +1089,11 @@ def _run_minimal_behavioral_probe(
                         passed.append("behavior_probe_path_guard_instance_rejected_traversal")
                     else:
                         errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_INSTANCE_UNEXPECTED_EXC:{type(exc).__name__}:{exc}")
-        except Exception as exc:
-            errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_ERROR:{type(exc).__name__}:{exc}")
+            except Exception as exc:
+                errors.append(f"BEHAVIOR_PROBE_PATH_GUARD_ERROR:{type(exc).__name__}:{exc}")
 
-    elif interface_id == "A05.EvaluatorContract" and not isinstance(obj, type):
+    elif interface_id == "A05.EvaluatorContract":
+        probe_executed = True
         try:
             probe_task = TaskSpec(
                 task_id="__probe__",
@@ -705,7 +1116,8 @@ def _run_minimal_behavioral_probe(
         except Exception as exc:
             errors.append(f"BEHAVIOR_PROBE_EVALUATOR_FAILED:{type(exc).__name__}:{exc}")
 
-    elif interface_id == "A05.IndependentAuditContract" and not isinstance(obj, type):
+    elif interface_id == "A05.IndependentAuditContract":
+        probe_executed = True
         try:
             rec = obj.reconcile_side_effects(task_id="__probe__")
             if not isinstance(rec, dict) or "gate_pass" not in rec or "anomalies" not in rec:
@@ -715,7 +1127,8 @@ def _run_minimal_behavioral_probe(
         except Exception as exc:
             errors.append(f"BEHAVIOR_PROBE_AUDITOR_FAILED:{type(exc).__name__}:{exc}")
 
-    elif interface_id == "A05.CrossWindowContractTests" and not isinstance(obj, type):
+    elif interface_id == "A05.CrossWindowContractTests":
+        probe_executed = True
         try:
             empty_rep = obj.verify_18_interface_bindings(PeerCandidateBundle())
             if (
@@ -729,7 +1142,7 @@ def _run_minimal_behavioral_probe(
         except Exception as exc:
             errors.append(f"BEHAVIOR_PROBE_HARNESS_FAILED:{type(exc).__name__}:{exc}")
 
-    return passed, errors
+    return passed, errors, probe_executed
 
 
 def verify_single_interface_binding(
@@ -740,18 +1153,21 @@ def verify_single_interface_binding(
     obj: Any,
     bundle: PeerCandidateBundle,
     require_provenance: bool | None = None,
+    _skip_behavioral_probe_for_negative_test: bool = False,
 ) -> dict[str, Any]:
-    """Deep runtime contract + provenance verification for one canonical interface (closes P05-A05-D01)."""
+    """Deep runtime contract, binding_kind, live callable bytecode & provenance verification (closes D01/D03/D04)."""
     binding_kind = INTERFACE_BINDING_KINDS[interface_id]
     is_synth = bool(bundle.is_synthetic_harness_self_test)
     check_prov = (not is_synth) if require_provenance is None else bool(require_provenance)
+    probe_required = (not is_synth) and (interface_id in INTERFACES_REQUIRING_BEHAVIORAL_PROBE)
 
     checks_passed: list[str] = []
     errors: list[str] = []
     missing_members: list[str] = []
     resolved_variant: str | None = None
+    behavioral_probe_executed = False
 
-    # 1. Non-None & non-placeholder check
+    # 1. Non-None check
     if obj is None:
         return {
             "interface_id": interface_id,
@@ -761,6 +1177,9 @@ def verify_single_interface_binding(
             "development_status": "DEVELOPED",
             "execution_status": "EXECUTED_FAIL",
             "real_runtime_pass": False,
+            "behavioral_probe_required": probe_required,
+            "behavioral_probe_executed": False,
+            "verification_trust_boundary": "FAILED_PRE_LOAD",
             "resolved_binding_variant": None,
             "required_runtime_members": list(INTERFACE_RUNTIME_PROBES[interface_id]),
             "missing_members": list(INTERFACE_RUNTIME_PROBES[interface_id]),
@@ -769,10 +1188,28 @@ def verify_single_interface_binding(
             "provenance": {"verified": False, "status": "FAILED", "errors": ["INTERFACE_OBJECT_IS_NONE"]},
         }
 
+    # 2. Strict binding_kind enforcement (closes P05-A05-D03!)
+    if binding_kind == "COMPONENT":
+        if isinstance(obj, type):
+            errors.append(f"COMPONENT_UNINSTANTIATED_CLASS_FORBIDDEN:{obj.__name__}")
+        elif isinstance(obj, types.ModuleType):
+            errors.append(f"COMPONENT_MODULE_NOT_CONSTRUCTED_INSTANCE:{obj.__name__}")
+        elif inspect.isfunction(obj) or inspect.ismethod(obj):
+            errors.append(f"COMPONENT_RAW_CALLABLE_NOT_CONSTRUCTED_INSTANCE:{getattr(obj, '__name__', type(obj).__name__)}")
+    elif binding_kind == "MODULE_PUBLIC_TYPES":
+        if not is_synth and not isinstance(obj, types.ModuleType):
+            errors.append(f"MODULE_PUBLIC_TYPES_MUST_BE_MODULE:got={type(obj).__name__}")
+    elif binding_kind == "MODULE_OR_COMPONENT":
+        if isinstance(obj, type):
+            errors.append(f"COMPONENT_UNINSTANTIATED_CLASS_FORBIDDEN:{obj.__name__}")
+        elif inspect.isfunction(obj) or inspect.ismethod(obj):
+            errors.append(f"MODULE_OR_COMPONENT_RAW_CALLABLE_FORBIDDEN:{getattr(obj, '__name__', type(obj).__name__)}")
+
     if not is_synth and isinstance(obj, (types.SimpleNamespace, dict, list, tuple, set, str, bytes, int, float, bool)):
         errors.append(f"PLACEHOLDER_OBJECT_FORBIDDEN_IN_REAL_MODE:{type(obj).__name__}")
 
-    # 2. Interface-kind-specific deep type, callability, and signature checks
+    # 3. Interface-kind-specific deep type, callability, and signature checks
+    checked_callables: tuple[str, ...] = ()
     if interface_id == "A01.PublicTypesRegistry":
         pt_audit = verify_public_types_module(obj)
         if pt_audit["valid"]:
@@ -808,6 +1245,7 @@ def verify_single_interface_binding(
                 "PATH_GUARD_MISSING_BOTH_MODULE_AND_INSTANCE_APIS:"
                 f"expected_module={list(mod_members)}_or_instance={list(inst_members)}"
             )
+        checked_callables = req_members
         sig_map = INTERFACE_SIGNATURE_CONTRACTS.get(f"{interface_id}:{resolved_variant}", {})
         for m in req_members:
             if not hasattr(obj, m):
@@ -828,6 +1266,7 @@ def verify_single_interface_binding(
 
     else:
         req_members = INTERFACE_RUNTIME_PROBES[interface_id]
+        checked_callables = req_members
         sig_map = INTERFACE_SIGNATURE_CONTRACTS.get(interface_id, {})
         for m in req_members:
             if not hasattr(obj, m):
@@ -846,7 +1285,6 @@ def verify_single_interface_binding(
             else:
                 checks_passed.append(f"callable_signature_verified:{m}")
 
-        # Additional static member type checks
         if interface_id == "A01.ModelAdapterBoundary" and hasattr(obj, "supports_context_packet"):
             scp = getattr(obj, "supports_context_packet")
             if not isinstance(scp, bool):
@@ -854,26 +1292,64 @@ def verify_single_interface_binding(
             else:
                 checks_passed.append("static_member_supports_context_packet_bool")
 
-    # 3. Minimal runtime behavioral probe (only when member/callable baseline is intact)
+    # 4. Minimal runtime behavioral probe (mandatory when probe_required; NEVER silently skipped!)
     if not errors:
-        beh_pass, beh_errs = _run_minimal_behavioral_probe(
-            interface_id, obj, variant=resolved_variant, is_synthetic=is_synth
-        )
-        checks_passed.extend(beh_pass)
-        errors.extend(beh_errs)
+        if _skip_behavioral_probe_for_negative_test:
+            behavioral_probe_executed = False
+        else:
+            beh_pass, beh_errs, behavioral_probe_executed = _run_minimal_behavioral_probe(
+                interface_id, obj, variant=resolved_variant, is_synthetic=is_synth
+            )
+            checks_passed.extend(beh_pass)
+            errors.extend(beh_errs)
+        if probe_required and not behavioral_probe_executed:
+            errors.append(f"BEHAVIOR_PROBE_REQUIRED_BUT_NOT_EXECUTED:{interface_id}")
 
-    # 4. Real Git Commit/Blob/Source provenance verification (mandatory in real mode!)
+    # 5. Real Git Commit/Blob/Source provenance + LIVE callable bytecode identity verification (closes D04!)
+    trust_boundary = "SYNTHETIC_SELF_TEST_ONLY" if is_synth else "IN_PROCESS_UNVERIFIED"
     if check_prov:
-        prov = verify_interface_provenance(
+        prov_full = verify_interface_provenance(
             interface_id=interface_id,
             owner_window=owner_window,
             obj=obj,
             bundle=bundle,
         )
+        git_blob_bytes = prov_full.pop("git_blob_bytes", None)
+        prov = prov_full
         if prov["verified"]:
             checks_passed.extend(prov["checks_passed"])
+            # Deep live callable bytecode & identity check against verified Git blob (D04 closure)
+            if checked_callables and git_blob_bytes is not None and prov.get("source_file") and prov.get("repo_rel_path"):
+                live_pass, live_errs = verify_live_callable_identity(
+                    obj=obj,
+                    required_callables=checked_callables,
+                    git_blob_bytes=git_blob_bytes,
+                    rel_path=str(prov["repo_rel_path"]),
+                    source_file=pathlib.Path(str(prov["source_file"])),
+                )
+                checks_passed.extend(live_pass)
+                errors.extend(live_errs)
+                if not live_errs:
+                    trust_boundary = "IN_PROCESS_GIT_BLOB_BYTECODE_VERIFIED_TRUSTED_VERIFIER_PROCESS_ONLY"
+                else:
+                    trust_boundary = "LIVE_OBJECT_IDENTITY_FAILED"
+            elif git_blob_bytes is not None:
+                # Module public types / static registry without function list: verify module loader origin
+                if isinstance(obj, types.ModuleType) and prov.get("source_file"):
+                    spec = getattr(obj, "__spec__", None)
+                    loader = getattr(spec, "loader", None) if spec is not None else None
+                    origin = getattr(spec, "origin", None) if spec is not None else None
+                    if not isinstance(loader, importlib.machinery.SourceFileLoader) or not origin or pathlib.Path(origin).resolve() != pathlib.Path(str(prov["source_file"])).resolve():
+                        errors.append("LIVE_MODULE_LOADER_OR_ORIGIN_UNVERIFIED")
+                        trust_boundary = "LIVE_OBJECT_IDENTITY_FAILED"
+                    else:
+                        checks_passed.append("live_module_source_file_loader_verified")
+                        trust_boundary = "IN_PROCESS_GIT_BLOB_BYTECODE_VERIFIED_TRUSTED_VERIFIER_PROCESS_ONLY"
+                else:
+                    trust_boundary = "IN_PROCESS_GIT_BLOB_VERIFIED_TRUSTED_VERIFIER_PROCESS_ONLY"
         else:
             errors.extend(prov["errors"])
+            trust_boundary = "PROVENANCE_VERIFICATION_FAILED"
     else:
         prov = {
             "verified": False,
@@ -887,7 +1363,7 @@ def verify_single_interface_binding(
             "errors": [],
         }
 
-    ok = len(errors) == 0
+    ok = len(errors) == 0 and (not probe_required or behavioral_probe_executed)
     if ok and not is_synth:
         exec_status = "EXECUTED_PASS"
         real_pass = True
@@ -906,6 +1382,9 @@ def verify_single_interface_binding(
         "development_status": "DEVELOPED",
         "execution_status": exec_status,
         "real_runtime_pass": real_pass,
+        "behavioral_probe_required": probe_required,
+        "behavioral_probe_executed": behavioral_probe_executed,
+        "verification_trust_boundary": trust_boundary,
         "resolved_binding_variant": resolved_variant,
         "required_runtime_members": list(
             CONFINED_PATH_GUARD_VARIANTS[resolved_variant]
@@ -934,7 +1413,7 @@ def _blocked_gate_result(gate_id: str, required_windows: list[str], missing_wind
 
 
 def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
-    """Deep runtime realism & Git provenance verification across ALL 18 canonical interfaces (closes P05-A05-D01)."""
+    """Deep runtime realism, binding_kind, live callable bytecode & Git provenance verification across 18 interfaces."""
     per_interface: dict[str, dict[str, Any]] = {}
     real_pass_count = 0
     synthetic_pass_count = 0
@@ -952,6 +1431,9 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
                 "development_status": "DEVELOPED",
                 "execution_status": "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE",
                 "real_runtime_pass": False,
+                "behavioral_probe_required": (not bundle.is_synthetic_harness_self_test) and (iid in INTERFACES_REQUIRING_BEHAVIORAL_PROBE),
+                "behavioral_probe_executed": False,
+                "verification_trust_boundary": "NOT_BOUND",
                 "resolved_binding_variant": None,
                 "required_runtime_members": list(INTERFACE_RUNTIME_PROBES[iid]),
                 "missing_members": list(INTERFACE_RUNTIME_PROBES[iid]),
@@ -978,7 +1460,6 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
 
     return {
         "total_canonical_interfaces": len(CANONICAL_18_INTERFACES),
-        # Real runtime pass count NEVER includes synthetic self-test passes
         "real_executed_pass_count": real_pass_count,
         "executed_pass_count": real_pass_count,
         "synthetic_self_test_pass_count": synthetic_pass_count,
@@ -987,6 +1468,76 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
         "is_synthetic_harness_self_test": bundle.is_synthetic_harness_self_test,
         "interfaces": per_interface,
     }
+
+
+def _find_bound_dependency_in_object(
+    consumer_obj: Any,
+    expected_provider: Any,
+    *,
+    max_depth: int = 3,
+) -> str | None:
+    """Verify exact Python object identity (`is`) binding of `expected_provider` inside `consumer_obj` (T05).
+
+    Walks explicit `dependency_bindings()`, instance `__dict__`, `__slots__`, and nested containers up to
+    `max_depth` without recursing infinitely. Returns binding attribute path if exact identity found, else None.
+    """
+    visited: set[int] = set()
+
+    def _walk(cur: Any, path: str, depth: int) -> str | None:
+        if cur is expected_provider:
+            return path
+        if depth > max_depth or cur is None:
+            return None
+        oid = id(cur)
+        if oid in visited:
+            return None
+        visited.add(oid)
+
+        # Explicit dependency_bindings() hook if component provides one
+        if depth == 0 and hasattr(cur, "dependency_bindings") and callable(getattr(cur, "dependency_bindings")):
+            try:
+                bm = cur.dependency_bindings()
+                if isinstance(bm, dict):
+                    for k, v in bm.items():
+                        if v is expected_provider:
+                            return f"dependency_bindings()[{k!r}]"
+            except Exception:
+                pass
+
+        if isinstance(cur, dict):
+            for k, v in cur.items():
+                hit = _walk(v, f"{path}[{k!r}]", depth + 1)
+                if hit is not None:
+                    return hit
+            return None
+        if isinstance(cur, (list, tuple, set, frozenset)):
+            for idx, v in enumerate(cur):
+                hit = _walk(v, f"{path}[{idx}]", depth + 1)
+                if hit is not None:
+                    return hit
+            return None
+
+        # Instance attributes (__dict__)
+        d = getattr(cur, "__dict__", None)
+        if isinstance(d, dict):
+            for k, v in d.items():
+                hit = _walk(v, f"{path}.{k}", depth + 1)
+                if hit is not None:
+                    return hit
+
+        # __slots__
+        slots = getattr(type(cur), "__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        for sname in slots:
+            if hasattr(cur, sname):
+                hit = _walk(getattr(cur, sname), f"{path}.{sname}", depth + 1)
+                if hit is not None:
+                    return hit
+
+        return None
+
+    return _walk(consumer_obj, "self", 0)
 
 
 def verify_cf01_public_types_binding(
@@ -1013,6 +1564,7 @@ def verify_cf01_public_types_binding(
             obj=a01_types_module,
             bundle=bundle,
         )
+        prov.pop("git_blob_bytes", None)
         if prov["verified"]:
             checks.extend(prov["checks_passed"])
         else:
@@ -1058,7 +1610,6 @@ def verify_cf02_runtime_field_compatibility(
     errors: list[str] = []
     passed: list[str] = []
 
-    # 1. Legacy 4-arg decide(task, observations, step_index, budget_controller) MUST work when supports_context_packet=False
     if getattr(legacy_adapter, "supports_context_packet", False) is not False:
         errors.append("LEGACY_ADAPTER_SUPPORTS_CONTEXT_PACKET_NOT_FALSE")
     elif not callable(getattr(legacy_adapter, "decide", None)):
@@ -1073,7 +1624,6 @@ def verify_cf02_runtime_field_compatibility(
         except Exception as exc:
             errors.append(f"LEGACY_4ARG_DECIDE_RAISED:{exc}")
 
-    # 2. Context-packet adapter MUST accept keyword-only context_packet when supports_context_packet=True
     if getattr(context_adapter, "supports_context_packet", False) is not True:
         errors.append("CONTEXT_ADAPTER_SUPPORTS_CONTEXT_PACKET_NOT_TRUE")
     elif not callable(getattr(context_adapter, "decide", None)):
@@ -1095,7 +1645,6 @@ def verify_cf02_runtime_field_compatibility(
             except Exception as exc:
                 errors.append(f"CONTEXT_PACKET_DECIDE_RAISED:{exc}")
 
-    # 3. A04 StructuredToolResultEnvelope 1-to-1 call_id wrapping without mutating frozen ToolOutcome
     if not callable(envelope_wrapper):
         errors.append("ENVELOPE_WRAPPER_NOT_CALLABLE")
     else:
@@ -1133,13 +1682,15 @@ def verify_cf03_cold_start_bootstrap_order(
     bundle: PeerCandidateBundle | None = None,
     is_synthetic_harness_self_test: bool | None = None,
 ) -> dict[str, Any]:
-    """CF-03: Strict 25-edge topological cold-start verification (closes P05-A05-D02).
+    """CF-03: Strict 25-edge topological cold-start & real dependency identity binding verification (closes D02 & T05).
 
-    - Distinguishes MODULE_PUBLIC_TYPES, STATIC_REGISTRY, MODULE_OR_COMPONENT, and COMPONENT bindings.
-    - Rejects None returns, invalid placeholders, wrong object contracts, missing dependency consumption,
-      constructor exceptions, and missing/forged Git provenance (in real mode).
-    - Cascades upstream provider failures so dependents are marked BLOCKED_UPSTREAM_INIT_FAILED rather
-      than falsely initialized.
+    - Distinguishes MODULE_PUBLIC_TYPES, STATIC_REGISTRY, MODULE_OR_COMPONENT, and COMPONENT bindings
+      (never forcing static modules/registries into fake class instantiation).
+    - Verifies constructed COMPONENT objects are genuine instances, pass T02/D03/D04 checks, AND
+      actually bind the EXACT constructed provider objects by Python identity (`is`) — reading `deps[p]`
+      without binding the exact provider object into the constructed component FAILS with
+      `COLD_START_DEPENDENCY_IDENTITY_NOT_BOUND` (closes N06 / T05!).
+    - Cascades upstream failures so dependents are marked `blocked_components` rather than initialized.
     """
     eff_bundle = bundle if bundle is not None else PeerCandidateBundle()
     is_synth = (
@@ -1153,7 +1704,6 @@ def verify_cf03_cold_start_bootstrap_order(
     meta_by_id = {iid: (owner, version) for iid, owner, version in CANONICAL_18_INTERFACES}
     required_iids = [iid for iid, _, _ in CANONICAL_18_INTERFACES]
 
-    # Separate missing peer factories from present ones (allow partial real binding check or full 18)
     missing_iids = [iid for iid in required_iids if iid not in component_factories]
     if missing_iids:
         missing_w = sorted({meta_by_id[iid][0] for iid in missing_iids})
@@ -1173,6 +1723,7 @@ def verify_cf03_cold_start_bootstrap_order(
     failed_components: dict[str, dict[str, Any]] = {}
     blocked_components: dict[str, dict[str, Any]] = {}
     component_reports: dict[str, dict[str, Any]] = {}
+    verified_dependency_graph: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     remaining = set(required_iids)
     processed: set[str] = set()
@@ -1188,7 +1739,6 @@ def verify_cf03_cold_start_bootstrap_order(
             owner, version = meta_by_id[iid]
             bkind = INTERFACE_BINDING_KINDS[iid]
 
-            # 1. Cascade upstream provider failures -> block dependent fail-closed
             failed_or_blocked_deps = sorted(
                 p for p in deps_by_cons[iid] if p in failed_components or p in blocked_components or p not in constructed
             )
@@ -1212,7 +1762,6 @@ def verify_cf03_cold_start_bootstrap_order(
                 errors.append(err)
                 continue
 
-            # In real mode, reject synthetic test-file factories posing as production factories
             if not is_synth:
                 f_src, _ = _resolve_object_source_file(factory)
                 if f_src is not None and ("/tests/" in f_src.as_posix() or f_src.name.startswith("test_")):
@@ -1241,17 +1790,52 @@ def verify_cf03_cold_start_bootstrap_order(
                 continue
 
             comp_errs: list[str] = []
+            bound_dep_map: dict[str, Any] = {}
             if obj is None:
                 comp_errs.append(f"COLD_START_RETURNED_NONE:{iid}")
             else:
-                # Verify declared init dependencies were actually consumed (for components with init deps)
                 expected_deps = deps_by_cons[iid]
                 if expected_deps and bkind in {"COMPONENT", "MODULE_OR_COMPONENT"}:
                     unconsumed = sorted(expected_deps - tracked_deps.accessed_keys)
                     if unconsumed:
                         comp_errs.append(f"COLD_START_DECLARED_DEPS_NOT_INJECTED:{iid}:unconsumed={unconsumed}")
+                    # T05: Verify ACTUAL live object identity binding (`is`) for every component/module provider!
+                    for prov_id in sorted(expected_deps):
+                        prov_obj = constructed[prov_id]
+                        prov_kind = INTERFACE_BINDING_KINDS[prov_id]
+                        bind_path = _find_bound_dependency_in_object(obj, prov_obj)
+                        if bind_path is not None:
+                            bound_dep_map[prov_id] = {
+                                "bound_by_identity": True,
+                                "binding_path": bind_path,
+                                "provider_object_id": id(prov_obj),
+                                "provider_kind": prov_kind,
+                            }
+                        elif prov_kind == "MODULE_PUBLIC_TYPES":
+                            # For MODULE_PUBLIC_TYPES (types imported at module level), check if consumer module
+                            # actually binds the exact same Budget/TaskSpec class identity from prov_obj
+                            c_mod = sys.modules.get(getattr(type(obj), "__module__", ""))
+                            mod_types_match = (
+                                c_mod is not None
+                                and hasattr(prov_obj, "TaskSpec")
+                                and (
+                                    getattr(c_mod, "TaskSpec", None) is getattr(prov_obj, "TaskSpec", None)
+                                    or getattr(c_mod, "Budget", None) is getattr(prov_obj, "Budget", None)
+                                )
+                            )
+                            if mod_types_match:
+                                bound_dep_map[prov_id] = {
+                                    "bound_by_identity": True,
+                                    "binding_path": f"module_import:{c_mod.__name__}",
+                                    "provider_object_id": id(prov_obj),
+                                    "provider_kind": prov_kind,
+                                }
+                            else:
+                                comp_errs.append(f"COLD_START_DEPENDENCY_IDENTITY_NOT_BOUND:{iid}->{prov_id}")
+                        else:
+                            # COMPONENT / MODULE_OR_COMPONENT provider MUST be bound by exact object identity!
+                            comp_errs.append(f"COLD_START_DEPENDENCY_IDENTITY_NOT_BOUND:{iid}->{prov_id}")
 
-                # Verify real interface contract, callables, signatures, behavior & provenance via T02 engine
                 iface_audit = verify_single_interface_binding(
                     interface_id=iid,
                     owner_window=owner,
@@ -1275,6 +1859,7 @@ def verify_cf03_cold_start_bootstrap_order(
                 continue
 
             constructed[iid] = obj
+            verified_dependency_graph[iid] = bound_dep_map
             init_order.append(iid)
 
     all_ok = (
@@ -1302,10 +1887,11 @@ def verify_cf03_cold_start_bootstrap_order(
         "initialized_count": len(init_order),
         "actual_cold_start_order": init_order,
         "binding_categories": dict(INTERFACE_BINDING_KINDS),
+        "verified_dependency_graph": verified_dependency_graph,
         "failed_components": failed_components,
         "blocked_components": blocked_components,
         "component_reports": component_reports,
-        "checks_passed": ["all_18_components_cold_started_and_verified_in_valid_topological_order"] if all_ok else [],
+        "checks_passed": ["all_18_components_cold_started_and_dependency_identities_verified"] if all_ok else [],
         "errors": errors,
     }
 
@@ -1330,7 +1916,6 @@ def verify_cf04_context_retrieve_and_byte_cap(
     errors: list[str] = []
     passed: list[str] = []
 
-    # 1. Verify A02 serialized byte cap (32,000 B default) wins over A04 32,768 B cap
     try:
         max_in = int(getattr(budget_controller, "max_input_bytes", DEFAULT_EFFECTIVE_HARD_CAP_BYTES))
         expected_cap = min(32_768, max_in)
@@ -1347,7 +1932,6 @@ def verify_cf04_context_retrieve_and_byte_cap(
         expected_cap = DEFAULT_EFFECTIVE_HARD_CAP_BYTES
         errors.append(f"CF04_EFFECTIVE_HARD_CAP_CHECK_RAISED:{type(exc).__name__}:{exc}")
 
-    # 2. Verify PinnedBudgetOverflow fails closed
     build_fn = getattr(context_manager, "build_context_packet", None)
     if not callable(build_fn):
         errors.append("CF04_BUILD_CONTEXT_PACKET_NOT_CALLABLE")
@@ -1365,7 +1949,6 @@ def verify_cf04_context_retrieve_and_byte_cap(
             else:
                 errors.append(f"PINNED_BUDGET_OVERFLOW_WRONG_EXCEPTION:{type(exc).__name__}:{exc}")
 
-    # 3. Verify cross-task RETRIEVE_EVIDENCE is denied fail-closed
     ret_fn = getattr(context_manager, "retrieve_evidence", None)
     if not callable(ret_fn):
         errors.append("CF04_RETRIEVE_EVIDENCE_NOT_CALLABLE")
@@ -1382,7 +1965,6 @@ def verify_cf04_context_retrieve_and_byte_cap(
         except Exception:
             passed.append("cross_task_retrieve_evidence_denied_fail_closed")
 
-        # 4. Verify RETRIEVE_EVIDENCE denied when supports_context_packet=False
         try:
             ret_fn(
                 active_task_id="T-CF04-A",
@@ -1767,7 +2349,7 @@ def run_hist02_six_suite_matrix(
 
 
 class CrossWindowRuntimeAcceptanceSuite:
-    """Formal implementation of A05.CrossWindowContractTests for P05 runtime acceptance (T03 + R1 Hardened)."""
+    """Formal implementation of A05.CrossWindowContractTests for P05 runtime acceptance (IC01 Hardened)."""
 
     def verify_18_interface_bindings(self, bundle: PeerCandidateBundle) -> dict[str, Any]:
         return verify_18_interface_bindings(bundle)
@@ -1781,7 +2363,7 @@ class CrossWindowRuntimeAcceptanceSuite:
         hist01_inputs: dict[str, Any] | None = None,
         hist02_runners: dict[str, Callable[[], dict[str, Any]]] | None = None,
     ) -> dict[str, Any]:
-        """Run all available cross-window runtime checks while strictly enforcing failure propagation & epistemic honesty (T06)."""
+        """Run all available cross-window runtime checks while strictly enforcing failure propagation & epistemic honesty."""
         b = bundle if bundle is not None else PeerCandidateBundle()
         is_synth = bool(b.is_synthetic_harness_self_test)
         hooks = cf_hooks or {}
@@ -1875,7 +2457,7 @@ class CrossWindowRuntimeAcceptanceSuite:
             joint_status = "NOT_RUN_OR_BLOCKED_PENDING_A01_TO_A04_FIXED_CANDIDATES"
 
         return {
-            "schema": "omega-agent-p05-cross-window-acceptance-matrix/v1.1-r1",
+            "schema": "omega-agent-p05-cross-window-acceptance-matrix/v1.2-ic01",
             "public_types_binding": public_types_binding_status(),
             "pinned_peer_commits": dict(b.pinned_commits),
             "is_synthetic_harness_self_test": is_synth,

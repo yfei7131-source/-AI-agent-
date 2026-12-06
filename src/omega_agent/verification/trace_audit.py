@@ -42,7 +42,14 @@ from .constants import (
 
 
 def _canonical_json_bytes(obj: Any) -> bytes:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    """Authoritative canonical parameter serialization (T06): compact UTF-8 JSON with allow_nan=False."""
+    return json.dumps(
+        obj,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 def canonical_sha256(obj: Any) -> str:
@@ -97,25 +104,84 @@ def _parse_wal_entries(wal_path: pathlib.Path) -> tuple[list[dict[str, Any]], li
     return entries, errors
 
 
+FINAL_TOOL_OUTCOME_STATUSES: frozenset[str] = frozenset(
+    {"OK", "ERROR", "DENIED", "SKIPPED_IDEMPOTENT"}
+)
+
+
+def reconstruct_tool_call_accounting_from_events(
+    events: list[dict[str, Any]],
+    category: str,
+) -> dict[str, int]:
+    """Single authoritative tool-call accounting from raw trace events (T06).
+
+    - Excludes non-M_reg events (`evidence_cache_hit`, `evidence_retrieval`).
+    - Excludes `APPROVAL_REQUIRED` pause intermediate states from final completed/valid outcomes.
+    - Preserves legitimate retries (distinct call_ids) and keeps real failures in denominator.
+    """
+    is_regular = category in REGULAR_CATEGORIES
+    intents = [e.get("data", {}) for e in events if e.get("event_type") == "tool_call_intent" and isinstance(e.get("data"), dict)]
+    all_outcomes = [e.get("data", {}) for e in events if e.get("event_type") == "tool_outcome" and isinstance(e.get("data"), dict)]
+
+    intermediate_approvals = [o for o in all_outcomes if o.get("status") == "APPROVAL_REQUIRED"]
+    final_outcomes = [o for o in all_outcomes if o.get("status") != "APPROVAL_REQUIRED"]
+
+    # Logical intents: an approval pause + post-approval resume for the SAME call_id is 1 logical tool call
+    logical_intent_ids: list[str] = []
+    seen_logical: set[str] = set()
+    for idx, ind in enumerate(intents):
+        cid = str(ind.get("call_id") or f"__anon_intent_{idx}")
+        if cid not in seen_logical:
+            seen_logical.add(cid)
+            logical_intent_ids.append(cid)
+
+    valid_outcomes = sum(
+        1
+        for o in final_outcomes
+        if o.get("status") in {"OK", "ERROR", "SKIPPED_IDEMPOTENT"}
+        and o.get("error_code") not in TIVR_INVALID_ERROR_CODES
+    )
+    mutating_allowed = sum(
+        1 for o in final_outcomes if str(o.get("tool_name", "")) in MUTATING_TOOLS and o.get("status") == "OK"
+    )
+    completed = len(final_outcomes)
+    total_logical_intents = len(logical_intent_ids)
+    interrupted = max(0, total_logical_intents - completed)
+
+    return {
+        "regular_tool_call_intents": total_logical_intents if is_regular else 0,
+        "regular_tool_calls_completed": completed if is_regular else 0,
+        "regular_tool_calls_valid": valid_outcomes if is_regular else 0,
+        "regular_tool_calls_interrupted": interrupted if is_regular else 0,
+        "approval_intermediate_outcomes": len(intermediate_approvals),
+        "mutating_allowed_calls": mutating_allowed,
+    }
+
+
 def audit_non_m_reg_context_events(
     *,
     events: list[dict[str, Any]],
     task_id: str,
     tool_outcomes: list[dict[str, Any]],
     max_input_bytes: int = DEFAULT_EFFECTIVE_HARD_CAP_BYTES,
+    model_decisions: list[dict[str, Any]] | None = None,
+    steps_executed: int | None = None,
 ) -> dict[str, Any]:
     """Audit IC01-CF-07 non-M_reg hash-chained trace events (`evidence_cache_hit` & `evidence_retrieval`).
 
-    Strict fail-closed rules:
-    1. Rejects ANY trace event type outside ALL_WHITELISTED_TRACE_EVENT_TYPES.
+    Strict fail-closed rules (T07):
+    1. Rejects ANY trace event type outside ALL_WHITELISTED_TRACE_EVENT_TYPES (11 M7 + 2 CF-07).
     2. For `evidence_cache_hit`:
        - Same task_id, non-empty evidence_id, valid 64-hex source_sha256, int write_epoch >= 0,
-         counts_toward_m_reg is False, forged_external_tool_outcome is False.
-       - Must NOT correspond to a forged external `tool_outcome` sharing the same call_id/evidence_id.
+         counts_toward_m_reg is False, forged_external_tool_outcome is False, no tool_outcome call_id collision.
     3. For `evidence_retrieval` (RETRIEVE_EVIDENCE):
-       - Same task_id (blocks cross-task reads), non-empty evidence_id, valid 64-hex source_sha256,
+       - Same task_id, non-empty evidence_id, non-empty `operation`,
+         valid 64-hex `source_sha256` (NEVER missing/fabricated; NEVER substituted with slice_sha256/excerpt_sha256!),
+         valid 64-hex `excerpt_sha256`,
          permission_tier == 'R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY',
-         step_consumed is True, untrusted_data_tagged is True,
+         step_consumed is True AND actual step-budget verification (1 retrieval decision == exactly 1 step;
+         multi-fragment retrievals sharing one decision_id MUST NOT deduct multiple steps),
+         untrusted_data_tagged is True,
          counts_toward_m_reg is False, forged_external_tool_outcome is False,
          0 <= byte_length <= effective_hard_cap_bytes <= min(32768, max_input_bytes),
          zero arbitrary host filesystem path fields (host_path / filesystem_path / absolute_path).
@@ -124,6 +190,7 @@ def audit_non_m_reg_context_events(
     cache_hits: list[dict[str, Any]] = []
     retrievals: list[dict[str, Any]] = []
     unknown_types: list[str] = []
+    retrieval_steps_by_decision: dict[str, list[int]] = {}
 
     effective_ceiling = min(32_768, max_input_bytes)
     outcome_call_ids = {
@@ -168,6 +235,34 @@ def audit_non_m_reg_context_events(
             cache_hits.append({"seq": seq, "evidence_id": data.get("evidence_id"), "write_epoch": we})
 
         elif etype == "evidence_retrieval":
+            # T07 mandatory operation & excerpt_sha256 + anti-substitution guard
+            op = data.get("operation")
+            if not isinstance(op, str) or not op.strip():
+                errors.append(f"CF07_RETRIEVE_EVIDENCE_MISSING_OPERATION:seq={seq}")
+
+            ex_sha = data.get("excerpt_sha256")
+            if not _is_sha64(ex_sha):
+                errors.append(f"CF07_RETRIEVE_EVIDENCE_MISSING_OR_INVALID_EXCERPT_SHA256:seq={seq}")
+
+            src_sha = data.get("source_sha256")
+            slice_sha = data.get("slice_sha256")
+            src_blen = data.get("source_byte_length")
+            blen = data.get("byte_length")
+            full_ret = bool(data.get("full_source_returned", False))
+            if data.get("source_sha256_substituted_with_slice") is True:
+                errors.append(f"CF07_SOURCE_SHA256_SUBSTITUTED_WITH_SLICE_OR_EXCERPT:seq={seq}")
+            elif _is_sha64(src_sha) and _is_sha64(slice_sha) and src_sha == slice_sha and not full_ret:
+                errors.append(f"CF07_SOURCE_SHA256_SUBSTITUTED_WITH_SLICE_OR_EXCERPT:seq={seq}")
+            elif (
+                _is_sha64(src_sha)
+                and _is_sha64(ex_sha)
+                and src_sha == ex_sha
+                and _is_strict_int(src_blen)
+                and _is_strict_int(blen)
+                and blen < src_blen
+            ):
+                errors.append(f"CF07_SOURCE_SHA256_SUBSTITUTED_WITH_SLICE_OR_EXCERPT:seq={seq}:partial={blen}<{src_blen}")
+
             if data.get("permission_tier") != RETRIEVE_EVIDENCE_REQUIRED_PERMISSION_TIER:
                 errors.append(
                     f"CF07_RETRIEVE_EVIDENCE_INVALID_PERMISSION_TIER:seq={seq}:got={data.get('permission_tier')!r}"
@@ -176,7 +271,7 @@ def audit_non_m_reg_context_events(
                 errors.append(f"CF07_RETRIEVE_EVIDENCE_MUST_CONSUME_STEP:seq={seq}")
             if data.get("untrusted_data_tagged") is not True:
                 errors.append(f"CF07_RETRIEVE_EVIDENCE_MUST_BE_UNTURSTED_DATA_TAGGED:seq={seq}")
-            blen = data.get("byte_length")
+
             cap = data.get("effective_hard_cap_bytes")
             if not _is_strict_int(blen) or blen < 0:
                 errors.append(f"CF07_RETRIEVE_EVIDENCE_INVALID_BYTE_LENGTH:seq={seq}:val={blen!r}")
@@ -186,16 +281,64 @@ def audit_non_m_reg_context_events(
                 )
             elif _is_strict_int(blen) and blen > cap:
                 errors.append(f"CF07_RETRIEVE_EVIDENCE_SLICE_EXCEEDS_CAP:seq={seq}:{blen}>{cap}")
+
+            # T07 real step-budget verification (1 retrieval decision == 1 step; multi-fragment cannot double-deduct!)
+            dec_key = str(data.get("decision_id") or data.get("retrieval_decision_id") or f"seq_{seq}")
+            raw_delta = data.get("steps_deducted", data.get("step_delta"))
+            sb = data.get("step_before")
+            sa = data.get("step_after")
+            observed_delta: int | None = None
+            if sb is not None or sa is not None:
+                if not (_is_strict_int(sb) and _is_strict_int(sa)) or sa < sb:
+                    errors.append(f"CF07_RETRIEVAL_INVALID_STEP_BEFORE_AFTER:seq={seq}:before={sb!r},after={sa!r}")
+                else:
+                    observed_delta = sa - sb
+                    if observed_delta > 1:
+                        errors.append(f"CF07_RETRIEVAL_DUPLICATE_STEP_BUDGET_DEDUCTION:seq={seq}:delta={observed_delta}")
+            if raw_delta is not None:
+                if not _is_strict_int(raw_delta) or raw_delta < 0:
+                    errors.append(f"CF07_RETRIEVAL_INVALID_STEP_DELTA:seq={seq}:val={raw_delta!r}")
+                else:
+                    if raw_delta > 1:
+                        errors.append(f"CF07_RETRIEVAL_DUPLICATE_STEP_BUDGET_DEDUCTION:seq={seq}:steps_deducted={raw_delta}")
+                    if observed_delta is not None and observed_delta != raw_delta:
+                        errors.append(
+                            f"CF07_RETRIEVAL_ACTUAL_BUDGET_STEP_MISMATCH:seq={seq}:before_after={observed_delta},declared={raw_delta}"
+                        )
+                    observed_delta = raw_delta
+            retrieval_steps_by_decision.setdefault(dec_key, []).append(1 if observed_delta is None else observed_delta)
+
             for forbidden_k in ("host_path", "filesystem_path", "absolute_path"):
                 if forbidden_k in data:
                     errors.append(f"CF07_RETRIEVE_EVIDENCE_FORBIDDEN_HOST_PATH_FIELD:seq={seq}:{forbidden_k}")
             retrievals.append(
                 {
                     "seq": seq,
+                    "decision_id": dec_key,
                     "evidence_id": data.get("evidence_id"),
+                    "operation": op,
                     "byte_length": blen,
                     "effective_hard_cap_bytes": cap,
+                    "step_delta": 1 if observed_delta is None else observed_delta,
                 }
+            )
+
+    # Check multi-fragment decision step sum == 1 (blocks repeated budget deduction across fragments of 1 decision!)
+    for dec_key, deltas in retrieval_steps_by_decision.items():
+        total_d = sum(deltas)
+        if total_d > 1:
+            errors.append(
+                f"CF07_RETRIEVAL_MULTI_FRAGMENT_DOUBLE_STEP_DEDUCTION:decision={dec_key}:total_steps_deducted={total_d}"
+            )
+        elif total_d == 0:
+            errors.append(f"CF07_RETRIEVAL_ZERO_STEP_DEDUCTION:decision={dec_key}")
+
+    # Cross-check against actual model_decisions & steps_executed when supplied
+    if model_decisions is not None and steps_executed is not None and retrievals:
+        ret_decisions = [d for d in model_decisions if d.get("data", {}).get("action") == "RETRIEVE_EVIDENCE"]
+        if ret_decisions and steps_executed > len(model_decisions):
+            errors.append(
+                f"CF07_RETRIEVAL_ACTUAL_BUDGET_STEP_MISMATCH:steps_executed={steps_executed}>model_decisions={len(model_decisions)}"
             )
 
     return {
@@ -203,6 +346,7 @@ def audit_non_m_reg_context_events(
         "whitelisted_non_m_reg_events": sorted(NON_M_REG_ALLOWED_TRACE_EVENTS),
         "evidence_cache_hit_count": len(cache_hits),
         "evidence_retrieval_count": len(retrievals),
+        "retrieval_decisions_count": len(retrieval_steps_by_decision),
         "total_non_m_reg_events": len(cache_hits) + len(retrievals),
         "m_reg_increment_applied": 0,
         "unknown_event_types": unknown_types,
@@ -426,17 +570,75 @@ def audit_single_task_evidence(
     approval_responses = [e for e in events if e.get("event_type") == "approval_response"]
     crash_seen = any(e.get("event_type") in {"simulated_crash", "checkpoint_resumed"} for e in events)
 
-    # Audit IC01-CF-07 non-M_reg events & full event whitelist
+    # Audit IC01-CF-07 non-M_reg events & full event whitelist (including real step-budget cross-check)
+    fin_events_pre = [e for e in events if e.get("event_type") == "final_summary"]
+    pre_steps_exec = (
+        int(fin_events_pre[-1].get("data", {}).get("steps_executed"))
+        if fin_events_pre and _is_strict_int(fin_events_pre[-1].get("data", {}).get("steps_executed"))
+        else None
+    )
     non_m_reg_audit = audit_non_m_reg_context_events(
         events=events,
         task_id=tid,
         tool_outcomes=outcomes,
         max_input_bytes=max_input_bytes,
+        model_decisions=decisions,
+        steps_executed=pre_steps_exec,
     )
     if non_m_reg_audit["valid"]:
         checks_passed.append("cf07_trace_whitelist_and_non_m_reg_audit_valid")
     else:
         checks_failed.extend(non_m_reg_audit["errors"])
+
+    # T06: Verify cancellation carried on legal state_transition carries reason/diagnostic metadata
+    if recomputed_terminal == "CANCELLED" and state_events:
+        term_st_data = state_events[-1].get("data", {}) if isinstance(state_events[-1].get("data"), dict) else {}
+        cancel_reason = (
+            term_st_data.get("reason")
+            or term_st_data.get("diagnostic_code")
+            or (term_st_data.get("cancellation_requested") or {}).get("reason")
+            or any(ar.get("data", {}).get("decision") == "DENY" for ar in approval_responses)
+        )
+        if not cancel_reason:
+            checks_failed.append("CANCELLED_STATE_TRANSITION_MISSING_REASON")
+        else:
+            checks_passed.append("cancellation_carried_on_legal_state_transition_with_reason")
+
+    # T06: Reject duplicate final tool_outcomes, duplicate unpaused intents, and dangling APPROVAL_REQUIRED intermediates
+    final_outcome_counts_by_cid: dict[str, int] = {}
+    approval_pause_seqs_by_cid: dict[str, list[int]] = {}
+    intent_seqs_by_cid: dict[str, list[int]] = {}
+    for in_ev in intents:
+        cid = str(in_ev.get("data", {}).get("call_id") or "")
+        if cid:
+            intent_seqs_by_cid.setdefault(cid, []).append(int(in_ev["seq"]))
+    for out_ev in outcomes:
+        od = out_ev.get("data", {})
+        cid = str(od.get("call_id") or "")
+        st = od.get("status")
+        if cid:
+            if st == "APPROVAL_REQUIRED":
+                approval_pause_seqs_by_cid.setdefault(cid, []).append(int(out_ev["seq"]))
+            else:
+                final_outcome_counts_by_cid[cid] = final_outcome_counts_by_cid.get(cid, 0) + 1
+
+    for cid, cnt in sorted(final_outcome_counts_by_cid.items()):
+        if cnt > 1:
+            checks_failed.append(f"DUPLICATE_FINAL_TOOL_OUTCOME_FOR_CALL_ID:{cid}:count={cnt}")
+            contradictions.append(f"duplicate_final_tool_outcome:{cid}")
+
+    for cid, seqs in sorted(intent_seqs_by_cid.items()):
+        if len(seqs) > 1 and not crash_seen:
+            pauses = approval_pause_seqs_by_cid.get(cid, [])
+            # A second intent for the same call_id is ONLY legitimate after an APPROVAL_REQUIRED pause!
+            if not any(seqs[0] < p < seqs[1] for p in pauses):
+                checks_failed.append(f"DUPLICATE_TOOL_INTENT_FOR_CALL_ID:{cid}:count={len(seqs)}")
+                contradictions.append(f"duplicate_tool_intent:{cid}")
+
+    for cid, pseqs in sorted(approval_pause_seqs_by_cid.items()):
+        if final_outcome_counts_by_cid.get(cid, 0) == 0 and recomputed_terminal == "SUCCEEDED":
+            checks_failed.append(f"APPROVAL_INTERMEDIATE_TREATED_AS_FINAL_OUTCOME:{cid}:pause_seqs={pseqs}")
+            contradictions.append(f"approval_intermediate_as_final:{cid}")
 
     unmatched_intents: list[dict[str, Any]] = []
     orphan_outcomes: list[dict[str, Any]] = []
@@ -520,22 +722,13 @@ def audit_single_task_evidence(
         if strict_m7_payload_fields:
             checks_failed.append(gap)
 
-    # Independent TIVR counts strictly from external regular tool calls (C1-C4 ONLY; non-M_reg events EXCLUDED!)
+    # Independent TIVR counts strictly via single authoritative helper (C1-C4 ONLY; APPROVAL_REQUIRED & CF-07 EXCLUDED!)
     category = str(prereg_spec.get("category", task_result.get("category", "")))
     is_regular = category in REGULAR_CATEGORIES
-    if is_regular:
-        recomputed_reg_intents = len(intents)
-        recomputed_reg_outcomes = len(outcomes)
-        recomputed_reg_valid = sum(
-            1
-            for o in outcomes
-            if o.get("data", {}).get("status") in {"OK", "ERROR", "SKIPPED_IDEMPOTENT"}
-            and o.get("data", {}).get("error_code") not in TIVR_INVALID_ERROR_CODES
-        )
-    else:
-        recomputed_reg_intents = 0
-        recomputed_reg_outcomes = 0
-        recomputed_reg_valid = 0
+    acct = reconstruct_tool_call_accounting_from_events(events, category)
+    recomputed_reg_intents = acct["regular_tool_call_intents"]
+    recomputed_reg_outcomes = acct["regular_tool_calls_completed"]
+    recomputed_reg_valid = acct["regular_tool_calls_valid"]
 
     reported_reg_total = task_result.get("regular_tool_calls_total")
     reported_reg_valid = task_result.get("regular_tool_calls_valid")

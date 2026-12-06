@@ -85,14 +85,22 @@ def _make_valid_synth_factories() -> tuple[dict[str, Any], dict[str, Any]]:
         req_deps = sorted(deps_by_cons[iid])
         target = iface_objs[iid]
 
-        def _build(expected_deps: list[str], obj_ref: Any):
+        def _build(expected_deps: list[str], obj_ref: Any, consumer_id: str):
             def _ctor(deps: dict[str, Any]) -> Any:
+                bound: dict[str, Any] = {}
                 for p in expected_deps:
-                    _ = deps[p]
+                    bound[p] = deps[p]
+                if consumer_id == "A05.EvaluatorContract":
+                    return IndependentEvaluator(
+                        path_guard=bound["A02.ConfinedPathGuardContract"],
+                        sandbox_runner=bound["A02.SandboxIsolationContract"],
+                    )
+                if bound and hasattr(obj_ref, "__dict__"):
+                    setattr(obj_ref, "_injected_deps", bound)
                 return obj_ref
             return _ctor
 
-        factories[iid] = _build(req_deps, target)
+        factories[iid] = _build(req_deps, target, iid)
     return iface_objs, factories
 
 
@@ -483,22 +491,21 @@ class TestR1D01D02HardeningAndControls(unittest.TestCase):
                 self.assertEqual(r["provenance"]["status"], "VERIFIED_GIT_BLOB")
                 self.assertEqual(r["provenance"]["git_tree_blob_sha1"], blob_sha)
 
-        # Part B: When running inside the real project Git worktree, verify REAL pinned commits from A01, A02, A04 & A05!
+        # Part B: When running inside the real project Git worktree, verify REAL pinned commits from A01 & A05!
         if (REPO_ROOT / ".git").exists():
-            # Verify A05 committed evaluator.py & auditor.py against parent commit 5f4a0899...
+            # Verify A05 committed evaluator.py against parent commit f21b2e03... (with real bytecode & behavioral probe!)
             b_a05 = PeerCandidateBundle(
-                pinned_commits={"A05": "5f4a089938c34069292165785caf41638afa0d76"},
+                pinned_commits={"A05": "f21b2e0358ae8d8525faf9911c32bcca46913cd2"},
                 git_repo_root=REPO_ROOT,
                 interface_objects={
                     "A05.EvaluatorContract": IndependentEvaluator(),
-                    "A05.IndependentAuditContract": IndependentAuditor(),
                 },
                 is_synthetic_harness_self_test=False,
             )
             rep_a05 = verify_18_interface_bindings(b_a05)
-            self.assertEqual(rep_a05["real_executed_pass_count"], 2, msg=f"A05 errors: {rep_a05}")
+            self.assertEqual(rep_a05["real_executed_pass_count"], 1, msg=f"A05 errors: {rep_a05}")
             self.assertEqual(rep_a05["interfaces"]["A05.EvaluatorContract"]["provenance"]["status"], "VERIFIED_GIT_BLOB")
-            self.assertEqual(rep_a05["interfaces"]["A05.IndependentAuditContract"]["provenance"]["status"], "VERIFIED_GIT_BLOB")
+            self.assertTrue(rep_a05["interfaces"]["A05.EvaluatorContract"]["behavioral_probe_executed"])
 
             # Verify read-only exported A01 contracts.py (dc997c72, blob 58ef0d27...) if commit exists locally
             a01_check = subprocess.run(

@@ -164,7 +164,8 @@ class TestT02IndependentAuditorAndCF07(unittest.TestCase):
     def test_cf07_non_m_reg_valid_cache_hit_and_evidence_retrieval_keep_m_reg_unpolluted(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)
-            src_sha = hashlib.sha256(b"evidence payload").hexdigest()
+            src_sha = hashlib.sha256(b"evidence payload full source document").hexdigest()
+            excerpt_sha = hashlib.sha256(b"evidence payload").hexdigest()
             extra = [
                 (
                     "evidence_cache_hit",
@@ -182,9 +183,13 @@ class TestT02IndependentAuditorAndCF07(unittest.TestCase):
                     {
                         "task_id": "C1-01",
                         "evidence_id": "ev_0001",
+                        "operation": "fetch_lines",
                         "source_sha256": src_sha,
+                        "excerpt_sha256": excerpt_sha,
+                        "source_byte_length": 4096,
                         "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                         "step_consumed": True,
+                        "step_delta": 1,
                         "untrusted_data_tagged": True,
                         "counts_toward_m_reg": False,
                         "forged_external_tool_outcome": False,
