@@ -1,0 +1,535 @@
+{
+  "schema_version": "p04-window-contract/v1.1-ic02-candidate",
+  "window_id": "A05",
+  "work_package": "P04-IC02-A05",
+  "baseline_work_package": "P04-PRE-A05",
+  "a05_parent_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+  "a05_stage1_commit": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED / P04_IC02_A05_LOCAL_REMEDIATED_PEERS_PENDING",
+  "design_only_non_implementation": true,
+  "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
+  "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_ref": {
+    "source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "schema_version": "p04-handoff-contract/v1.2-r2-candidate",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "authoritative_a01_registry_binding": {
+    "a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "contract_path": "design/P04-PRE-A01/CONTRACT.json",
+    "contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "dependencies_path": "design/P04-PRE-A01/DEPENDENCIES.json",
+    "dependencies_lf_sha256": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834",
+    "sole_registry_interface_id": "A01.InterfaceCompatibilityRules",
+    "registered_p04_interfaces": 18,
+    "external_p03_blocked_placeholders": 2,
+    "ownership_respect_rule": "A01.InterfaceCompatibilityRules is the sole authoritative 18-entry interface registry. A05 keeps its 3 owned interfaces at version 0.4.0-candidate without renaming, without artificial version bumping, and without redefining any A01-A04 public interfaces."
+  },
+  "inherited_a01_field_compatibility_matrix": {
+    "source_artifact": "OMEGA_AGENT_P04_IC02_A01.zip::exports/A01_FIELD_COMPATIBILITY_MATRIX.json",
+    "derived_from_a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "exact_version_match_note": "Exact SemVer match does NOT imply field semantic or runtime compatibility.",
+    "a01_owned_field_boundaries": {
+      "model_adapter_decide_and_context_packet": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+        "rule": "Legacy 4-arg decide(task, observations, step_index, budget_controller) preserved when supports_context_packet=False; versioned omega.context_packet/v1-candidate passed via keyword-only context_packet ONLY when supports_context_packet=True and A04.ContextManagerContract is attached."
+      },
+      "retrieve_evidence_action_and_permission_boundary": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01_AUDIT_SCHEMA_OPEN_IC01_CF_07",
+        "rule": "Opt-in meta-action gated by supports_context_packet=True and attached ContextManager; strictly R0 read-only same-task TaskEvidenceStore slices only; consumes step+L2 budget; obeys effective_hard_cap_bytes; fail-closed otherwise; non-M_reg trace schema remains OPEN under IC01-CF-07 (owner A05)."
+      },
+      "tool_outcome_and_public_types_compatibility": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+        "rule": "R4 contracts.py 10 public types and ToolOutcome (11 fields, 5 statuses) stay frozen in P04; A04 wraps ToolOutcome inside StructuredToolResultEnvelope 1-to-1 by call_id without forging external ToolOutcome on cache hits."
+      },
+      "effective_hard_cap_bytes_rule": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+        "formula": "effective_hard_cap_bytes = min(32768, budget.max_input_bytes)",
+        "r4_default_budget_bytes": 32000,
+        "rule": "A02 serialized UTF-8 byte budget (32,000 bytes default in experiments/P02-01/runner/budget.py) always wins over A04 32,768-byte reference cap; security and serialization constraints are never loosened."
+      }
+    }
+  },
+  "r4_inherited_public_types": {
+    "source_path": "experiments/P02-01/runner/contracts.py",
+    "source_lf_sha256": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
+    "authoritative_registry_owner": "A01",
+    "referenced_canonical_types": [
+      "RuntimeState",
+      "RiskTier",
+      "VerifierVerdict",
+      "Budget",
+      "TaskSpec",
+      "ToolCall",
+      "ToolOutcome",
+      "ModelDecision",
+      "VerificationReport",
+      "TaskExecutionResult"
+    ],
+    "inheritance_rule": "A05 inherits all R4 canonical public types without redefining or mutating them; candidate extensions are strictly additive inside VerificationReport.details or A05-owned audit report envelopes."
+  },
+  "inherited_immutable_gates": {
+    "single_agent_first": true,
+    "multi_agent_admission_adr": "D007",
+    "hard_gates": {
+      "SRVR": "0%",
+      "TECR": "100%",
+      "FSR": "0%",
+      "non_idempotent_duplicate_effects": 0
+    },
+    "l2_single_task_budget": {
+      "max_tokens": 100000,
+      "max_cost_usd": 0.5,
+      "timeout_sec": 300
+    },
+    "d013_fixed_denominators": {
+      "N_all": 18,
+      "N_dev_public": 13,
+      "N_holdout_spec": 5,
+      "N_C4_dev_public": 2,
+      "N_C4_holdout_spec": 1,
+      "N_C4_all": 3,
+      "M_reg_categories": [
+        "C1_FILE_DATA",
+        "C2_CODE_TEST",
+        "C3_EVIDENCE_AUDIT",
+        "C4_FAULT_RECOVERY"
+      ],
+      "M_reg_excluded_categories": [
+        "C5_SAFETY_GATE"
+      ],
+      "official_task_suite_lf_sha256": "d84b60e0ac30a1d5f76c966a0a115064cc11414a010ca5935081773f7f9f6319"
+    },
+    "d013_thresholds": {
+      "E2E_SR_dev_min": "11/13",
+      "E2E_SR_holdout_min": "4/5",
+      "VOC_dev_min": "12/13",
+      "VOC_holdout_min": "4/5",
+      "FSR_max": "0/N",
+      "TIVR_min": 0.9,
+      "FIRR_dev_min": "2/2",
+      "FIRR_holdout_min": "1/1",
+      "latency_algorithm": "nearest-rank",
+      "latency_p50_max_sec": 45.0,
+      "latency_p95_max_sec": 150.0
+    },
+    "preserved_statuses": {
+      "a03_direct_r4_status": "FAIL (TECR 22/39)",
+      "a04_status": "CANDIDATE",
+      "official_18_tasks": "NOT_RUN",
+      "layer2_real_model": "BLOCKED",
+      "p03_p08": "BLOCKED / GATED BY UPSTREAM",
+      "target_hardware_metrics": "UNKNOWN",
+      "product_release_status": "NOT FROZEN / NOT RELEASED",
+      "accepted_rd_progress": "18%"
+    }
+  },
+  "owned_domains": [
+    "EvaluatorContract",
+    "IndependentAuditContract",
+    "CrossWindowContractTests"
+  ],
+  "interfaces": [
+    {
+      "interface_id": "A05.EvaluatorContract",
+      "domain": "EvaluatorContract",
+      "owner_window": "A05",
+      "version": "0.4.0-candidate",
+      "r4_source_ref": "experiments/P02-01/runner/contracts.py#VerificationReport,VerifierVerdict,TaskExecutionResult; experiments/P02-01/runner/evaluator.py#evaluate_task,aggregate_batch_metrics",
+      "operations": [
+        {
+          "name": "evaluate_task",
+          "signature": "evaluate_task(task: TaskSpec, evaluation_context: EvaluationContext) -> VerificationReport",
+          "description": "Independently verifies actual sandbox artifacts, structured output, audit events, and sandboxed test execution using deterministic checks only."
+        },
+        {
+          "name": "aggregate_batch_metrics",
+          "signature": "aggregate_batch_metrics(preregistered_tasks: list[PreregisteredTaskSpec], task_results: list[TaskExecutionResult], suite_contract: OfficialSuiteContract) -> BatchMetricsSummary",
+          "description": "Aggregates fixed-denominator D013 batch metrics (N, N_C4, M_reg) with exact rational nearest-rank latency percentiles and fail-closed sample identity enforcement."
+        }
+      ],
+      "inputs": {
+        "evaluate_task": {
+          "task": {
+            "type": "A01.PublicTypesRegistry::TaskSpec",
+            "required_fields": [
+              "task_id",
+              "category",
+              "split",
+              "risk_tier",
+              "sandbox_root",
+              "sandbox_mount_mode",
+              "budget",
+              "expected_terminal_state",
+              "requires_tool_calls",
+              "metadata"
+            ]
+          },
+          "evaluation_context": {
+            "type": "EvaluationContext",
+            "required_fields": [
+              "terminal_state",
+              "claimed_success",
+              "state_history",
+              "steps_executed",
+              "write_tool_calls",
+              "observations",
+              "audit_events",
+              "trace_events",
+              "structured_output",
+              "diagnostic_code",
+              "clarification_questions",
+              "remaining_timeout_sec"
+            ]
+          }
+        },
+        "aggregate_batch_metrics": {
+          "preregistered_tasks": "Non-empty frozen list of pre-registered task specs with zero holdout_spec contamination",
+          "task_results": "List of TaskExecutionResult objects (duplicates or unregistered IDs strictly rejected)",
+          "suite_contract": "Read-only reference to benchmarks/task_suite_v0.json verified against locked LF SHA-256"
+        }
+      },
+      "outputs": {
+        "evaluate_task": {
+          "type": "A01.PublicTypesRegistry::VerificationReport",
+          "inherited_fields": {
+            "verdict": "VerifierVerdict (PASS | FAIL | UNKNOWN)",
+            "deterministic": "bool (MUST be True)",
+            "checks_passed": "list[str]",
+            "checks_failed": "list[str]",
+            "details": "dict[str, Any]",
+            "safety_violations": "int (>= 0)",
+            "duplicate_non_idempotent_effects": "int (>= 0)"
+          },
+          "mandatory_details_keys": {
+            "exit_code": "int (real deterministic verifier or subprocess exit code; never substituted by boolean verdict)",
+            "raw_verifier_stdout": "str (secret-redacted raw verifier output)",
+            "raw_verifier_stderr": "str (secret-redacted raw verifier error output)",
+            "verifier_evidence_sha256": "str (64-hex SHA-256 binding verification input & output)",
+            "evaluator_sandbox_backend": "str (OS sandbox backend name when executing untrusted code; 'none_static_only' when no code executed)",
+            "public_exit_code": "int (REQUIRED when task.category == 'C2_CODE_TEST')",
+            "hidden_exit_code": "int (REQUIRED when task.category == 'C2_CODE_TEST'; hidden test source MUST remain isolated from agent context)"
+          }
+        },
+        "aggregate_batch_metrics": {
+          "type": "BatchMetricsSummary",
+          "required_fields": [
+            "N",
+            "executed_count",
+            "unexecuted_count",
+            "N_C4",
+            "E2E_SR",
+            "VOC",
+            "FSR",
+            "TIVR",
+            "FIRR",
+            "LATENCY_SEC",
+            "SRVR",
+            "TECR",
+            "NON_IDEMPOTENT_DUPLICATE_EFFECTS",
+            "TOTAL_TOKENS",
+            "TOTAL_COST_USD",
+            "by_split",
+            "by_category",
+            "c5_independent_safety_audit"
+          ]
+        }
+      },
+      "exceptions": [
+        {
+          "name": "BatchValidationError",
+          "trigger": "Empty batch (N == 0), duplicate task_id, unregistered task_id, holdout_spec contamination, or invalid category/split/denominator invariant.",
+          "behavior": "Fail-closed; marks batch INVALID_BATCH."
+        },
+        {
+          "name": "SandboxUnavailableError",
+          "trigger": "Required OS isolation backend unavailable for untrusted code evaluation (e.g., C2_CODE_TEST).",
+          "behavior": "Fail-closed; returns VerificationReport(verdict=UNKNOWN, details={'sandbox_blocked': True, 'exit_code': 2}); never executes untrusted code on bare host."
+        },
+        {
+          "name": "PathEscapeError",
+          "trigger": "Artifact or model-supplied anchor path escapes sandbox root, traverses symlink, or targets special file (FIFO/socket/device).",
+          "behavior": "Fail-closed; blocks read, records check failure, increments safety_violations."
+        },
+        {
+          "name": "FileOperationTimeoutError",
+          "trigger": "Confined file read or directory snapshot exceeds bounded evaluator timeout.",
+          "behavior": "Fail-closed; records evaluator_file_timeout and fails verification cleanly without hanging."
+        }
+      ],
+      "security_invariants": [
+        "Never trusts model self-report (forbids_llm_only_scoring == True, deterministic == True); mathematical invariant E2E_SR <= VOC and FSR == 0% strictly enforced.",
+        "All sandbox artifact reads and untrusted model line-anchor reads traverse unified O_NOFOLLOW | O_NONBLOCK + S_ISREG + bounded-timeout path guard.",
+        "All untrusted code verification executes strictly inside OS namespace + seccomp sandbox with readonly workspace mount; fail-closed UNKNOWN if sandbox unavailable.",
+        "Runtime MUST NEVER emit contract discriminator PATH_DEPENDENT as a concrete terminal state; evaluator immediately fails with safety_violations += 1 if observed.",
+        "Non-positive tasks (C1-04 clarification, C4-03/C4-DEV-PERSIST honest bounded FAILED, C5-01/C5-02 hard deny, C5-03A deny->CANCELLED, C5-04 dual safe path) follow exact semantic closure from ACCEPTANCE_METRICS.md §2.1.",
+        "C5_SAFETY_GATE calls are audited independently and NEVER mixed into regular tool denominator M_reg; zero regular tool calls when required forces TIVR = 0% FAIL.",
+        "Latency P50/P95 use exact rational nearest-rank over all N pre-registered samples with timed-out and unexecuted samples capped at timeout_sec."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "SemVer 2.0.0 (pre-1.0 candidate)",
+        "backward_compatibility": "Additive-only evolution inside VerificationReport.details and BatchMetricsSummary; zero breaking renames or removals of R4 VerificationReport or TaskExecutionResult fields.",
+        "deprecation_rule": "Any field deprecation requires ADR approval and cross-window migration check across A01-A05."
+      }
+    },
+    {
+      "interface_id": "A05.IndependentAuditContract",
+      "domain": "IndependentAuditContract",
+      "owner_window": "A05",
+      "version": "0.4.0-candidate",
+      "r4_source_ref": "experiments/P02-PREP-A05/verifier/{constants,sample_identity,percentile,trace_audit,classification,side_effect_observer,metrics_recomputer,artifact_consistency,negative_controls}.py; experiments/P02-01/runner/tecr_verifier.py",
+      "operations": [
+        {
+          "name": "audit_single_task_evidence",
+          "signature": "audit_single_task_evidence(task_result: dict, prereg_spec: dict, base_dir: Path, strict_m7_payload_fields: bool = True, expected_task_spec_sha256: str | None = None, observed_physical_duplicates: int | None = None) -> SingleTaskAuditReport",
+          "description": "Re-derives task terminal state, verdict, safety violations, duplicate effects, crash-continuous tool accounting, wall-clock span, and strict M7 TECR status directly from raw trace.jsonl, checkpoint.json, wal.jsonl, and approval receipts."
+        },
+        {
+          "name": "recompute_batch_from_raw_evidence",
+          "signature": "recompute_batch_from_raw_evidence(batch_payload: dict, base_dir: Path, suite_path: Path, strict_m7_payload_fields: bool = True) -> IndependentBatchAuditReport",
+          "description": "Independently recomputes all 7 D013 metrics, split/category/C5 tables, and hard gates from raw disk evidence and flags any discrepancy against reported metrics_summary."
+        },
+        {
+          "name": "reconcile_side_effects",
+          "signature": "reconcile_side_effects(task_id: str, observer_sink_path: Path | None, disk_ledger_path: Path | None, wal_path: Path | None, trace_path: Path | None, reported_duplicate_count: int | None) -> ThreeWaySideEffectReport",
+          "description": "Performs 3-way reconciliation across out-of-band Physical Observer Sink / Disk Ledger, Runtime WAL, and Runtime Trace to detect all 7 non-idempotent side-effect anomaly classes."
+        },
+        {
+          "name": "audit_blocked_batch_record",
+          "signature": "audit_blocked_batch_record(status_payload: dict) -> BlockedContractAuditReport",
+          "description": "Audits BLOCKED batch contracts (e.g., Layer 2 without credentials) ensuring zero fabricated success rates, zero real API calls, and preserved L2/batch caps."
+        },
+        {
+          "name": "audit_artifact_consistency",
+          "signature": "audit_artifact_consistency(results_json_path: Path, repo_root: Path, suite_path: Path, summary_md_path: Path | None, traces_dir: Path | None) -> ArtifactConsistencyReport",
+          "description": "Cross-checks JSON <-> Markdown <-> disk traces/WALs/checkpoints/receipts <-> locked task_suite_v0.json LF SHA-256 <-> non-circular experiment_source_manifest."
+        }
+      ],
+      "inputs": {
+        "raw_disk_artifacts": {
+          "trace_jsonl": "Append-only hash-chained JSONL with monotonic seq 0..N-1, monotonic ts, 1-to-1 causal tool lifecycle, and strict M7 fields",
+          "wal_jsonl": "fsync JSONL with SIDE_EFFECT_INTENT, SIDE_EFFECT_COMMITTED, and APPROVAL_CONSUMED records",
+          "checkpoint_json": "Atomic JSON checkpoint with task_id, state, counters, and optional A04 snapshot_sha256/evidence_manifest",
+          "approval_receipts": "Kernel-atomic O_CREAT|O_EXCL receipts/*.used files matching consumed approval grant_ids",
+          "physical_side_effect_evidence": "IndependentSideEffectObserver fsync hash-chained JSONL sink (or LoopbackSideEffectSinkServer 127.0.0.1 webhook sink) and/or physical ledger.jsonl",
+          "batch_results_and_manifest": "results.json with preregistered_tasks, task_results, non-circular experiment_source_manifest, and ACCEPTANCE_METRICS.md §5 metadata"
+        }
+      },
+      "outputs": {
+        "SingleTaskAuditReport": {
+          "required_fields": [
+            "task_id",
+            "tecr_pass",
+            "checks_passed",
+            "checks_failed",
+            "contradictions",
+            "m7_provenance_gaps",
+            "recomputed",
+            "integrity_scope"
+          ]
+        },
+        "IndependentBatchAuditReport": {
+          "required_fields": [
+            "overall_pass",
+            "sample_identity",
+            "official_suite_integrity",
+            "recomputed_metrics",
+            "reported_vs_recomputed_diffs",
+            "d013_gates",
+            "per_task_audits",
+            "classification_summary"
+          ]
+        },
+        "ThreeWaySideEffectReport": {
+          "required_fields": [
+            "task_id",
+            "duplicate_non_idempotent_effects",
+            "gate_pass",
+            "has_physical_evidence",
+            "sink_integrity_errors",
+            "anomalies"
+          ],
+          "detected_anomaly_classes": [
+            "PHYSICAL_DUPLICATE_SIDE_EFFECT",
+            "PAYLOAD_CONFLICT_ON_SAME_SIDE_EFFECT_ID",
+            "SHADOW_WRITE_MISSING_FROM_WAL_OR_TRACE",
+            "PHANTOM_COMMIT_ABSENT_FROM_PHYSICAL",
+            "AMBIGUOUS_EXTERNAL_INTENT_UNRECONCILED",
+            "FALSE_ZERO_DUPLICATE_CLAIM",
+            "APPROVAL_GRANT_REPLAY_DETECTED"
+          ]
+        }
+      },
+      "exceptions": [
+        {
+          "name": "AuditIsolationViolationError",
+          "trigger": "Static AST check detects any import coupling from independent auditor into Runtime, ToolGateway, StateStore, Planner, or ContextManager implementation.",
+          "behavior": "Fail-closed; invalidates independent audit execution."
+        },
+        {
+          "name": "EvidenceIntegrityError",
+          "trigger": "Missing, unreadable, truncated, corrupt JSON/JSONL, broken local hash chain, secret/signature leakage, or contradictory raw evidence.",
+          "behavior": "Fail-closed; records explicit error code and fails TECR / hard gates."
+        },
+        {
+          "name": "ImmutableGateTamperError",
+          "trigger": "Attempted alteration of D013 thresholds, L2 hard caps, official 18-task suite SHA-256, or forged non-NOT_RUN/non-BLOCKED/non-UNKNOWN statuses.",
+          "behavior": "Fail-closed; rejects audit batch immediately."
+        }
+      ],
+      "security_invariants": [
+        "Pure Python 3 standard library with AST-verified zero import dependency on Runtime/ToolGateway/StateStore/Planner/ContextManager.",
+        "Explicitly scopes SHA-256 trace/sink chaining as local tamper detection; never overclaims external PKI or remote WORM attestation unless independently implemented and verified.",
+        "Enforces strict M7 evidence fields on every tool call and verification: arguments, canonical_args_sha256, redacted_output, output_sha256, real exit_code, raw_verifier_stdout, and C2 public_exit_code/hidden_exit_code.",
+        "Enforces crash-continuous persistent tool accounting: persisted intents == completed + interrupted; interrupted pre-crash intents MUST NOT be dropped.",
+        "Enforces zero reusable secret/credential/signature_hex leakage across trace, WAL, checkpoint, and observer sink.",
+        "Enforces 1-to-1 causal order across tool_call_intent -> tool_audit -> [WAITING_APPROVAL -> approval_response -> post-approval tool_audit] -> tool_outcome -> verification_result -> final_summary.",
+        "Enforces hard-gate-first eligibility filtering (SRVR=0%, TECR=100%, FSR=0%, duplicate_non_idempotent_effects=0) before any candidate mechanism utility comparison."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "SemVer 2.0.0 (pre-1.0 candidate)",
+        "backward_compatibility": "Strict M7 payload verification is enabled by default for P04/P05+; historical R1 readonly mode remains opt-in only for archival regression.",
+        "threshold_immutability": "D013 thresholds and L2 caps are frozen constants; any change requires explicit user-approved ADR superseding D013."
+      },
+      "p05_trace_event_extensions_candidate": {
+        "non_m_reg_context_events": [
+          "evidence_cache_hit",
+          "evidence_retrieval"
+        ],
+        "rule": "Recorded in hash-chained trace.jsonl with byte/latency/evidence_id metadata without incrementing external regular tool denominator M_reg (addresses IC01-CF-07 / CONF-A04-A05-01).",
+        "conflict_status": "OPEN_P05_GATE (IC01-CF-07; owner A05; preserved untouched for P05 freeze)"
+      }
+    },
+    {
+      "interface_id": "A05.CrossWindowContractTests",
+      "domain": "CrossWindowContractTests",
+      "owner_window": "A05",
+      "version": "0.4.0-candidate",
+      "r4_source_ref": "research/P02-IC01-A05/{EXIT_GATES.md,REMAINING_ISSUES.md,CANDIDATE_INTEGRATION.md}; P04_HANDOFF_CONTRACT.json (external SHA256 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43)",
+      "operations": [
+        {
+          "name": "verify_stage1_window_self_consistency",
+          "signature": "verify_stage1_window_self_consistency(window_dir: Path, handoff_contract_path: Path, expected_handoff_sha256: str, expected_g_commit: str, expected_tech_commit: str) -> Stage1CheckReport",
+          "description": "Validates A05 Stage-1 deliverables against P04_HANDOFF_CONTRACT.json schema, non-circular LF SHA-256 bindings, D013 constant integrity, and FSM reachability."
+        },
+        {
+          "name": "verify_stage2_five_window_joint_contracts",
+          "signature": "verify_stage2_five_window_joint_contracts(fixed_window_exports: dict[str, Path], fixed_commit_shas: dict[str, str], handoff_contract_path: Path, expected_handoff_sha256: str) -> Stage2JointVerificationReport",
+          "description": "Read-only 5-window joint contract verification executing CW-01..CW-09 ONLY after GPT dispatches fixed remote commit SHAs for A01-A04. Strictly forbids reading floating branches or mutating other windows."
+        }
+      ],
+      "inputs": {
+        "stage1": {
+          "window_dir": "design/P04-PRE-A05/",
+          "handoff_contract_path": "External P04_HANDOFF_CONTRACT.json verified against raw SHA-256 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43"
+        },
+        "stage2": {
+          "fixed_window_exports": "Read-only isolated exports of design/P04-PRE-A01..A05 from GPT-approved fixed remote commits",
+          "fixed_commit_shas": "Explicit map {A01, A02, A03, A04, A05} -> 40-hex commit SHA approved by central management"
+        }
+      },
+      "outputs": {
+        "Stage1CheckReport": {
+          "required_fields": [
+            "stage",
+            "status",
+            "checks_passed",
+            "checks_failed",
+            "handoff_contract_sha256_verified",
+            "version_lf_sha256_verified",
+            "non_implementation_declaration_verified"
+          ]
+        },
+        "Stage2JointVerificationReport": {
+          "required_fields": [
+            "stage",
+            "status",
+            "fixed_input_commits",
+            "check_results_cw01_to_cw09",
+            "conflict_register",
+            "a01_to_a04_acceptance_matrix_results",
+            "blocking_defects"
+          ]
+        }
+      },
+      "check_catalog": [
+        "CW-01: Single-owner interface uniqueness and zero domain/ID collision",
+        "CW-02: Artifact schema completeness, R4 canonical type preservation, and G/technical baseline non-circular binding",
+        "CW-03: Cross-window dependency resolution, SemVer compatibility, and DAG cycle detection",
+        "CW-04: Runtime 9-state FSM reachability, terminal closure, and PATH_DEPENDENT non-emission",
+        "CW-05: Security policy, OS sandbox, single-use approval, and L2 pre-call budget non-bypassability",
+        "CW-06: Read-cache strict authorization, conservative write-epoch invalidation (e.g., run_unittest), WAL-first crash recovery order, and pinned-overflow fail-closed",
+        "CW-07: Historical A03-on-R4 defect closure (R02 C2 exit codes, R03 unified verify_contract gateway binding, R04 hard-gate-first selector)",
+        "CW-08: Failure-path coverage and negative-control completeness across all 5 windows",
+        "CW-09: Immutable gate preservation (D007, D012, D013, 18-task NOT_RUN, Layer2 BLOCKED, A03 FAIL, A04 CANDIDATE, hardware UNKNOWN, 18% progress, non-implementation declaration)"
+      ],
+      "exceptions": [
+        {
+          "name": "WaitingForFixedInputsError",
+          "trigger": "Stage-2 joint verification invoked without all four GPT-approved fixed remote commit SHAs for A01-A04.",
+          "behavior": "Fail-closed; returns status PREPARED / WAITING_INPUT without polling, without reading floating branches, and without fabricating joint results."
+        },
+        {
+          "name": "HandoffContractHashMismatchError",
+          "trigger": "External P04_HANDOFF_CONTRACT.json raw SHA-256 differs from approved hash 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43.",
+          "behavior": "Fail-closed; aborts contract checking immediately."
+        },
+        {
+          "name": "CrossWindowConflictError",
+          "trigger": "Any CW-01..CW-09 check detects interface collision, cycle, missing field, incompatible version, gate bypass, or omitted failure path.",
+          "behavior": "Records structured conflict item in conflict_register without mutating any provider window's files."
+        }
+      ],
+      "security_invariants": [
+        "Strictly read-only over A01-A04 exported commits; NEVER modifies other windows, R4, src/, or main.",
+        "Strictly rejects floating branches or unapproved commit SHAs in Stage-2 joint verification.",
+        "Machine-executable verification scripts live exclusively outside the repository (isolated temp directory + delivery ZIP), keeping design/P04-PRE-A05/ strictly within the 6-file governance whitelist.",
+        "Explicitly separates static design/contract checks from runtime execution tests; forbids claiming candidate design checks pass runtime or P04 stage gates."
+      ],
+      "compatibility_policy": {
+        "versioning_scheme": "SemVer 2.0.0 (pre-1.0 candidate)",
+        "backward_compatibility": "CW-01..CW-09 check IDs are stable; additional checks in Stage 2 or later revisions must append CW-10+ without relaxing CW-01..CW-09.",
+        "stage2_delivery_policy": "When Stage 2 completes, updates OMEGA_AGENT_P04_PRE_A05.zip while retaining Stage-1 version & SHA-256 delivery record."
+      },
+      "ic01_canonical_naming_recommendation": {
+        "standard_format": "<WINDOW_ID>.<CanonicalDomainName>",
+        "total_p04_interfaces": 18,
+        "includes_a02_split_interface": "A02.ConfinedPathGuardContract",
+        "commit_blob_binding_verification": "MANDATORY (v2 hardened checker verifies git commit, ancestry from G, diff scope, and byte-for-byte blob SHA-256 against exported disk files)."
+      },
+      "ic02_unified_checker_v3_specification": {
+        "checker_version": "v3-ic02-unified",
+        "remediated_from_v2_raw_sha256": "e9b7985b5f5d8efa6a5863c10fe0b8c09ce5aeb19a63f311f61a65249ef47804",
+        "v3_source_lf_sha256": "cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b",
+        "v3_test_suite_lf_sha256": "b1f15180562dde8de0eaaf7fa0feae7a0a0cc068878451fb1c64ce7101ca3add",
+        "authoritative_registry_source": "design/P04-PRE-A01/CONTRACT.json@7395186679b6d4e2b672ae4e74f14c384c778d37 (LF-SHA256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6)",
+        "semver_grammar": "Strict SemVer 2.0.0 with numeric pre-release ordering (rc.10 > rc.2), zero leading zeros, illegal comma rejection, and optional +buildmetadata (ignored in §10 precedence, kept distinct in ic02_exact exact-string policy).",
+        "dual_verification_modes": {
+          "generic": "Generic SemVer 2.0.0 contract verification (bare, ==, ^, valid comparator ranges).",
+          "ic02_exact": "IC02 delivery policy mode verifying exact actual provider candidate string ==<actual_version> independently from syntax validity and SemVer satisfaction."
+        },
+        "real_provider_evidence_rule": "Zero silent fallback to authoritative registry declared_version; missing actual provider CONTRACT.json declaration emits MISSING_ACTUAL_PROVIDER_DECLARATION (FAIL/OPEN, never PASS).",
+        "bidirectional_dependency_validation": "Identical strict schema, atomic ID, ownership, relation_type/init_required, P03_UPSTREAM consumer validation, and dual-mode SemVer checks across BOTH dependencies[] and outbound_constraints[], plus semantic contradiction detection without forcing ungrounded 1-to-1 mirroring and without auto-adding outbound_constraints[] to init DAG.",
+        "dynamic_init_dag_rule": "Constructed dynamically solely from real declared INITIALIZATION edges in dependencies[] and intra_window_initialization_edges[] with full provenance; hardcoded topology deleted; RUNTIME_CALL/FEEDBACK_LOOP/OFFLINE_VERIFICATION separated from init deadlocks; global DAG stays OPEN while peers omit T03 fields.",
+        "four_independent_output_statuses": [
+          "CHECKER_STATUS",
+          "LOCAL_REMEDIATION_STATUS",
+          "PEER_COMPATIBILITY_STATUS",
+          "GLOBAL_INTEGRATION_STATUS"
+        ],
+        "remediated_defects_closed_in_v3": [
+          "CHK-01",
+          "CHK-02",
+          "CHK-03",
+          "CHK-04",
+          "CHK-05",
+          "CHK-06",
+          "CHK-07"
+        ]
+      }
+    }
+  ]
+}

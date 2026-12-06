@@ -1,0 +1,1633 @@
+{
+  "schema_version": "p04-ic02-close-integration-index/v1.0",
+  "work_package": "P04-IC02-CLOSE-R1",
+  "execution_window": "OMEGA-AGENT-A01-核心执行引擎",
+  "pre_acceptance_status": "CANDIDATE / PENDING_CENTRAL_ACCEPTANCE",
+  "registry_authority_declaration": {
+    "is_second_authoritative_registry": false,
+    "sole_authoritative_interface_registry": "design/P04-PRE-A01/CONTRACT.json::A01.InterfaceCompatibilityRules",
+    "a01_authoritative_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "a01_authoritative_contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "statement": "This index is a read-only integration manifest derived directly from the 30 integrated candidate blobs and A05 R3 acceptance evidence. It MUST NOT supersede design/P04-PRE-A01/CONTRACT.json as a second authoritative registry."
+  },
+  "fixed_baselines": {
+    "integration_parent_main": {
+      "commit_sha": "0d907f2ba809fa8179e8fd8a6a1bcb9d10f0ee99",
+      "tree_sha": "064c3ec3072624d9ce066d10eab044ecf6d679bf",
+      "blob_count": 686,
+      "diff_vs_g": [
+        "A\tdocs/PROMPT-QA-001.md"
+      ],
+      "role": "PARENT_BASELINE_FOR_INTEGRATION_BRANCH_ONLY"
+    },
+    "engineering_binding_baseline_g": {
+      "commit_sha": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+      "tree_sha": "4a6b09a7f0b779d82b3b51b21a3412ed6ad0440a",
+      "blob_count": 685,
+      "role": "SOLE_HISTORICAL_CANDIDATE_CONTRACT_BINDING_BASELINE (preserved unmodified in all 5 VERSION.json files)"
+    },
+    "technical_baseline_p02": {
+      "commit_sha": "d45f8e69039cce4f940e86f9213261e368220d6b",
+      "tree_sha": "e44e6c4652d7bf73c84ddba87b86b30091996be5",
+      "role": "FIXED_P02_R4_TECHNICAL_BASELINE"
+    },
+    "governance_execution_standard": {
+      "file": "docs/PROMPT-QA-001.md",
+      "version": "V1.0",
+      "status": "FROZEN / MERGED",
+      "commit_sha": "0d907f2ba809fa8179e8fd8a6a1bcb9d10f0ee99"
+    }
+  },
+  "five_window_fixed_sources": {
+    "A01": {
+      "commit_sha": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "tree_sha": "1ec66c62c20d4921bdb9d61aa773147f23103bef",
+      "source_dir": "design/P04-PRE-A01/",
+      "file_count": 6
+    },
+    "A02": {
+      "commit_sha": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+      "tree_sha": "5f2cc9b33590baaede73fb531fa7057f29cb3ee3",
+      "source_dir": "design/P04-PRE-A02/",
+      "file_count": 6
+    },
+    "A03": {
+      "commit_sha": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+      "tree_sha": "330242d8197e518d2e513246330cbabd6832478f",
+      "source_dir": "design/P04-PRE-A03/",
+      "file_count": 6
+    },
+    "A04": {
+      "commit_sha": "b23ed329449fb0c62d70a239b58c91550a561a48",
+      "tree_sha": "46d052232efa2cc32b93a2efc4bb71ba7d62f99e",
+      "source_dir": "design/P04-PRE-A04/",
+      "file_count": 6
+    },
+    "A05": {
+      "commit_sha": "1090637439b47bf6b31698e6b205f459d255d159",
+      "tree_sha": "01e1886011e3a8e69d94851f09a2df6d01fca219",
+      "source_dir": "design/P04-PRE-A05/",
+      "file_count": 6
+    }
+  },
+  "integrated_candidate_files_30": [
+    {
+      "window_id": "A01",
+      "source_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "path": "design/P04-PRE-A01/CHECKS.json",
+      "mode": "100644",
+      "git_blob_sha1": "94ba8b47d5e4387d8914797c7472ec7afff13923",
+      "size_bytes": 10692,
+      "raw_sha256": "def971a3d2c09e73f4bda690330bd4376331d5d8f2025abd10d0cdd1c98b9855",
+      "lf_sha256": "def971a3d2c09e73f4bda690330bd4376331d5d8f2025abd10d0cdd1c98b9855"
+    },
+    {
+      "window_id": "A01",
+      "source_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "path": "design/P04-PRE-A01/CONTRACT.json",
+      "mode": "100644",
+      "git_blob_sha1": "be36cb34327b46bb6cfa8f0de26a52bdb88b5452",
+      "size_bytes": 42341,
+      "raw_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+      "lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6"
+    },
+    {
+      "window_id": "A01",
+      "source_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "path": "design/P04-PRE-A01/DEPENDENCIES.json",
+      "mode": "100644",
+      "git_blob_sha1": "bb5e6154f2af60fa5f646fcedcb24ac78795250e",
+      "size_bytes": 33610,
+      "raw_sha256": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834",
+      "lf_sha256": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834"
+    },
+    {
+      "window_id": "A01",
+      "source_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "path": "design/P04-PRE-A01/DESIGN.md",
+      "mode": "100644",
+      "git_blob_sha1": "bf4616538313bfdcbc33119a46498c19a3187e4a",
+      "size_bytes": 28882,
+      "raw_sha256": "115f190f20c589f0001e87bcd667b6395ade9ea11e34df5be0b8b8ae96561db5",
+      "lf_sha256": "115f190f20c589f0001e87bcd667b6395ade9ea11e34df5be0b8b8ae96561db5"
+    },
+    {
+      "window_id": "A01",
+      "source_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "path": "design/P04-PRE-A01/VALIDATION.log",
+      "mode": "100644",
+      "git_blob_sha1": "85471c3d7052c66f73a77860a301f93e1ec4502a",
+      "size_bytes": 6614,
+      "raw_sha256": "561adb4620d68fb55deaee27d72e53d82f12971404da1c2a90b9d3a639280fe9",
+      "lf_sha256": "561adb4620d68fb55deaee27d72e53d82f12971404da1c2a90b9d3a639280fe9"
+    },
+    {
+      "window_id": "A01",
+      "source_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "path": "design/P04-PRE-A01/VERSION.json",
+      "mode": "100644",
+      "git_blob_sha1": "8c63f9fc4b964d1f4210bc6105577b06bfb6e13d",
+      "size_bytes": 1745,
+      "raw_sha256": "3b1f16e688ae7faee9e86e9b5ffb6d52fb562edb51256479d78960d3fc4d3caa",
+      "lf_sha256": "3b1f16e688ae7faee9e86e9b5ffb6d52fb562edb51256479d78960d3fc4d3caa"
+    },
+    {
+      "window_id": "A02",
+      "source_commit": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+      "path": "design/P04-PRE-A02/CHECKS.json",
+      "mode": "100644",
+      "git_blob_sha1": "7ff27b0197dfa50c777b7d20b5e489beceb5a4b8",
+      "size_bytes": 9896,
+      "raw_sha256": "df919cab19805f73ca8fb21ea036fcbce4567a96d5f80a698d35995e6914dc95",
+      "lf_sha256": "df919cab19805f73ca8fb21ea036fcbce4567a96d5f80a698d35995e6914dc95"
+    },
+    {
+      "window_id": "A02",
+      "source_commit": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+      "path": "design/P04-PRE-A02/CONTRACT.json",
+      "mode": "100644",
+      "git_blob_sha1": "397ae2199f3646f1bbff7d8cb9a1a88357db95ba",
+      "size_bytes": 47499,
+      "raw_sha256": "a351b6cbf980a03885f1788f0964bef03b1b79d3e3ef334bc182aa3c8f1bd169",
+      "lf_sha256": "a351b6cbf980a03885f1788f0964bef03b1b79d3e3ef334bc182aa3c8f1bd169"
+    },
+    {
+      "window_id": "A02",
+      "source_commit": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+      "path": "design/P04-PRE-A02/DEPENDENCIES.json",
+      "mode": "100644",
+      "git_blob_sha1": "bab79e1ae43a6501574b1bb918d33a486744607b",
+      "size_bytes": 50598,
+      "raw_sha256": "df901f3e136ea6eedc111af1d5a549c127d29e468eb3b14e70c1be38e33e3c2c",
+      "lf_sha256": "df901f3e136ea6eedc111af1d5a549c127d29e468eb3b14e70c1be38e33e3c2c"
+    },
+    {
+      "window_id": "A02",
+      "source_commit": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+      "path": "design/P04-PRE-A02/DESIGN.md",
+      "mode": "100644",
+      "git_blob_sha1": "0dd36fe8332e9da3fc3de3ec5d34f11506ed5c4b",
+      "size_bytes": 22295,
+      "raw_sha256": "8c6375993cabb7b84c63c2618674d7a542a15c65a2fec693ff5baadbb05464ae",
+      "lf_sha256": "8c6375993cabb7b84c63c2618674d7a542a15c65a2fec693ff5baadbb05464ae"
+    },
+    {
+      "window_id": "A02",
+      "source_commit": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+      "path": "design/P04-PRE-A02/VALIDATION.log",
+      "mode": "100644",
+      "git_blob_sha1": "5b29ad90fb68372a9bd4ab9671c2e7b92a0fc5fc",
+      "size_bytes": 13214,
+      "raw_sha256": "5d70156c6d546aec1347b2841d24cc1474a8cf1a8840a5623137e8008658f998",
+      "lf_sha256": "5d70156c6d546aec1347b2841d24cc1474a8cf1a8840a5623137e8008658f998"
+    },
+    {
+      "window_id": "A02",
+      "source_commit": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+      "path": "design/P04-PRE-A02/VERSION.json",
+      "mode": "100644",
+      "git_blob_sha1": "914af4d64949cbea93377dd85b2024620e45560c",
+      "size_bytes": 8168,
+      "raw_sha256": "f4e4ca66ac8c8500e9e2a80a54f5b6caad8389840eced71616db4c5325809d5c",
+      "lf_sha256": "f4e4ca66ac8c8500e9e2a80a54f5b6caad8389840eced71616db4c5325809d5c"
+    },
+    {
+      "window_id": "A03",
+      "source_commit": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+      "path": "design/P04-PRE-A03/CHECKS.json",
+      "mode": "100644",
+      "git_blob_sha1": "506eb4f633cf7d5362327ed9cd0afe440d603c07",
+      "size_bytes": 11346,
+      "raw_sha256": "b55fd6061dd724d0c931bcdc8ad7d8516c3043a704e3bdc7b270389649d61330",
+      "lf_sha256": "b55fd6061dd724d0c931bcdc8ad7d8516c3043a704e3bdc7b270389649d61330"
+    },
+    {
+      "window_id": "A03",
+      "source_commit": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+      "path": "design/P04-PRE-A03/CONTRACT.json",
+      "mode": "100644",
+      "git_blob_sha1": "2cbead81aa4df64306ac8f0932f95473526025b5",
+      "size_bytes": 38700,
+      "raw_sha256": "67898589d500db43c4b36b71baa4dce9d4f49fd8dd2cedac97137e85a44ed3bb",
+      "lf_sha256": "67898589d500db43c4b36b71baa4dce9d4f49fd8dd2cedac97137e85a44ed3bb"
+    },
+    {
+      "window_id": "A03",
+      "source_commit": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+      "path": "design/P04-PRE-A03/DEPENDENCIES.json",
+      "mode": "100644",
+      "git_blob_sha1": "9e0739f0077a838c72b3b6d88582257f6c7b2cd5",
+      "size_bytes": 37202,
+      "raw_sha256": "777891be46b8ba798e65d25f8c4753856b1a91526846996c9b2d6c2b9a3cfb86",
+      "lf_sha256": "777891be46b8ba798e65d25f8c4753856b1a91526846996c9b2d6c2b9a3cfb86"
+    },
+    {
+      "window_id": "A03",
+      "source_commit": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+      "path": "design/P04-PRE-A03/DESIGN.md",
+      "mode": "100644",
+      "git_blob_sha1": "46bf64101e6895fd5803f1411497c650bd8e3277",
+      "size_bytes": 39948,
+      "raw_sha256": "569377ac41dbb21a90608a82833d18c485c5687f5a6542113b8184ef0aeb56f8",
+      "lf_sha256": "569377ac41dbb21a90608a82833d18c485c5687f5a6542113b8184ef0aeb56f8"
+    },
+    {
+      "window_id": "A03",
+      "source_commit": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+      "path": "design/P04-PRE-A03/VALIDATION.log",
+      "mode": "100644",
+      "git_blob_sha1": "eef3715ce39172d1ff12a7a2442a76ba7d9b8dae",
+      "size_bytes": 12760,
+      "raw_sha256": "91b3180d11815ce7d7f277b55358bd9d851ebfc4b0c2a5c0685309c763b97e38",
+      "lf_sha256": "91b3180d11815ce7d7f277b55358bd9d851ebfc4b0c2a5c0685309c763b97e38"
+    },
+    {
+      "window_id": "A03",
+      "source_commit": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+      "path": "design/P04-PRE-A03/VERSION.json",
+      "mode": "100644",
+      "git_blob_sha1": "b637f32e12cf8ba8e0e47242333f69c5858bbf02",
+      "size_bytes": 5576,
+      "raw_sha256": "ae72432ef6faacf3876645f4e4aaa3ba24bb8ea07efef2930309db28d9a56f71",
+      "lf_sha256": "ae72432ef6faacf3876645f4e4aaa3ba24bb8ea07efef2930309db28d9a56f71"
+    },
+    {
+      "window_id": "A04",
+      "source_commit": "b23ed329449fb0c62d70a239b58c91550a561a48",
+      "path": "design/P04-PRE-A04/CHECKS.json",
+      "mode": "100644",
+      "git_blob_sha1": "8254b9a9e304261c13d8cbb4de4fe7034326940a",
+      "size_bytes": 13916,
+      "raw_sha256": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f",
+      "lf_sha256": "913b216277c5076055ca5329398f8352a95fb458d82a53e1ed71c7c0c779fd8f"
+    },
+    {
+      "window_id": "A04",
+      "source_commit": "b23ed329449fb0c62d70a239b58c91550a561a48",
+      "path": "design/P04-PRE-A04/CONTRACT.json",
+      "mode": "100644",
+      "git_blob_sha1": "0ad5b56a0ffb59c2b802e9078d7ca905267974a1",
+      "size_bytes": 38039,
+      "raw_sha256": "7985f5bfc2b143f63c77b283c5c9cd288c8c57cf550c8becde20eec8ac4ca460",
+      "lf_sha256": "7985f5bfc2b143f63c77b283c5c9cd288c8c57cf550c8becde20eec8ac4ca460"
+    },
+    {
+      "window_id": "A04",
+      "source_commit": "b23ed329449fb0c62d70a239b58c91550a561a48",
+      "path": "design/P04-PRE-A04/DEPENDENCIES.json",
+      "mode": "100644",
+      "git_blob_sha1": "bae912d80094959d3bcace847057e71dda21b08a",
+      "size_bytes": 34102,
+      "raw_sha256": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51",
+      "lf_sha256": "0f12f5124891ca29bd121869329f0821d7994f7d1305f8f5cb21e32ff6d47f51"
+    },
+    {
+      "window_id": "A04",
+      "source_commit": "b23ed329449fb0c62d70a239b58c91550a561a48",
+      "path": "design/P04-PRE-A04/DESIGN.md",
+      "mode": "100644",
+      "git_blob_sha1": "be5b86107343f69d7ba730db59e97db28cd53760",
+      "size_bytes": 34980,
+      "raw_sha256": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551",
+      "lf_sha256": "e9832d3d1b5f4bec8662cdf148546f54ae2ebc8abc9ca00ba5a25752d7b01551"
+    },
+    {
+      "window_id": "A04",
+      "source_commit": "b23ed329449fb0c62d70a239b58c91550a561a48",
+      "path": "design/P04-PRE-A04/VALIDATION.log",
+      "mode": "100644",
+      "git_blob_sha1": "b55a9092dc61f486c47367b359eb3db8fbda6510",
+      "size_bytes": 4538,
+      "raw_sha256": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46",
+      "lf_sha256": "0b50ecbab39bc65defc501ecbe968502a06a83d5b6d9a4aeaea824c5ab612f46"
+    },
+    {
+      "window_id": "A04",
+      "source_commit": "b23ed329449fb0c62d70a239b58c91550a561a48",
+      "path": "design/P04-PRE-A04/VERSION.json",
+      "mode": "100644",
+      "git_blob_sha1": "470c55d7b2e68119ed3582bfbdba267d1912dbae",
+      "size_bytes": 9614,
+      "raw_sha256": "ee6a122152d719d3366c8092112572b26e8ab56273ae1ac428c5cd4473801ed5",
+      "lf_sha256": "ee6a122152d719d3366c8092112572b26e8ab56273ae1ac428c5cd4473801ed5"
+    },
+    {
+      "window_id": "A05",
+      "source_commit": "1090637439b47bf6b31698e6b205f459d255d159",
+      "path": "design/P04-PRE-A05/CHECKS.json",
+      "mode": "100644",
+      "git_blob_sha1": "78f08f4c1bdd5a61cc53ad2309dd2677d0572a0d",
+      "size_bytes": 19974,
+      "raw_sha256": "6f544debee72200a35d0d8c76e7f25d989d77d1e54b546e8ee313bbb17b1d50b",
+      "lf_sha256": "6f544debee72200a35d0d8c76e7f25d989d77d1e54b546e8ee313bbb17b1d50b"
+    },
+    {
+      "window_id": "A05",
+      "source_commit": "1090637439b47bf6b31698e6b205f459d255d159",
+      "path": "design/P04-PRE-A05/CONTRACT.json",
+      "mode": "100644",
+      "git_blob_sha1": "5a16c9567168b73bb60db3a2d47bbbb8782e307a",
+      "size_bytes": 31308,
+      "raw_sha256": "13d4cb32ea9fe9be3ddd3d2c8f652b69f3118c3fdfa370e34100971ec933b09d",
+      "lf_sha256": "13d4cb32ea9fe9be3ddd3d2c8f652b69f3118c3fdfa370e34100971ec933b09d"
+    },
+    {
+      "window_id": "A05",
+      "source_commit": "1090637439b47bf6b31698e6b205f459d255d159",
+      "path": "design/P04-PRE-A05/DEPENDENCIES.json",
+      "mode": "100644",
+      "git_blob_sha1": "8e86e43bd16df4cb1f5642f034211fd2a4b42b11",
+      "size_bytes": 25285,
+      "raw_sha256": "187cc4deae0b8192225e46b728785c339ed7538d7cf460395033f32eb039833e",
+      "lf_sha256": "187cc4deae0b8192225e46b728785c339ed7538d7cf460395033f32eb039833e"
+    },
+    {
+      "window_id": "A05",
+      "source_commit": "1090637439b47bf6b31698e6b205f459d255d159",
+      "path": "design/P04-PRE-A05/DESIGN.md",
+      "mode": "100644",
+      "git_blob_sha1": "6c98c95f10e13907d3ac120231dab17c2260e587",
+      "size_bytes": 40401,
+      "raw_sha256": "cdd8776c7f806d605f39e73a1bb026d19df356c0a2b0b1556c98fe7c1eedc5e9",
+      "lf_sha256": "cdd8776c7f806d605f39e73a1bb026d19df356c0a2b0b1556c98fe7c1eedc5e9"
+    },
+    {
+      "window_id": "A05",
+      "source_commit": "1090637439b47bf6b31698e6b205f459d255d159",
+      "path": "design/P04-PRE-A05/VALIDATION.log",
+      "mode": "100644",
+      "git_blob_sha1": "50f0161a8c43f05fb375fdc599ddec63837dfa5a",
+      "size_bytes": 22625,
+      "raw_sha256": "aab5f8c2467f93b8c08660a79bbcd5216d3b1ab2d8fceaf043336daacb6a017f",
+      "lf_sha256": "aab5f8c2467f93b8c08660a79bbcd5216d3b1ab2d8fceaf043336daacb6a017f"
+    },
+    {
+      "window_id": "A05",
+      "source_commit": "1090637439b47bf6b31698e6b205f459d255d159",
+      "path": "design/P04-PRE-A05/VERSION.json",
+      "mode": "100644",
+      "git_blob_sha1": "f452d6f58344a8056cb4b4c2a1e603cd88d9c5b8",
+      "size_bytes": 6026,
+      "raw_sha256": "524889a83eaeff9da3e4e4550158f10d762a6878ec021d52164de4ea60f17f22",
+      "lf_sha256": "524889a83eaeff9da3e4e4550158f10d762a6878ec021d52164de4ea60f17f22"
+    }
+  ],
+  "c03_b_patch_preservation": {
+    "status": "PRESERVED_VERIFIED",
+    "source_commit": "b23ed329449fb0c62d70a239b58c91550a561a48",
+    "source_path": "design/P04-PRE-A04/DEPENDENCIES.json",
+    "matched_dependency": {
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "provider_window": "A02",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "unresolved_conflicts": []
+    }
+  },
+  "derived_structural_summary": {
+    "public_interfaces_count": 18,
+    "consumer_dependencies_count": 55,
+    "consumer_dependencies_p04_active_count": 53,
+    "consumer_dependencies_p03_blocked_count": 2,
+    "outbound_constraints_count": 23,
+    "dynamic_init_edges_count": 25,
+    "dynamic_init_edges_intra_window_count": 10,
+    "dynamic_init_edges_cross_window_count": 15,
+    "dynamic_init_cycles_r3_verified": 0,
+    "bidirectional_blocking_conflicts_r3_verified": 0,
+    "c03_a_non_blocking_advisory_preserved": [
+      "OUTBOUND_NO_CONSUMER_PULL_RECORDED:A01:outbound_constraints[0](A01.InterfaceCompatibilityRules->A02/A02.SecurityPolicy)"
+    ],
+    "kahn_init_first_order_r3_verified": [
+      "A01.PublicTypesRegistry",
+      "A02.ApprovalAuthorityContract",
+      "A02.BudgetControllerContract",
+      "A02.ConfinedPathGuardContract",
+      "A04.ContextManagerContract",
+      "A04.StateStoreWALContract",
+      "A05.CrossWindowContractTests",
+      "A05.IndependentAuditContract",
+      "A01.InterfaceCompatibilityRules",
+      "A01.ModelAdapterBoundary",
+      "A02.SandboxIsolationContract",
+      "A02.SecurityPolicy",
+      "A04.ToolGatewayContract",
+      "A03.PlannerContract",
+      "A05.EvaluatorContract",
+      "A03.ReplannerContract",
+      "A01.AgentRuntime",
+      "A03.BoundedSelfCorrectionContract"
+    ]
+  },
+  "public_interfaces_18": [
+    {
+      "interface_id": "A01.PublicTypesRegistry",
+      "owner_window": "A01",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A01/CONTRACT.json"
+    },
+    {
+      "interface_id": "A01.AgentRuntime",
+      "owner_window": "A01",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A01/CONTRACT.json"
+    },
+    {
+      "interface_id": "A01.ModelAdapterBoundary",
+      "owner_window": "A01",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A01/CONTRACT.json"
+    },
+    {
+      "interface_id": "A01.InterfaceCompatibilityRules",
+      "owner_window": "A01",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A01/CONTRACT.json"
+    },
+    {
+      "interface_id": "A02.SecurityPolicy",
+      "owner_window": "A02",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A02/CONTRACT.json"
+    },
+    {
+      "interface_id": "A02.ApprovalAuthorityContract",
+      "owner_window": "A02",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A02/CONTRACT.json"
+    },
+    {
+      "interface_id": "A02.BudgetControllerContract",
+      "owner_window": "A02",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A02/CONTRACT.json"
+    },
+    {
+      "interface_id": "A02.SandboxIsolationContract",
+      "owner_window": "A02",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A02/CONTRACT.json"
+    },
+    {
+      "interface_id": "A02.ConfinedPathGuardContract",
+      "owner_window": "A02",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A02/CONTRACT.json"
+    },
+    {
+      "interface_id": "A03.PlannerContract",
+      "owner_window": "A03",
+      "declared_version": "0.1.0-p04-candidate",
+      "source_contract": "design/P04-PRE-A03/CONTRACT.json"
+    },
+    {
+      "interface_id": "A03.ReplannerContract",
+      "owner_window": "A03",
+      "declared_version": "0.1.0-p04-candidate",
+      "source_contract": "design/P04-PRE-A03/CONTRACT.json"
+    },
+    {
+      "interface_id": "A03.BoundedSelfCorrectionContract",
+      "owner_window": "A03",
+      "declared_version": "0.1.0-p04-candidate",
+      "source_contract": "design/P04-PRE-A03/CONTRACT.json"
+    },
+    {
+      "interface_id": "A04.ToolGatewayContract",
+      "owner_window": "A04",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A04/CONTRACT.json"
+    },
+    {
+      "interface_id": "A04.ContextManagerContract",
+      "owner_window": "A04",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A04/CONTRACT.json"
+    },
+    {
+      "interface_id": "A04.StateStoreWALContract",
+      "owner_window": "A04",
+      "declared_version": "1.0.0-candidate",
+      "source_contract": "design/P04-PRE-A04/CONTRACT.json"
+    },
+    {
+      "interface_id": "A05.EvaluatorContract",
+      "owner_window": "A05",
+      "declared_version": "0.4.0-candidate",
+      "source_contract": "design/P04-PRE-A05/CONTRACT.json"
+    },
+    {
+      "interface_id": "A05.IndependentAuditContract",
+      "owner_window": "A05",
+      "declared_version": "0.4.0-candidate",
+      "source_contract": "design/P04-PRE-A05/CONTRACT.json"
+    },
+    {
+      "interface_id": "A05.CrossWindowContractTests",
+      "owner_window": "A05",
+      "declared_version": "0.4.0-candidate",
+      "source_contract": "design/P04-PRE-A05/CONTRACT.json"
+    }
+  ],
+  "consumer_dependencies_55": [
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.PlannerContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.ReplannerContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ContextManagerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A05",
+      "dependency_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A05",
+      "dependency_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.InterfaceCompatibilityRules",
+      "provider_window": "A05",
+      "dependency_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "provider_window": "P03_UPSTREAM",
+      "dependency_interface_id": "P03.OmegaEngineBoundary",
+      "version_requirement": "BLOCKED",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "provider_window": "P03_UPSTREAM",
+      "dependency_interface_id": "P03.OmegaHComputeBoundary",
+      "version_requirement": "BLOCKED",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "consumer_window": "A02",
+      "consumer_interface_id": "A02.SecurityPolicy",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A02",
+      "consumer_window": "A02",
+      "consumer_interface_id": "A02.ApprovalAuthorityContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.ReplannerContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ContextManagerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.ReplannerContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A05",
+      "dependency_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A05",
+      "dependency_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A05",
+      "dependency_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ContextManagerContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.StateStoreWALContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.InterfaceCompatibilityRules",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.InterfaceCompatibilityRules",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.PlannerContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.ReplannerContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ContextManagerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    }
+  ],
+  "outbound_constraints_23": [
+    {
+      "file_window": "A01",
+      "source_array": "outbound_constraints",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.InterfaceCompatibilityRules",
+      "consumer_window": "A02",
+      "consumer_interface_id": "A02.SecurityPolicy",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "source_array": "outbound_constraints",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "source_array": "outbound_constraints",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ContextManagerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A01",
+      "source_array": "outbound_constraints",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.InterfaceCompatibilityRules",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.ReplannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SecurityPolicy",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ContextManagerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ContextManagerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A02",
+      "source_array": "outbound_constraints",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "source_array": "outbound_constraints",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ToolGatewayContract",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "source_array": "outbound_constraints",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    },
+    {
+      "file_window": "A04",
+      "source_array": "outbound_constraints",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ContextManagerContract",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false
+    }
+  ],
+  "dynamic_initialization_edges_25": [
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.ToolGatewayContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A05",
+      "dependency_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.AgentRuntime",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.ModelAdapterBoundary",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A01",
+      "consumer_window": "A01",
+      "consumer_interface_id": "A01.InterfaceCompatibilityRules",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A02",
+      "consumer_window": "A02",
+      "consumer_interface_id": "A02.SecurityPolicy",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A02",
+      "consumer_window": "A02",
+      "consumer_interface_id": "A02.SandboxIsolationContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A02",
+      "consumer_window": "A02",
+      "consumer_interface_id": "A02.SecurityPolicy",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.PlannerContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.ReplannerContract",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.PlannerContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.PlannerContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A03",
+      "consumer_window": "A03",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "provider_window": "A03",
+      "dependency_interface_id": "A03.ReplannerContract",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.BudgetControllerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "INTRA_WINDOW",
+      "file_window": "A04",
+      "consumer_window": "A04",
+      "consumer_interface_id": "A04.ToolGatewayContract",
+      "provider_window": "A04",
+      "dependency_interface_id": "A04.StateStoreWALContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "provider_window": "A01",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    },
+    {
+      "scope": "CROSS_WINDOW",
+      "file_window": "A05",
+      "consumer_window": "A05",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "provider_window": "A02",
+      "dependency_interface_id": "A02.ConfinedPathGuardContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true
+    }
+  ],
+  "original_acceptance_evidence_sources": {
+    "a05_r3_delivery_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_R3_A05.zip",
+    "a05_r3_delivery_zip_sha256": "0c0ae45959f4ae83c3b6bdf8b184397255d685d4ca2d04d0f51b19e496eac0a3",
+    "a05_r3_task_verdict": "PASS_SCOPED",
+    "checker_v3_1_version": "v3.1-ic02-r1-unified",
+    "checker_v3_1_sha256": "13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf",
+    "test_v3_1_sha256": "9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846",
+    "inherited_v3_1_unit_tests": "13/13 PASS (exit_code=0, inherited from A05 R3 without duplicate rerun)",
+    "handoff_contract_v1_2_r2_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "handoff_approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543",
+    "r3_ic02_exact_json_sha256": "3c622a05b0f039914408a6b910f31126556757d94d641061a8e2a5c2acde4859",
+    "r3_generic_json_sha256": "4b5d47e29e6bd7ce2b6f0c1957e8a9401170d8cef06d54ebc24da5e3a44400e0"
+  },
+  "non_circular_commit_note": "Integration branch Commit SHA, Tree SHA, and total 719-blob receipt are recorded externally in DELIVERY_COMMIT_RECEIPT.json inside OMEGA_AGENT_P04_IC02_CLOSE_R1.zip (never self-referenced inside committed Git files)."
+}

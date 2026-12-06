@@ -1,0 +1,325 @@
+# PROJECT OMEGA-Agent | P04-IC02-A05 Public Interface Adaptation & Unified Checker V3 Validation Log
+timestamp_utc: 2026-12-06T13:52:44.542950+00:00
+host_os_windows: Windows-11-10.0.26200-SP0
+python_version_windows: 3.14.6
+python_version_wsl2_linux: Python 3.12.3
+window_id: A05
+work_package: P04-IC02-A05
+a05_parent_commit: 162f792e2d7750d2651d58a2a2839e418bf6ce9f
+a01_authoritative_commit: 7395186679b6d4e2b672ae4e74f14c384c778d37
+a01_contract_lf_sha256: 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6
+technical_baseline_commit: d45f8e69039cce4f940e86f9213261e368220d6b
+governance_baseline_g_commit: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f
+handoff_contract_raw_sha256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+handoff_contract_lf_sha256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+handoff_approval_record: https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543
+v2_origin_raw_sha256: e9b7985b5f5d8efa6a5863c10fe0b8c09ce5aeb19a63f311f61a65249ef47804
+v3_checker_lf_sha256: cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b
+v3_test_suite_lf_sha256: b1f15180562dde8de0eaaf7fa0feae7a0a0cc068878451fb1c64ce7101ca3add
+v2_to_v3_diff_sha256: c2ca0515cdf1ec3d4a87983223b6aa5f2cf44b22e3efc929f12129ebe4444044
+four_independent_statuses: CHECKER_STATUS=PASS | LOCAL_REMEDIATION_STATUS=PASS | PEER_COMPATIBILITY_STATUS=PEER_PENDING | GLOBAL_INTEGRATION_STATUS=FAIL
+non_implementation_notice: Candidate design & static contract checker remediation ONLY; no src/ Runtime; no governance R3; no P05; accepted R&D progress remains 18%.
+
+=== [1/5] CHK-01..CHK-07 ORIGIN REPRODUCTION VERIFICATION (7/7 REPRODUCED ON TRUE ORIGIN VALIDATORS) ===
+{
+  "CHK-01": {
+    "origin_validator": "a05_v2",
+    "code_location": "revised_checker/p04_contract_checker.py:L195-L257 (_parse_semver, semver_satisfies)",
+    "reproduced": true
+  },
+  "CHK-02": {
+    "origin_validator": "a05_v2",
+    "code_location": "revised_checker/p04_contract_checker.py:L515-L537,L760-L800",
+    "reproduced": true
+  },
+  "CHK-03": {
+    "origin_validator": "a05_v2",
+    "code_location": "revised_checker/p04_contract_checker.py:L796-L844 (concrete_init_graph hardcoded dict)",
+    "reproduced": true
+  },
+  "CHK-04": {
+    "origin_validator": "a01_validator",
+    "code_location": "verification/verify_p04_ic02_a01.py:L288-L293 (early continue skips L308-L313)",
+    "reproduced": true
+  },
+  "CHK-05": {
+    "origin_validator": "a01_validator",
+    "code_location": "verification/verify_p04_ic02_a01.py:L302-L306 (only checks semver_satisfies_strict, no IC02 exact policy mode)",
+    "reproduced": true
+  },
+  "CHK-06": {
+    "origin_validator": "a01_validator",
+    "code_location": "verification/verify_p04_ic02_a01.py:L301 (provider_actual_versions.get(iid, registry_map[iid]['declared_version']))",
+    "reproduced": true
+  },
+  "CHK-07": {
+    "origin_validator": "a01_validator (and also confirmed in a05_v2)",
+    "code_location": "verification/verify_p04_ic02_a01.py:L58-L61 (_SEMVER_CORE_RE omits +buildmetadata); revised_checker/p04_contract_checker.py:L164 (_SEMVER_RE omits +buildmetadata)",
+    "reproduced": true
+  }
+}
+
+=== [2/5] UNIFIED CHECKER V3 POSITIVE & NEGATIVE REGRESSION SUITE (WINDOWS 8/8 PASS + WSL2 LINUX 8/8 PASS) ===
+--- Windows Python 3.14.6 (exit_code=0) ---
+test_chk01_semver_prerelease_delimiters_and_leading_zeros (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk01_semver_prerelease_delimiters_and_leading_zeros) ... ok
+test_chk02_outbound_constraints_positive_and_negative (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk02_outbound_constraints_positive_and_negative) ... ok
+test_chk03_dynamic_init_dag_positive_cycle_and_open_peer (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk03_dynamic_init_dag_positive_cycle_and_open_peer) ... ok
+test_chk04_p03_upstream_validates_consumer_interface (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk04_p03_upstream_validates_consumer_interface) ... ok
+test_chk05_dual_mode_generic_vs_ic02_exact (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk05_dual_mode_generic_vs_ic02_exact) ... ok
+test_chk06_zero_registry_fallback_when_actual_provider_missing (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk06_zero_registry_fallback_when_actual_provider_missing) ... ok
+test_chk07_semver_build_metadata_precedence_and_exact_policy (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk07_semver_build_metadata_precedence_and_exact_policy) ... ok
+test_t03_four_statuses_and_git_commit_blob_tamper_control (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_t03_four_statuses_and_git_commit_blob_tamper_control) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 9.529s
+
+OK
+
+--- WSL2 Linux Python 3.12.3 (exit_code=0) ---
+test_chk01_semver_prerelease_delimiters_and_leading_zeros (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk01_semver_prerelease_delimiters_and_leading_zeros) ... ok
+test_chk02_outbound_constraints_positive_and_negative (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk02_outbound_constraints_positive_and_negative) ... ok
+test_chk03_dynamic_init_dag_positive_cycle_and_open_peer (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk03_dynamic_init_dag_positive_cycle_and_open_peer) ... ok
+test_chk04_p03_upstream_validates_consumer_interface (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk04_p03_upstream_validates_consumer_interface) ... ok
+test_chk05_dual_mode_generic_vs_ic02_exact (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk05_dual_mode_generic_vs_ic02_exact) ... ok
+test_chk06_zero_registry_fallback_when_actual_provider_missing (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk06_zero_registry_fallback_when_actual_provider_missing) ... ok
+test_chk07_semver_build_metadata_precedence_and_exact_policy (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk07_semver_build_metadata_precedence_and_exact_policy) ... ok
+test_t03_four_statuses_and_git_commit_blob_tamper_control (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_t03_four_statuses_and_git_commit_blob_tamper_control) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.517s
+
+OK
+
+=== [3/5] T03 FIVE-WINDOW V3 RUN SUMMARY (A01@73951866 + HISTORICAL A02/A03/A04 + A05 REMEDIATED) ===
+{
+  "ic02_exact_mode": {
+    "CHECKER_STATUS": "PASS",
+    "LOCAL_REMEDIATION_STATUS": "PASS",
+    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+    "GLOBAL_INTEGRATION_STATUS": "FAIL",
+    "per_window_remediation_status": {
+      "A01": "PASS",
+      "A02": "PEER_PENDING",
+      "A03": "PEER_PENDING",
+      "A04": "PEER_PENDING",
+      "A05": "PASS"
+    },
+    "per_window_error_counts_final": {
+      "A01": 0,
+      "A02": 25,
+      "A03": 31,
+      "A04": 30,
+      "A05": 0
+    },
+    "dynamic_init_dag": {
+      "dag_status": "OPEN",
+      "declared_subset_acyclic": true,
+      "hardcoded_topology_used": false,
+      "outbound_constraints_auto_added_to_dag": false,
+      "windows_with_complete_init_declarations": [
+        "A01",
+        "A05"
+      ],
+      "windows_missing_init_declarations": [
+        "A02",
+        "A03",
+        "A04"
+      ],
+      "init_edge_count": 12
+    },
+    "cw01_to_cw09": {
+      "CW-02": {
+        "pass": false,
+        "error_count": 2
+      },
+      "CW-01": {
+        "pass": false,
+        "error_count": 11
+      },
+      "CW-03": {
+        "pass": false,
+        "error_count": 74
+      },
+      "CW-04": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-05": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-06": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-07": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-08": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-09": {
+        "pass": true,
+        "error_count": 0
+      }
+    }
+  },
+  "generic_mode": {
+    "CHECKER_STATUS": "PASS",
+    "LOCAL_REMEDIATION_STATUS": "PASS",
+    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+    "GLOBAL_INTEGRATION_STATUS": "FAIL",
+    "per_window_error_counts_final": {
+      "A01": 0,
+      "A02": 25,
+      "A03": 31,
+      "A04": 30,
+      "A05": 0
+    }
+  }
+}
+
+=== [4/5] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WSL2 LINUX EXT4 (21/21 PASS, exit_code=0) ===
+test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
+test_agents_prd_readme_and_delivery_doc (tests.validate_p01_specs.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
+test_decisions_md_confirmed_adrs (tests.validate_p01_specs.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
+test_repo_whitelist_and_locked_baseline_files (tests.validate_p01_specs.TestLiveRepositorySpecs.test_repo_whitelist_and_locked_baseline_files) ... ok
+test_state_md_p02_progress_and_no_sha_self_ref (tests.validate_p01_specs.TestLiveRepositorySpecs.test_state_md_p02_progress_and_no_sha_self_ref) ... ok
+test_task_suite_v0_contract (tests.validate_p01_specs.TestLiveRepositorySpecs.test_task_suite_v0_contract) ... ok
+test_mutation_01_forged_p08_hardware_metric (tests.validate_p01_specs.TestMutationInterception.test_mutation_01_forged_p08_hardware_metric) ... ok
+test_mutation_02_state_md_short_sha_self_ref (tests.validate_p01_specs.TestMutationInterception.test_mutation_02_state_md_short_sha_self_ref) ... ok
+test_mutation_03_dev_public_missing_mvp_capability (tests.validate_p01_specs.TestMutationInterception.test_mutation_03_dev_public_missing_mvp_capability) ... ok
+test_mutation_04_category_split_imbalance (tests.validate_p01_specs.TestMutationInterception.test_mutation_04_category_split_imbalance) ... ok
+test_mutation_05_top_level_metadata_tampering (tests.validate_p01_specs.TestMutationInterception.test_mutation_05_top_level_metadata_tampering) ... ok
+test_mutation_06_empty_assertion_and_duplicate_capability_tags (tests.validate_p01_specs.TestMutationInterception.test_mutation_06_empty_assertion_and_duplicate_capability_tags) ... ok
+test_mutation_07_r2_approval_missing_terminal_or_audit_field (tests.validate_p01_specs.TestMutationInterception.test_mutation_07_r2_approval_missing_terminal_or_audit_field) ... ok
+test_mutation_08_unauthorized_side_channel_script (tests.validate_p01_specs.TestMutationInterception.test_mutation_08_unauthorized_side_channel_script) ... ok
+test_p04_gov_01_all_30_authorized_design_paths (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_01_all_30_authorized_design_paths) ... ok
+test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal) ... ok
+test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files) ... ok
+test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo) ... ok
+test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows)
+G01 regression: .pyc, __pycache__, and .git MUST NEVER bypass design/ whitelist. ... ok
+test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection)
+G01 item 5: Verify real Windows NTFS junction rejection (nt) & broken symlink rejection (posix). ... ok
+test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses)
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 1.324s
+
+OK
+
+=== [5/5] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WINDOWS NTFS (20/21 PASS, exit_code=1, IC01-GOV-01 HONEST RECORD) ===
+test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
+test_agents_prd_readme_and_delivery_doc (tests.validate_p01_specs.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
+test_decisions_md_confirmed_adrs (tests.validate_p01_specs.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
+test_repo_whitelist_and_locked_baseline_files (tests.validate_p01_specs.TestLiveRepositorySpecs.test_repo_whitelist_and_locked_baseline_files) ... ok
+test_state_md_p02_progress_and_no_sha_self_ref (tests.validate_p01_specs.TestLiveRepositorySpecs.test_state_md_p02_progress_and_no_sha_self_ref) ... ok
+test_task_suite_v0_contract (tests.validate_p01_specs.TestLiveRepositorySpecs.test_task_suite_v0_contract) ... ok
+test_mutation_01_forged_p08_hardware_metric (tests.validate_p01_specs.TestMutationInterception.test_mutation_01_forged_p08_hardware_metric) ... ok
+test_mutation_02_state_md_short_sha_self_ref (tests.validate_p01_specs.TestMutationInterception.test_mutation_02_state_md_short_sha_self_ref) ... ok
+test_mutation_03_dev_public_missing_mvp_capability (tests.validate_p01_specs.TestMutationInterception.test_mutation_03_dev_public_missing_mvp_capability) ... ok
+test_mutation_04_category_split_imbalance (tests.validate_p01_specs.TestMutationInterception.test_mutation_04_category_split_imbalance) ... ok
+test_mutation_05_top_level_metadata_tampering (tests.validate_p01_specs.TestMutationInterception.test_mutation_05_top_level_metadata_tampering) ... ok
+test_mutation_06_empty_assertion_and_duplicate_capability_tags (tests.validate_p01_specs.TestMutationInterception.test_mutation_06_empty_assertion_and_duplicate_capability_tags) ... ok
+test_mutation_07_r2_approval_missing_terminal_or_audit_field (tests.validate_p01_specs.TestMutationInterception.test_mutation_07_r2_approval_missing_terminal_or_audit_field) ... ok
+test_mutation_08_unauthorized_side_channel_script (tests.validate_p01_specs.TestMutationInterception.test_mutation_08_unauthorized_side_channel_script) ... ok
+test_p04_gov_01_all_30_authorized_design_paths (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_01_all_30_authorized_design_paths) ... ok
+test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_02_rejects_unauthorized_design_paths_scripts_and_traversal) ... ok
+test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_03_full_repo_isolated_copy_accepts_all_30_design_files) ... ok
+test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_04_full_repo_isolated_copy_rejects_illegal_files_symlinks_and_fifo) ... ok
+test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_05_full_repo_rejects_design_ignore_bypasses_across_all_5_windows)
+G01 regression: .pyc, __pycache__, and .git MUST NEVER bypass design/ whitelist. ... ok
+test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_06_full_repo_reparse_junction_and_broken_symlink_detection)
+G01 item 5: Verify real Windows NTFS junction rejection (nt) & broken symlink rejection (posix). ... ok
+test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses)
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... 
+  test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses) (case_variant='Design/P04-PRE-A01/hidden.pyc')
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... FAIL
+
+======================================================================
+FAIL: test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests.validate_p01_specs.TestP04Gov01DesignWhitelist.test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses) (case_variant='Design/P04-PRE-A01/hidden.pyc')
+G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores.
+----------------------------------------------------------------------
+AssertionError: Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\OMEGA_AGENT_WORKTREES\A05_P04\tests\validate_p01_specs.py", line 1261, in test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses
+    with self.assertRaisesRegex(
+         ~~~~~~~~~~~~~~~~~~~~~~^
+        AssertionError, r"Non-canonical case variant of design/ directory forbidden"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ):
+    ^
+AssertionError: "Non-canonical case variant of design/ directory forbidden" does not match "Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc"
+
+----------------------------------------------------------------------
+Ran 21 tests in 41.686s
+
+FAILED (failures=1)
+
+========================================================================
+=== P04-IC02-R1-A05: FIVE-WINDOW JOINT RE-VERIFICATION & V3.1 CLOSURE ===
+========================================================================
+Parent A05 commit : 8a45a23b038a1786742862ae99ab25d5e6a6cd5c
+Governance G      : 403964bce93a5c38d039c7b7c7b8bc3c05319f9f (Tree 4a6b09a7f0b779d82b3b51b21a3412ed6ad0440a)
+Tech Baseline P02 : d45f8e69039cce4f940e86f9213261e368220d6b
+Handoff SHA-256   : 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43 (Raw == LF)
+A01 CONTRACT SHA  : 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 (LF)
+Fixed 5 Commits   :
+  A01 = 7395186679b6d4e2b672ae4e74f14c384c778d37 (IC02 ZIP CRC+23/23 SHA256SUMS OK)
+  A02 = 8f31ceefe1d29aeda35380967dd2e1464e0c5da2 (IC02 ZIP CRC+17/17 SHA256SUMS OK)
+  A03 = 40f202ac7a68eaa510d391fe37abd629dfbcc268 (IC02 ZIP CRC+20/20 SHA256SUMS OK)
+  A04 = 6049cafafaf2ba5a4df173fa924a06b9258c520d (IC02 ZIP CRC+17/17 SHA256SUMS OK)
+  A05 = 8a45a23b038a1786742862ae99ab25d5e6a6cd5c (IC02 ZIP CRC+30/30 SHA256SUMS OK)
+
+--- [T01] Unmodified Original V3 Joint Baseline (cf1d3fc2...b85d6742aff8d700b) ---
+Original V3 unittest : 8/8 PASS (exit_code=0)
+Original V3 5-window : exit_code=1, CHECKER=PASS, LOCAL(A05)=PASS, PEER=PEER_PENDING, GLOBAL=FAIL
+  commit_blob_binding_verified = True (5/5 commits, 30/30 blobs)
+  blocking_defects = 45 (CW-02=25 A03/A04 commit-qualified VERSION keys; CW-03=16 A02 C01 + 4 C02)
+  unmatched_advisory = 2 (C03-A A01->A02 OFFLINE_VERIFICATION; C03-B A02->A04 INITIALIZATION)
+  dynamic_init_dag = PASS, acyclic=True, 24 edges (10 intra + 14 cross), 0 cycles
+
+--- [T02] CHK-08..CHK-11 Reproduction on Original V3 & V3.1 Dual-OS Regression ---
+Original V3 defect reproduction : CHK-08=True, CHK-09=True, CHK-10=True, CHK-11=True (4/4 reproduced)
+V3.1 Checker Source LF-SHA256   : 13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf (0 third-party imports, 0 hardcoded local paths, 0 CRLF)
+V3.1 Test Suite LF-SHA256       : 9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846 (0 third-party imports, 0 hardcoded local paths, 0 CRLF)
+V3 -> V3.1 Unified Diff SHA-256 : d157ba4f04853576b41e560e9cbeac15dc3d415d224af6f4413e1edd077839a8 (+709/-134 lines)
+Windows V3.1 Unittest (3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]) : 13/13 PASS (exit_code=0)
+WSL2 V3.1 Unittest (Python 3.12.3)      : 13/13 PASS (exit_code=0)
+
+--- [T03 & T04] V3.1 Five-Window Joint Re-Verification (ic02_exact & generic) ---
+Policy modes (ic02_exact & generic identical):
+  exit_code                    = 1 (fail-closed)
+  CHECKER_STATUS               = PASS
+  LOCAL_REMEDIATION_STATUS     = PASS (A05: 0 errors; CONTRACT.json & DEPENDENCIES.json untouched)
+  PEER_COMPATIBILITY_STATUS    = PEER_PENDING (A01=PASS, A02=PASS, A03=PASS, A04=PEER_PENDING [1 real error], A05=PASS)
+  GLOBAL_INTEGRATION_STATUS    = FAIL
+  commit_blob_binding_verified = True (5/5 commits, 30/30 blobs)
+  CW-01=PASS(0), CW-02=PASS(0), CW-03=FAIL(1), CW-04=PASS(0), CW-05=PASS(0),
+  CW-06=PASS(0), CW-07=PASS(0), CW-08=PASS(0), CW-09=PASS(0)
+  Sole real blocking conflict  : UNMATCHED_MANDATORY_INIT_OUTBOUND_CONSTRAINT:A02:outbound_constraints[11](A02.ConfinedPathGuardContract->A04/A04.ToolGatewayContract,relation_type=INITIALIZATION,init_required=True)
+  Cleared V3 false positives   : 45 (25 CHK-11 + 16 C01 + 4 C02)
+  Non-blocking gov advisory    : 1 (C03-A A01.InterfaceCompatibilityRules -> A02.SecurityPolicy OFFLINE_VERIFICATION)
+  Dynamic Init DAG             : PASS, acyclic=True, 24 declared edges (10 intra + 14 cross), 0 cycles; projected 25-edge post-A04-fix DAG acyclic=True
+  Minimal downstream fix list  : ONLY A04 (1 atomic consumer row for A02.ConfinedPathGuardContract in design/P04-PRE-A04/DEPENDENCIES.json)
+  Manual runtime gates         : CW-05..CW-09 tagged MANUAL_ACCEPTANCE_REQUIRED; D001-D015, IC01-CF-05..08, HIST-01/02, GOV-01, UP-01/02, 18% preserved intact
+
+--- [GOV] Dual-Platform Governance Compatibility Check (tests/validate_p01_specs.py UNMODIFIED) ---
+[WSL2 Linux ext4 (case-sensitive)] exit_code=0
+----------------------------------------------------------------------
+Ran 21 tests in 1.356s
+
+OK
+
+[Windows NTFS (case-insensitive, known IC01-GOV-01 on test_p04_gov_07)] exit_code=1
+----------------------------------------------------------------------
+Ran 21 tests in 37.058s
+
+FAILED (failures=1)

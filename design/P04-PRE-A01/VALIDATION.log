@@ -1,0 +1,51 @@
+=== P04-IC02-A01 VALIDATION LOG ===
+Window: OMEGA-AGENT-A01-核心执行引擎 (A01)
+Work Package: P04-IC02-A01 (Baseline: P04-PRE-A01 @ 276ac50aa6bcde48edb9c89ca2bd9e2b07040384)
+Technical Baseline Commit: d45f8e69039cce4f940e86f9213261e368220d6b
+Governance Baseline G Commit: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f
+Handoff Contract Raw SHA-256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+Handoff Approval Record: https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543
+IC01 Evidence Archive: D:\OMEGA_AGENT_DELIVERY\OMEGA_AGENT_P04_IC01_A05.zip (SHA-256: bc5609a3c761d8789310617966281a2ef667f5fb75083863735c3a482fb30f08)
+Fixed Peer Input Commits:
+  - A02: 807800777f929ed59db26b3368746701579cd827
+  - A03: 3a5f4c7aef32dec935e128079fcd08bdb66d0da2
+  - A04: 3d5339317cff182373dc80e00b60108ea36c0942
+  - A05_orig: e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47
+  - A05_ic01: 162f792e2d7750d2651d58a2a2839e418bf6ce9f
+Delivery Branch: agy/p04-pre-a01-runtime
+Status: CANDIDATE_DESIGN_NOT_IMPLEMENTED (A01 Window Checks PASS; Global 5-Window Status FAIL pending A02-A05 remediation; Accepted R&D Progress remains 18%)
+
+--- [1] INDEPENDENT VERIFIER (verify_p04_ic02_a01.py, strictly outside repo) ---
+Result: 6/6 PASS (pre-VERSION.json); 7/7 PASS (post-VERSION.json with --check-version, archived in verification/independent_verification_report.json)
+  - IC02-DC-01 [PASS]: 18/18 unique version-free canonical interfaces registered in A01.InterfaceCompatibilityRules (including A02.ConfinedPathGuardContract), unambiguous legacy-to-canonical alias map, 2 separate BLOCKED P03 placeholders excluded from 18 count.
+  - IC02-DC-02 [PASS]: A01 own 4 canonical interfaces (A01.PublicTypesRegistry, A01.AgentRuntime, A01.ModelAdapterBoundary, A01.InterfaceCompatibilityRules), all 10 R4 contracts.py types/enums/fields/defaults, runtime.py & model_adapter.py AST symbols, 9 states, 3 absorbing terminals, 22 FSM transitions verified with 0 regressions.
+  - IC02-DC-03 [PASS]: Strict SemVer 2.0.0 numeric pre-release ordering (1.0.0-alpha.10 >= 1.0.0-alpha.2 PASS; reverse FAIL), 11/11 illegal constraints rejected (empty, whitespace, ',', ',,,', trailing/leading/consecutive commas, leading-zero numeric pre-release, prose), exact match to actual provider versions (A01/A02/A04 ==1.0.0-candidate, A03 ==0.1.0-p04-candidate, A05 ==0.4.0-candidate, P03 BLOCKED), and all 4 A01 field boundaries verified (effective_hard_cap_bytes = min(32768, 32000) = 32000).
+  - IC02-DC-04 [PASS]: 16 consumer-pull dependencies[] + 4 provider outbound_constraints[] validated with zero semantic loss; negative controls on outbound_constraints[] (compound '+' & double-comma SemVer) both caught; dynamic A01 init DAG extracted strictly from declared INITIALIZATION edges (9 edges, 0 cycles); cycle-injection negative control caught ['A01.AgentRuntime', 'A04.ToolGatewayContract', 'A01.AgentRuntime']; full 5-window dynamic init DAG truthfully marked OPEN_PENDING_A02_TO_A05_RELATION_TYPE_DECLARATIONS (no fabricated edges).
+  - IC02-DC-05 [PASS]: All 3 T04 historical d45f8e6 references verified (experiments/P02-01/runner/sandbox.py, experiments/P02-01/runner/tecr_verifier.py + 10 files in experiments/P02-PREP-A05/verifier/, research/P02-VERIFY-A02-R4/evidence/{FINAL_SECURITY_REPORT.md,CLOSURE_MATRIX.md}); 0 nonexistent repo paths in CONTRACT.json or DEPENDENCIES.json.
+  - IC02-DC-06 [PASS]: All immutable D001-D015 & IC01-CF-05..08/HIST-01..02/GOV-01/UP-01..02 gates preserved; 685/685 baseline blobs at G untouched; diff strictly restricted to the 6 authorized design/P04-PRE-A01/ files.
+  - IC02-DC-07 [PASS, post-VERSION.json]: Non-circular VERSION.json verified (all 6 required fields valid, 5/5 sibling LF-SHA256 digests match 100%).
+
+--- [2] A05 CHECKER V2 CROSS-CHECK & 3 DEFECT COUNTEREXAMPLES (unmodified revised_checker/p04_contract_checker.py) ---
+  - Global 5-window V2 status: FAIL (truthfully preserved because fixed peers A02@80780077, A03@3a5f4c7a, A04@3d533931, A05@162f792e have not yet executed parallel remediation).
+  - A01 own V2 audit after VERSION.json update:
+      * CW-01 (A01 canonical IDs & 18-entry registry coverage): 0 errors (5 prior A01 errors closed).
+      * CW-02 (A01 schema, VERSION.json hashes, d45f8e6 historical source refs): 0 errors (2 prior nonexistent ref errors closed).
+      * CW-03 (A01 SemVer version checks): 0 version errors (6 prior A01 SemVer errors closed). Remaining 11 RAW_UNRESOLVED_DEPENDENCY_ID notices on A01->A02/A03/A04 exist solely because peers A02/A03/A04 still declare legacy IDs before their parallel remediation.
+      * CW-04 (9-state FSM): PASS (0 errors). CW-09 (A01 immutable gates): PASS (0 errors).
+  - 3 Confirmed V2 Checker Defects Reproduced (counterexamples archived in verification/v2_crosscheck_and_counterexamples.json for A05 follow-up; A05 artifacts NOT modified):
+      1. RISK_1_SEMVER_PRERELEASE_AND_DELIMITERS (p04_contract_checker.py:L195-L257): V2 returns False for ('1.0.0-alpha.10', '>=1.0.0-alpha.2') and returns True for ',', '>=1.0.0-candidate,,<=1.0.0-candidate', and '>=1.0.0-candidate,'.
+      2. RISK_2_OUTBOUND_CONSTRAINTS_UNCHECKED (p04_contract_checker.py:L515-L537,L760-L800): Injecting compound '+' ID and non-SemVer garbage into outbound_constraints[] yields 0 V2 errors.
+      3. RISK_3_HARDCODED_INIT_DAG (p04_contract_checker.py:L796-L844): Injecting an explicit circular INITIALIZATION edge into DEPENDENCIES.json yields true_init_deadlock_cycles=[] because V2 checks only hardcoded dict concrete_init_graph.
+
+--- [3] GOVERNANCE VALIDATOR SUITE (tests/validate_p01_specs.py, frozen at G=403964bc; NO governance R3) ---
+  - WSL2 Linux: Ran 21 tests -> OK (21/21 PASS; TestLiveRepositorySpecs 6/6, TestMutationInterception 8/8, TestP04Gov01DesignWhitelist 7/7).
+  - Native Windows NTFS: Ran 21 tests -> 19/21 PASS, 2 frozen-fixture failures (TestLiveRepositorySpecs 6/6 PASS, TestMutationInterception 8/8 PASS, test_p04_gov_01..05 5/5 PASS; known IC01-GOV-01 fixture defect in test_p04_gov_06 & test_p04_gov_07 preserved OPEN without modifying tests/validate_p01_specs.py).
+
+--- [4] IMMUTABLE RUNTIME / UPSTREAM GATES (UNCHANGED) ---
+  - Production src/ Runtime: NOT_IMPLEMENTED (P05 prohibited)
+  - Official 18-task benchmark: NOT_RUN (IC01-UP-02)
+  - Layer 2 real model experiments: BLOCKED, cost_usd == 0.0 (IC01-UP-02)
+  - Historical A03 direct-to-R4: FAIL, TECR 22/39 (IC01-HIST-01)
+  - A04 ContextManager: CANDIDATE (IC01-HIST-02)
+  - Target hardware & P03/P08: UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012, IC01-UP-01)
+  - Accepted formal R&D progress: 18% (NOT FROZEN / NOT RELEASED)

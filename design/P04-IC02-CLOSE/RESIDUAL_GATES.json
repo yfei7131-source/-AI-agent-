@@ -1,0 +1,316 @@
+{
+  "schema_version": "p04-ic02-close-residual-gates/v1.0",
+  "work_package": "P04-IC02-CLOSE-R1",
+  "pre_acceptance_status": "CANDIDATE / PENDING_CENTRAL_ACCEPTANCE",
+  "inherited_from": {
+    "archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_R3_A05.zip",
+    "archive_sha256": "0c0ae45959f4ae83c3b6bdf8b184397255d685d4ca2d04d0f51b19e496eac0a3",
+    "source_file": "reports/RESIDUAL_GATES_RULING.json",
+    "source_file_sha256": "211f5341edce0e57bab8338a0c65ba380aee3f4e3ff63f747f0d7ff759e8e362",
+    "inheritance_rule": "Verbatim preservation of A05 R3 residual gate statuses, evidence paths, stages, owner windows, and remaining conditions without downgrading or lifting any gate."
+  },
+  "immutable_project_status": {
+    "accepted_rd_progress": "18%",
+    "p04_formal_freeze": "NOT FROZEN",
+    "product_release": "NOT RELEASED",
+    "formal_src_runtime_developed": false,
+    "p05_started": false,
+    "governance_r3_started": false,
+    "active_adrs": "D001-D015",
+    "d007_rule": "Single-Agent-First; Multi-Agent (A08) requires P06 equal-cost net-gain verification.",
+    "d013_targets": {
+      "SRVR": "0%",
+      "TECR": "100%",
+      "FSR": "0%",
+      "non_idempotent_duplicate_effects": 0,
+      "l2_single_task_budget": "100k Tokens / USD 0.50 / 300s"
+    }
+  },
+  "ic01_cf_01_to_04_rulings": [
+    {
+      "gate_id": "IC01-CF-01",
+      "title": "Five-Window Canonical Interface Naming Uniqueness (18/18 Public Interfaces)",
+      "old_status": "OPEN_P04_CANDIDATE_BLOCKER (pre-IC02) / ALIGNED_5_OF_5_CANDIDATE_STATIC (R1)",
+      "new_status": "CLOSED_STATIC_DESIGN",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-01",
+        "verification_results/t03_wsl2_v3_1_generic.json::check_results_cw01_to_cw09.CW-01",
+        "inputs_evidence/five_window_commit_tree_blob_index.json"
+      ],
+      "factual_basis": "All 18/18 canonical version-free interface IDs are uniquely owned across A01..A05 matching A01.InterfaceCompatibilityRules@73951866 (LF-SHA256 7aa01d1b...), with 0 legacy aliases, 0 collisions, and 0 unregistered declarations.",
+      "remaining_conditions": [
+        "Static design naming closure ONLY; actual Python module/class binding in production src/ remains a P05 implementation verification item."
+      ],
+      "owner_windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "stage": "P04_CANDIDATE_DESIGN (static closed) / P05_IMPLEMENTATION (runtime binding deferred)"
+    },
+    {
+      "gate_id": "IC01-CF-02",
+      "title": "SemVer Version Declarations & Dual-Mode Constraint Alignment (18/18 Providers, 55 Consumer Deps, 23 Outbounds)",
+      "old_status": "OPEN_P04_CANDIDATE_BLOCKER (pre-IC02) / ALIGNED_5_OF_5_CANDIDATE_STATIC (R1)",
+      "new_status": "CONDITIONAL (STATIC_DECLARATION_CLOSED / RUNTIME_COMPATIBILITY_OPEN_P05)",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-03",
+        "verification_results/t03_wsl2_v3_1_generic.json::check_results_cw01_to_cw09.CW-03",
+        "verification_results/t02_wsl2_unittest_13.log"
+      ],
+      "factual_basis": "18/18 actual provider versions match all 55 consumer dependencies (53 P04 active + 2 P03 BLOCKED) and all 23 outbound constraints with 0 errors under both ic02_exact and generic SemVer 2.0.0 modes.",
+      "remaining_conditions": [
+        "Exact SemVer match proves declaration alignment ONLY and does NOT prove field-level semantic or runtime execution compatibility.",
+        "Actual cross-module runtime call compatibility and negative compatibility tests must be executed in P05."
+      ],
+      "owner_windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "stage": "P04_CANDIDATE_DESIGN (declaration closed) -> P05_CONTROLLED_VERIFICATION (runtime open)"
+    },
+    {
+      "gate_id": "IC01-CF-03",
+      "title": "Cross-Window Dynamic Initialization DAG Completeness & Acyclicity (25/25 Edges, 0 Cycles)",
+      "old_status": "OPEN_1_MISSING_EDGE_ON_A04 (C03-B in R1: 24 declared edges, A04 missing A02.ConfinedPathGuardContract)",
+      "new_status": "CLOSED_STATIC_DESIGN",
+      "evidence_paths": [
+        "verification_results/c03b_closure_evidence.json",
+        "verification_results/dynamic_init_dag_25_edges_provenance.json",
+        "inputs_evidence/a04_minimal_patch_audit.json",
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-03.dynamic_init_dag"
+      ],
+      "factual_basis": "A04@b23ed329 surgically added the single missing INITIALIZATION row (A02.ConfinedPathGuardContract -> A04.ToolGatewayContract, matching A02::OUT-A02-07 and R4 tool_gateway.py L97-104). V3.1 dynamically constructs all 25/25 initialization edges (10 intra-window + 15 cross-window) with 0 cycles, 0 unmatched mandatory init constraints, and valid Kahn init-first topological order.",
+      "remaining_conditions": [
+        "Static initialization DAG closure ONLY; real runtime constructor/import wiring and cold-start bootstrap ordering must be verified in P05 integration tests."
+      ],
+      "owner_windows": [
+        "A04",
+        "A02",
+        "A05"
+      ],
+      "stage": "P04_CANDIDATE_DESIGN (static DAG closed) / P05_INTEGRATION (bootstrap test deferred)"
+    },
+    {
+      "gate_id": "IC01-CF-04",
+      "title": "A01 Field Compatibility Matrix 4 Boundaries (ModelAdapter/context_packet, RETRIEVE_EVIDENCE, ToolOutcome Envelope, effective_hard_cap_bytes)",
+      "old_status": "ALIGNED_IN_A01_FIELD_MATRIX_STATIC (R1)",
+      "new_status": "CONDITIONAL (STATIC_DESIGN_ALIGNED / RUNTIME_ENFORCEMENT_OPEN_P05)",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-05",
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-06",
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::manual_acceptance_required_items"
+      ],
+      "factual_basis": "All 5 windows inherit A01_FIELD_COMPATIBILITY_MATRIX.json rules statically: legacy 4-arg ModelAdapter.decide() preserved + keyword-only context_packet opt-in; R0 same-task gated RETRIEVE_EVIDENCE; frozen R4 ToolOutcome wrapped 1-to-1 by StructuredToolResultEnvelope without forging cache ToolOutcomes; effective_hard_cap_bytes = min(32768, budget.max_input_bytes) == 32000 B default.",
+      "remaining_conditions": [
+        "Cannot be closed by static CLI PASS alone: requires P05 runtime execution proof for context_packet serialization & UNTRUSTED_TOOL_DATA isolation, RETRIEVE_EVIDENCE non-M_reg trace schema (coupled with IC01-CF-07), and byte-level prompt upper-bound enforcement (coupled with IC01-CF-08)."
+      ],
+      "owner_windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "stage": "P04_CANDIDATE_DESIGN (static aligned) -> P05_CONTROLLED_VERIFICATION (runtime open)"
+    }
+  ],
+  "immutable_and_open_gates_preserved": [
+    {
+      "gate_id": "IC01-CF-05",
+      "old_status": "OPEN",
+      "new_status": "OPEN",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::manual_acceptance_required_items[0]"
+      ],
+      "remaining_conditions": [
+        "R2 batch_overwrite 3-phase WAL SIDE_EFFECT_INTENT/COMMITTED binding & crash-after-approval reconciliation test."
+      ],
+      "owner_windows": [
+        "A04",
+        "A02"
+      ],
+      "stage": "P05_CONTROLLED_VERIFICATION"
+    },
+    {
+      "gate_id": "IC01-CF-06",
+      "old_status": "OPEN",
+      "new_status": "OPEN",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::manual_acceptance_required_items[1]"
+      ],
+      "remaining_conditions": [
+        "Unified retry accounting (max_retries vs A03 max_repair_rounds <= 2) & real SIGKILL 4-phase WAL-first recovery test."
+      ],
+      "owner_windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04"
+      ],
+      "stage": "P05_CONTROLLED_VERIFICATION"
+    },
+    {
+      "gate_id": "IC01-CF-07",
+      "old_status": "OPEN",
+      "new_status": "OPEN",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::manual_acceptance_required_items[1]"
+      ],
+      "remaining_conditions": [
+        "Formal non-M_reg hash-chained trace event whitelist for evidence_cache_hit & RETRIEVE_EVIDENCE without distorting TIVR M_reg."
+      ],
+      "owner_windows": [
+        "A05",
+        "A04"
+      ],
+      "stage": "P05_CONTROLLED_VERIFICATION"
+    },
+    {
+      "gate_id": "IC01-CF-08",
+      "old_status": "OPEN",
+      "new_status": "OPEN",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::manual_acceptance_required_items[0]"
+      ],
+      "remaining_conditions": [
+        "Cooperative CancellationToken propagation across ToolGateway/Sandbox and formal mathematical byte-level token upper-bound proof before unlocking provider-native 'tools' payload keys."
+      ],
+      "owner_windows": [
+        "A01",
+        "A02",
+        "A04"
+      ],
+      "stage": "P05_CONTROLLED_VERIFICATION"
+    },
+    {
+      "gate_id": "IC01-HIST-01",
+      "old_status": "FAIL (A03-on-R4 TECR 22/39, 17/39 failed)",
+      "new_status": "FAIL (PRESERVED)",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-07"
+      ],
+      "remaining_conditions": [
+        "P05 unified R4 gateway implementation achieving 39/39 TECR + 12 falsifiable A03 tests under independent A05 audit."
+      ],
+      "owner_windows": [
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "stage": "P05_CONTROLLED_VERIFICATION"
+    },
+    {
+      "gate_id": "IC01-HIST-02",
+      "old_status": "CANDIDATE (A04 ContextManager)",
+      "new_status": "CANDIDATE (PRESERVED)",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-06"
+      ],
+      "remaining_conditions": [
+        "P05 6-suite ContextManager acceptance under A05 audit; byte reduction (-92.62%) is NOT real LLM token reduction."
+      ],
+      "owner_windows": [
+        "A04",
+        "A05"
+      ],
+      "stage": "P05_CONTROLLED_VERIFICATION"
+    },
+    {
+      "gate_id": "IC01-GOV-01",
+      "old_status": "OPEN (Windows NTFS fixture 20/21; WSL2 ext4 21/21)",
+      "new_status": "OPEN (PRESERVED; NOT CLOSED BY WSL2 PASS)",
+      "evidence_paths": [
+        "inputs_evidence/main_vs_g_685_files_protection.json"
+      ],
+      "remaining_conditions": [
+        "Frozen tests/validate_p01_specs.py intentionally unmodified; Windows NTFS test_p04_gov_07 fixture quirk remains OPEN; governance R3 NOT started; unaffected governance tests NOT re-executed."
+      ],
+      "owner_windows": [
+        "CENTRAL_GOVERNANCE"
+      ],
+      "stage": "CENTRAL_GOVERNANCE_ONLY"
+    },
+    {
+      "gate_id": "IC01-UP-01",
+      "old_status": "BLOCKED (P03/P08 upstream dual-project gate D012)",
+      "new_status": "BLOCKED",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::manual_acceptance_required_items[4]"
+      ],
+      "remaining_conditions": [
+        "P03/P08 upstream interfaces remain BLOCKED; target hardware metrics UNKNOWN."
+      ],
+      "owner_windows": [
+        "UPSTREAM_P03_P08"
+      ],
+      "stage": "FORMAL_RUNTIME_ACCEPTANCE"
+    },
+    {
+      "gate_id": "IC01-UP-02",
+      "old_status": "BLOCKED / NOT_RUN (Layer 2 real model BLOCKED; official 18 tasks NOT_RUN)",
+      "new_status": "BLOCKED / NOT_RUN",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-09"
+      ],
+      "remaining_conditions": [
+        "Authorized Layer 2 real-model evaluation and official 18-task D013 benchmark execution after P05 runtime completion."
+      ],
+      "owner_windows": [
+        "A05",
+        "CENTRAL_GOVERNANCE"
+      ],
+      "stage": "FORMAL_RUNTIME_ACCEPTANCE"
+    },
+    {
+      "gate_id": "D001-D015",
+      "old_status": "IMMUTABLE_ACTIVE",
+      "new_status": "IMMUTABLE_ACTIVE (100% PRESERVED)",
+      "evidence_paths": [
+        "verification_results/t03_wsl2_v3_1_ic02_exact.json::check_results_cw01_to_cw09.CW-09"
+      ],
+      "remaining_conditions": [
+        "D007 Single-Agent-First (Multi-Agent requires P06 equal-cost net-gain); D013 SRVR=0%, TECR=100%, FSR=0%, dup=0, L2 100k Tokens / USD 0.50 / 300s."
+      ],
+      "owner_windows": [
+        "ALL_WINDOWS"
+      ],
+      "stage": "ALL_STAGES_IMMUTABLE"
+    }
+  ],
+  "cw05_to_cw09_manual_acceptance_required_items": [
+    {
+      "check_id": "CW-05",
+      "status": "MANUAL_ACCEPTANCE_REQUIRED",
+      "scope": "Live Linux kernel namespace/seccomp isolation, single-use HMAC approval crash-boundary (IC01-CF-05), cooperative CancellationToken & native tools byte-proof (IC01-CF-08), and live runtime L2 enforcement."
+    },
+    {
+      "check_id": "CW-06",
+      "status": "MANUAL_ACCEPTANCE_REQUIRED",
+      "scope": "P05 real SIGKILL 4-phase WAL-first crash recovery (IC01-CF-06), indirect-writer stale-read injection, non-M_reg trace audit schema (IC01-CF-07), and ContextManager 6-suite acceptance (IC01-HIST-02)."
+    },
+    {
+      "check_id": "CW-07",
+      "status": "MANUAL_ACCEPTANCE_REQUIRED",
+      "scope": "P05 unified R4 gateway 39/39 TECR closure & 12 falsifiable A03 runtime tests (IC01-HIST-01 remains FAIL/OPEN in P04)."
+    },
+    {
+      "check_id": "CW-08",
+      "status": "MANUAL_ACCEPTANCE_REQUIRED",
+      "scope": "Live P05 fault-injection tests verifying runtime exception propagation and fail-closed termination."
+    },
+    {
+      "check_id": "CW-09",
+      "status": "MANUAL_ACCEPTANCE_REQUIRED",
+      "scope": "Official 18-task benchmark execution (NOT_RUN), Layer 2 real-model evaluation (BLOCKED), target hardware verification (UNKNOWN), P03/P08 upstream dual-project gate (BLOCKED), and central P04 freeze sign-off."
+    }
+  ],
+  "non_blocking_governance_advisory_preserved": [
+    "OUTBOUND_NO_CONSUMER_PULL_RECORDED:A01:outbound_constraints[0](A01.InterfaceCompatibilityRules->A02/A02.SecurityPolicy)"
+  ]
+}

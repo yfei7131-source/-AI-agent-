@@ -1,0 +1,407 @@
+{
+  "schema_version": "p04-window-checks/v1.1-ic02-candidate",
+  "window_id": "A05",
+  "work_package": "P04-IC02-R1-A05",
+  "baseline_work_package": "P04-PRE-A05",
+  "a05_parent_commit": "8a45a23b038a1786742862ae99ab25d5e6a6cd5c",
+  "phase_status": "P04_IC02_A05_LOCAL_REMEDIATED / PEER_PENDING_A02_A03_A04",
+  "design_checks": {
+    "category": "STATIC_DESIGN_AND_CONTRACT_CHECKS_ONLY",
+    "note": "Static schema, SemVer 2.0.0, bidirectional dependency, dynamic init-DAG, and Commit/Tree/Blob binding checks executed via external isolated Unified Checker V3 (outside repository). These checks validate design artifacts ONLY and NEVER represent implemented runtime capabilities or global 5-window passage.",
+    "stage1_self_verification": {
+      "tool": "external_isolated/checks/p04_contract_checker.py --mode stage1",
+      "target": "design/P04-PRE-A05/",
+      "handoff_contract_raw_sha256_verified": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+      "expected_checks": [
+        "strict_6_file_whitelist",
+        "contract_schema_complete",
+        "dependencies_schema_complete",
+        "checks_schema_and_non_implementation_valid",
+        "version_g_binding_and_lf_sha256_verified",
+        "owned_domains_exact_match",
+        "r4_10_canonical_types_inherited",
+        "hard_gates_immutable",
+        "l2_budget_immutable",
+        "preserved_historical_and_upstream_statuses_exact",
+        "d013_denominators_and_suite_sha256_exact",
+        "canonical_9_state_fsm_reachable_and_closed",
+        "r4_public_contracts_untouched",
+        "official_18_task_suite_untouched"
+      ],
+      "result_recorded_in": "design/P04-PRE-A05/VALIDATION.log"
+    },
+    "synthetic_cross_window_checker_unit_suite": {
+      "tool": "external_isolated/checks/test_p04_contract_checker.py",
+      "planned_test_count": 14,
+      "scope": "1 handoff hash tamper control + 1 live Stage-1 verification + 1 Stage-2 WAITING_INPUT fail-closed test + 1 synthetic 5-window positive fixture (CW-01..CW-09) + 10 synthetic adversarial negative controls (interface collision, wrong G commit, circular dependency, illegal PATH_DEPENDENT FSM state, L2 budget relaxation, checkpoint-before-WAL recovery order, missing A03 C2 exit codes, missing failure path, tampered hard gate/false implementation claim, VERSION.json LF SHA-256 tamper).",
+      "synthetic_only_warning": "Synthetic 5-window fixtures test checker detection sensitivity ONLY; they are NOT real A01-A04 joint verification results.",
+      "result_recorded_in": "design/P04-PRE-A05/VALIDATION.log"
+    },
+    "stage2_five_window_joint_verification": {
+      "status": "EXECUTED_READ_ONLY_FAIL_REMEDIATION_REQUIRED",
+      "executed": true,
+      "fixed_input_commits": {
+        "A01": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
+        "A02": "807800777f929ed59db26b3368746701579cd827",
+        "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
+        "A04": "3d5339317cff182373dc80e00b60108ea36c0942",
+        "A05": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47"
+      },
+      "commit_blob_binding_verified": true,
+      "original_unmodified_checker_v1": {
+        "script_sha256": "cde58dac6065a1b4664e9be788ac377ebb3b58c770d34acaa8331d025dc66e4e",
+        "status": "FAIL",
+        "blocking_defects_count": 109,
+        "note": "Unmodified Stage-1 checker output preserved verbatim in ZIP raw_results/orig_stage2_result.json; includes v1 false positives documented in IC01-CHK-01."
+      },
+      "hardened_checker_v2_isolated": {
+        "status": "FAIL",
+        "commit_blob_binding_verified": true,
+        "cw01_to_cw09_pass_map": {
+          "CW-02": false,
+          "CW-01": false,
+          "CW-03": false,
+          "CW-04": true,
+          "CW-05": true,
+          "CW-06": true,
+          "CW-07": true,
+          "CW-08": true,
+          "CW-09": true
+        },
+        "true_init_deadlock_cycles": [],
+        "v2_regression_tests": "4/4 PASS (includes 1-byte disk tamper rejection DISK_BLOB_MISMATCH)",
+        "diff_artifact_in_zip": "raw_results/checker_v1_to_v2.diff"
+      },
+      "joint_review_verdict": "FAIL / REMEDIATION_REQUIRED_BEFORE_P04_CANDIDATE_CLOSURE (5 P04-candidate blockers: IC01-CF-01..04, IC01-GOV-01; 11 P05/formal-freeze blockers; 0 true init deadlocks)"
+    },
+    "p04_ic02_unified_checker_v3": {
+      "checker_version": "v3-ic02-unified",
+      "delivery_archive": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_A05.zip",
+      "v3_entrypoint_in_zip": "checker_v3/p04_contract_checker.py",
+      "v3_source_lf_sha256": "cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b",
+      "v3_test_entrypoint_in_zip": "checker_v3/test_p04_contract_checker_v3.py",
+      "v3_test_lf_sha256": "b1f15180562dde8de0eaaf7fa0feae7a0a0cc068878451fb1c64ce7101ca3add",
+      "v2_origin_in_ic01_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC01_A05.zip::revised_checker/p04_contract_checker.py",
+      "v2_origin_raw_sha256": "e9b7985b5f5d8efa6a5863c10fe0b8c09ce5aeb19a63f311f61a65249ef47804",
+      "v2_to_v3_diff_in_zip": "checker_v3/checker_v2_to_v3.diff",
+      "v2_to_v3_diff_sha256": "c2ca0515cdf1ec3d4a87983223b6aa5f2cf44b22e3efc929f12129ebe4444044",
+      "runtime_environment": {
+        "windows_python_version": "3.14.6",
+        "wsl2_linux_python_version": "Python 3.12.3",
+        "third_party_dependencies": [],
+        "stdlib_only_ast_verified": true,
+        "zero_hardcoded_local_paths_verified": true
+      },
+      "authoritative_inputs": {
+        "handoff_contract_raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+        "handoff_contract_lf_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+        "handoff_approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543",
+        "a01_authoritative_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+        "a01_contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+        "historical_peer_commits": {
+          "A02": "807800777f929ed59db26b3368746701579cd827",
+          "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
+          "A04": "3d5339317cff182373dc80e00b60108ea36c0942"
+        }
+      },
+      "reproducible_commands": {
+        "portable_regression_suite": "python -m unittest discover -s <UNPACK_DIR>/checker_v3 -p \"test_*.py\" -v",
+        "v3_ic02_exact_mode": "python <UNPACK_DIR>/checker_v3/p04_contract_checker.py --handoff-contract <HANDOFF_JSON> --window-map-json <WINDOW_MAP_JSON> --repo-root <REPO_ROOT> --a01-registry-contract <A01_CONTRACT_JSON> --expected-a01-registry-lf-sha256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 --policy-mode ic02_exact --focus-window A05 --output-json <OUT_JSON>",
+        "v3_generic_mode": "python <UNPACK_DIR>/checker_v3/p04_contract_checker.py --handoff-contract <HANDOFF_JSON> --window-map-json <WINDOW_MAP_JSON> --repo-root <REPO_ROOT> --a01-registry-contract <A01_CONTRACT_JSON> --expected-a01-registry-lf-sha256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 --policy-mode generic --focus-window A05 --output-json <OUT_JSON>"
+      },
+      "seven_defect_remediation_matrix": {
+        "CHK-01": {
+          "origin_validator": "a05_v2",
+          "reproduced_on_origin": true,
+          "v3_regression_status": "PASS"
+        },
+        "CHK-02": {
+          "origin_validator": "a05_v2",
+          "reproduced_on_origin": true,
+          "v3_regression_status": "PASS"
+        },
+        "CHK-03": {
+          "origin_validator": "a05_v2",
+          "reproduced_on_origin": true,
+          "v3_regression_status": "PASS"
+        },
+        "CHK-04": {
+          "origin_validator": "a01_validator",
+          "reproduced_on_origin": true,
+          "v3_regression_status": "PASS"
+        },
+        "CHK-05": {
+          "origin_validator": "a01_validator",
+          "reproduced_on_origin": true,
+          "v3_regression_status": "PASS"
+        },
+        "CHK-06": {
+          "origin_validator": "a01_validator",
+          "reproduced_on_origin": true,
+          "v3_regression_status": "PASS"
+        },
+        "CHK-07": {
+          "origin_validator": "a01_validator (and also confirmed in a05_v2)",
+          "reproduced_on_origin": true,
+          "v3_regression_status": "PASS"
+        }
+      },
+      "v3_regression_suite_results": {
+        "windows_python_3_14_6": "8/8 PASS (exit_code=0)",
+        "wsl2_linux_python3": "8/8 PASS (exit_code=0)",
+        "evidence_logs_in_zip": [
+          "raw_logs/v3_unittest_windows.log",
+          "raw_logs/v3_unittest_wsl2.log"
+        ]
+      },
+      "t03_four_independent_statuses": {
+        "CHECKER_STATUS": "PASS",
+        "LOCAL_REMEDIATION_STATUS": "PASS",
+        "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+        "GLOBAL_INTEGRATION_STATUS": "FAIL",
+        "per_window_remediation_status": {
+          "A01": "PASS",
+          "A02": "PEER_PENDING",
+          "A03": "PEER_PENDING",
+          "A04": "PEER_PENDING",
+          "A05": "PASS"
+        },
+        "dynamic_init_dag_status": "OPEN",
+        "dynamic_init_dag_declared_subset_acyclic": true,
+        "dynamic_init_dag_complete_windows": [
+          "A01",
+          "A05"
+        ],
+        "dynamic_init_dag_pending_windows": [
+          "A02",
+          "A03",
+          "A04"
+        ],
+        "dynamic_init_dag_real_edge_count": 12,
+        "cw01_to_cw09_ic02_exact_summary": {
+          "CW-02": {
+            "pass": false,
+            "error_count": 2
+          },
+          "CW-01": {
+            "pass": false,
+            "error_count": 11
+          },
+          "CW-03": {
+            "pass": false,
+            "error_count": 74
+          },
+          "CW-04": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-05": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-06": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-07": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-08": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-09": {
+            "pass": true,
+            "error_count": 0
+          }
+        },
+        "note": "A05 local remediation and A01@73951866 pass with 0 errors; historical A02@80780077, A03@3a5f4c7a, and A04@3d533931 retain real FAIL/OPEN/PEER_PENDING defects."
+      }
+    },
+    "p04_ic02_r1_unified_checker_v3_1": {
+      "work_package": "P04-IC02-R1-A05",
+      "executed_outside_repo": true,
+      "delivery_zip_path": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_R1_A05.zip",
+      "checker_version": "v3.1-ic02-r1-unified",
+      "v3_baseline_lf_sha256": "cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b",
+      "v3_1_source_lf_sha256": "13553d946b5552a4ff9dcfabf0d36fe9ba965576c073d565fc0a1f92179e6ecf",
+      "v3_1_test_lf_sha256": "9eb373f2ee6bd421b0bc2f34282e7e849dc32a54da612fd298229dd66693b846",
+      "v3_to_v3_1_diff_sha256": "d157ba4f04853576b41e560e9cbeac15dc3d415d224af6f4413e1edd077839a8",
+      "v3_to_v3_1_diff_stats": {
+        "lines_added": 709,
+        "lines_removed": 134
+      },
+      "zero_third_party_imports": true,
+      "zero_hardcoded_local_paths": true,
+      "fixed_five_window_inputs": {
+        "A01": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+        "A02": "8f31ceefe1d29aeda35380967dd2e1464e0c5da2",
+        "A03": "40f202ac7a68eaa510d391fe37abd629dfbcc268",
+        "A04": "6049cafafaf2ba5a4df173fa924a06b9258c520d",
+        "A05": "8a45a23b038a1786742862ae99ab25d5e6a6cd5c"
+      },
+      "commit_blob_binding_verified": true,
+      "reproducible_commands": {
+        "regression_suite": "python -m unittest discover -s checker_v3_1 -p \"test_*.py\" -v",
+        "five_window_ic02_exact": "python checker_v3_1/p04_contract_checker.py --handoff-contract P04_HANDOFF_CONTRACT.json --window-map-json window_map.json --repo-root <local_git_clone> --expected-a01-registry-lf-sha256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 --policy-mode ic02_exact --focus-window A05 --exit-mode global",
+        "five_window_generic": "python checker_v3_1/p04_contract_checker.py --handoff-contract P04_HANDOFF_CONTRACT.json --window-map-json window_map.json --repo-root <local_git_clone> --expected-a01-registry-lf-sha256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6 --policy-mode generic --focus-window A05 --exit-mode global"
+      },
+      "remediated_defects_chk08_to_chk11": {
+        "CHK-08": "CLOSED — unified loaded consumer declaration check across dependencies[], outbound_constraints[], and P03_UPSTREAM",
+        "CHK-09": "CLOSED — semantic duplicate row & intra-window init edge detection preserving distinct consumer/relation rows",
+        "CHK-10": "CLOSED — required 5-window completeness (missing->OPEN) and strict malformed DAG input rejection (FAIL)",
+        "CHK-11": "CLOSED — strict declared-commit verification for <commit>:<path> & <path>@<commit> in VERSION.json and historical source refs (zero silent fallback to G/d45f8e6)"
+      },
+      "preserved_prior_defects_chk01_to_chk07": "ALL_7_PRESERVED_AND_PASSING",
+      "regression_suite_execution": {
+        "test_count": 13,
+        "windows_python": "3.14.6 (tags/v3.14.6:c63aec6, Jun 10 2026, 10:26:10) [MSC v.1944 64 bit (AMD64)]",
+        "windows_result": "13/13 PASS (exit_code=0)",
+        "wsl2_python": "Python 3.12.3",
+        "wsl2_result": "13/13 PASS (exit_code=0)",
+        "evidence_logs_in_zip": [
+          "raw_results/v3_1_unittest_windows.log",
+          "raw_results/v3_1_unittest_wsl2.log"
+        ]
+      },
+      "original_v3_vs_v3_1_five_window_comparison": {
+        "original_v3_blocking_defects": 45,
+        "original_v3_false_positives_proven": 45,
+        "v3_1_real_blocking_conflicts": 1,
+        "v3_1_non_blocking_governance_advisories": 1,
+        "c01_ruling": "CHECKER_FALSE_POSITIVE (16/16 A02 mandatory_constraints_submitted[] valid under A01 8-field spec; 0 A02 edits)",
+        "c02_ruling": "CHECKER_FALSE_POSITIVE (4/4 consumer INITIALIZATION subsumes provider RUNTIME_CALL; 0 window edits)",
+        "c03_a_ruling": "NON_BLOCKING_GOVERNANCE_ADVISORY (A01.InterfaceCompatibilityRules -> A02.SecurityPolicy OFFLINE_VERIFICATION; 0 edits)",
+        "c03_b_ruling": "REAL_CONFLICT (A02.ConfinedPathGuardContract -> A04.ToolGatewayContract INITIALIZATION omitted from A04/DEPENDENCIES.json; 1-row A04 remediation required)"
+      },
+      "four_independent_statuses": {
+        "CHECKER_STATUS": "PASS",
+        "LOCAL_REMEDIATION_STATUS": "PASS",
+        "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+        "GLOBAL_INTEGRATION_STATUS": "FAIL",
+        "per_window_remediation_status": {
+          "A01": "PASS",
+          "A02": "PASS",
+          "A03": "PASS",
+          "A04": "PEER_PENDING",
+          "A05": "PASS"
+        },
+        "per_window_error_counts": {
+          "A01": 0,
+          "A02": 0,
+          "A03": 0,
+          "A04": 1,
+          "A05": 0
+        },
+        "cw01_to_cw09_summary": {
+          "CW-02": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-01": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-03": {
+            "pass": false,
+            "error_count": 1
+          },
+          "CW-04": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-05": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-06": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-07": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-08": {
+            "pass": true,
+            "error_count": 0
+          },
+          "CW-09": {
+            "pass": true,
+            "error_count": 0
+          }
+        },
+        "dynamic_init_dag_declared_edges": 24,
+        "dynamic_init_dag_acyclic": true,
+        "dynamic_init_dag_projected_edges_after_a04_fix": 25,
+        "dynamic_init_dag_projected_acyclic_after_a04_fix": true,
+        "minimal_downstream_remediation_windows": [
+          "A04"
+        ]
+      },
+      "manual_acceptance_required_items": [
+        {
+          "check_id": "CW-05",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "Live Linux kernel namespace/seccomp isolation, single-use HMAC approval crash-boundary (IC01-CF-05), cooperative CancellationToken & native tools byte-proof (IC01-CF-08), and live runtime L2 enforcement."
+        },
+        {
+          "check_id": "CW-06",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "P05 real SIGKILL 4-phase WAL-first crash recovery (IC01-CF-06), indirect-writer stale-read injection, non-M_reg trace audit schema (IC01-CF-07), and ContextManager 6-suite acceptance (IC01-HIST-02)."
+        },
+        {
+          "check_id": "CW-07",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "P05 unified R4 gateway 39/39 TECR closure & 12 falsifiable A03 runtime tests (IC01-HIST-01 remains FAIL/OPEN in P04)."
+        },
+        {
+          "check_id": "CW-08",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "Live P05 fault-injection tests verifying runtime exception propagation and fail-closed termination."
+        },
+        {
+          "check_id": "CW-09",
+          "status": "MANUAL_ACCEPTANCE_REQUIRED",
+          "scope": "Official 18-task benchmark execution (NOT_RUN), Layer 2 real-model evaluation (BLOCKED), target hardware verification (UNKNOWN), P03/P08 upstream dual-project gate (BLOCKED), and central P04 freeze sign-off."
+        }
+      ]
+    }
+  },
+  "runtime_tests": {
+    "category": "GOVERNANCE_REGRESSION_AND_RUNTIME_STATUS",
+    "governance_regression_suite": {
+      "command": "python -m unittest tests/validate_p01_specs.py -v",
+      "expected_test_count": 21,
+      "tests_file_untouched": true,
+      "governance_r3_started": false,
+      "scope": "6 live repository contract/whitelist checks + 8 P01/P02 adversarial mutation interceptions + 7 P04-GOV-01-R2 design/ whitelist & NTFS junction/case-variant hardening checks.",
+      "dual_platform_observations": {
+        "wsl2_linux_ext4_case_sensitive": "21/21 PASS (exit_code=0)",
+        "windows_ntfs_case_insensitive": "20/21 PASS, 1 FAIL on test_p04_gov_07 only (IC01-GOV-01 OPEN; frozen tests/validate_p01_specs.py intentionally unmodified)"
+      },
+      "result_recorded_in": "design/P04-PRE-A05/VALIDATION.log"
+    },
+    "historical_p02_evaluations": {
+      "rerun_performed": false,
+      "reason": "Re-running full historical P02 evaluations is prohibited by P04-PRE-A05 scope; inherited read-only from technical baseline d45f8e69039cce4f940e86f9213261e368220d6b."
+    },
+    "production_src_runtime_tests": "NOT_APPLICABLE_NO_SRC_RUNTIME",
+    "official_18_task_benchmark": "NOT_RUN",
+    "layer2_real_model_experiments": "BLOCKED",
+    "p03_p08_upstream_and_target_hardware": "BLOCKED / GATED BY UPSTREAM (target hardware metrics UNKNOWN)"
+  },
+  "non_implementation_declaration": {
+    "production_runtime_implemented": false,
+    "claims_p04_passed": false,
+    "claims_global_five_window_pass": false,
+    "starts_p05": false,
+    "starts_governance_r3": false,
+    "modifies_r4_or_src_or_main": false,
+    "modifies_other_windows": false,
+    "accepted_rd_progress_remains": "18%",
+    "product_release_status": "NOT FROZEN / NOT RELEASED",
+    "mandatory_statement": "Candidate design checks in design/P04-PRE-A05/ and external Unified Checker V3/V3.1 verify static interface contracts ONLY. A05 LOCAL_REMEDIATION_STATUS=PASS and CHECKER_STATUS=PASS MUST NEVER be reported as global 5-window integration PASS, implemented src/ Runtime, passed P05 runtime gates, or closed P04 stage acceptance. Final technical acceptance and P04 freeze belong exclusively to central management and user approval."
+  }
+}
