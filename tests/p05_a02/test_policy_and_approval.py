@@ -326,7 +326,7 @@ class TestSecurityPolicy(unittest.TestCase):
             "context_manager_attached": True,
             "active_task_id": "TASK-01",
             "request_task_id": "TASK-01",
-            "evidence_id": "ev_001.slice-2",
+            "evidence_id": "ev:TASK-01:0001",
             "requested_slice_bytes": 32_000,  # exact R4 default effective_hard_cap_bytes
             "remaining_steps": 3,
             "budget_controller": budget,
@@ -338,6 +338,8 @@ class TestSecurityPolicy(unittest.TestCase):
         self.assertEqual(ok.audit_fields["provenance_tag"], "UNTRUSTED_TOOL_DATA")
         self.assertFalse(ok.audit_fields["executable_as_instruction"])
         self.assertFalse(ok.audit_fields["fabricates_tool_outcome"])
+        self.assertTrue(ok.audit_fields["evidence_id_format_valid"])
+        self.assertFalse(ok.audit_fields["evidence_existence_verified"])
 
         # Gate 1: supports_context_packet=False -> DENY
         d1 = policy.evaluate_retrieve_evidence_admission(**{**base_kwargs, "supports_context_packet": False})
@@ -360,15 +362,21 @@ class TestSecurityPolicy(unittest.TestCase):
         d4 = policy.evaluate_retrieve_evidence_admission(**{**base_kwargs, "request_task_id": "TASK-OTHER"})
         self.assertEqual(d4.decision, "DENY")
         self.assertEqual(d4.reason_code, "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED")
-        for bad_ev in ("../secret", "/etc/passwd", "a/b", "ev..1", ""):
+        d4_ev_cross = policy.evaluate_retrieve_evidence_admission(**{**base_kwargs, "evidence_id": "ev:TASK-OTHER:0001"})
+        self.assertEqual(d4_ev_cross.decision, "DENY")
+        self.assertEqual(d4_ev_cross.reason_code, "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED")
+        for bad_ev in ("../secret", "/etc/passwd", "a/b", "ev..1", "", "ev_001.slice-2", "ev:TASK-01:0000", "ev:TASK-01:1", "ev:TASK-01:0001:extra"):
             d4b = policy.evaluate_retrieve_evidence_admission(**{**base_kwargs, "evidence_id": bad_ev})
             self.assertEqual(d4b.decision, "DENY", f"Expected DENY for evidence_id={bad_ev!r}")
             self.assertEqual(d4b.reason_code, "RETRIEVE_EVIDENCE_INVALID_ID")
 
-        # Gate 5: remaining_steps == 0 -> DENY
+        # Gate 5: remaining_steps == 0 or missing budget_controller -> DENY
         d5 = policy.evaluate_retrieve_evidence_admission(**{**base_kwargs, "remaining_steps": 0})
         self.assertEqual(d5.decision, "DENY")
         self.assertEqual(d5.reason_code, "RETRIEVE_EVIDENCE_BUDGET_EXHAUSTED")
+        d5_missing = policy.evaluate_retrieve_evidence_admission(**{**base_kwargs, "budget_controller": None})
+        self.assertEqual(d5_missing.decision, "DENY")
+        self.assertEqual(d5_missing.reason_code, "SECURITY_DEPENDENCY_MISSING")
 
         # Gate 6: 32,001 bytes exceeds effective_hard_cap_bytes=32,000 (R4 default wins over A04 32,768!)
         d6 = policy.evaluate_retrieve_evidence_admission(**{**base_kwargs, "requested_slice_bytes": 32_001})
