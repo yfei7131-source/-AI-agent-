@@ -1,28 +1,58 @@
 {
-  "schema_version": "p04-window-dependencies/v1.0-candidate",
+  "schema_version": "p04-window-dependencies/v1.1-ic02-candidate",
   "window_id": "A05",
-  "work_package": "P04-PRE-A05",
-  "phase_status": "STAGE_2_JOINT_REVIEW_COMPLETED (REMEDIATION_REQUIRED)",
+  "work_package": "P04-IC02-A05",
+  "baseline_work_package": "P04-PRE-A05",
+  "a05_parent_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+  "phase_status": "P04_IC02_A05_LOCAL_REMEDIATED / PEER_PENDING_A02_A03_A04",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_ref": {
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "authoritative_a01_registry_ref": {
+    "a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "contract_path": "design/P04-PRE-A01/CONTRACT.json",
+    "contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "remediation_list_source": "OMEGA_AGENT_P04_IC02_A01.zip::exports/DOWNSTREAM_A02_TO_A05_REMEDIATION_LIST.json::peer_windows.A05"
+  },
+  "dependency_schema_conformance": {
+    "spec_owner": "A01.InterfaceCompatibilityRules",
+    "dependencies_role": "CONSUMER_PULL_ONLY (consumer_window == A05, provider_window != A05, atomic canonical interface_id, exact actual provider version per IC02 policy)",
+    "outbound_constraints_role": "PROVIDER_CONSTRAINTS_ONLY (provider_window == A05, consumer_window != A05; empty for A05 per A01 remediation list provider_rows_to_migrate_to_outbound_constraints=[])",
+    "dynamic_init_dag_note": "A05 declares exact consumer_interface_id, relation_type, and init_required on all 15 consumer rows plus intra_window_initialization_edges=[] (strict decoupling across A05's 3 components). A05 contributes 3 acyclic INITIALIZATION edges (A05.EvaluatorContract -> A01.PublicTypesRegistry, A02.SandboxIsolationContract, A02.ConfinedPathGuardContract); all 12 audit/contract-test edges are OFFLINE_VERIFICATION (init_required=false). Global 5-window dynamic init DAG remains OPEN while historical A02/A03/A04 omit T03 fields."
+  },
   "joint_verification_input_status": {
-    "stage": "STAGE_2_EXECUTED_READ_ONLY_ON_FIXED_COMMITS",
+    "stage": "P04_IC02_A05_PARALLEL_REMEDIATION_AND_V3_READINESS",
     "floating_branch_selection_forbidden": true,
-    "commit_blob_binding_verified": true,
-    "required_fixed_remote_commits": {
+    "historical_ic01_fixed_commits": {
       "A01": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
       "A02": "807800777f929ed59db26b3368746701579cd827",
       "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
       "A04": "3d5339317cff182373dc80e00b60108ea36c0942",
       "A05": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47"
+    },
+    "ic02_fixed_input_commits": {
+      "A01_authoritative": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "A02_historical_peer": "807800777f929ed59db26b3368746701579cd827",
+      "A03_historical_peer": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
+      "A04_historical_peer": "3d5339317cff182373dc80e00b60108ea36c0942",
+      "A05_parent_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f"
     }
   },
+  "intra_window_initialization_edges": [],
   "dependencies": [
     {
       "dependency_interface_id": "A01.PublicTypesRegistry",
       "provider_window": "A01",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
       "consumed_by_a05_interfaces": [
         "A05.EvaluatorContract",
         "A05.IndependentAuditContract",
@@ -33,8 +63,8 @@
         {
           "conflict_id": "ALIGN-A01-01",
           "severity": "MEDIUM",
-          "status": "WAITING_STAGE_2_VERIFICATION",
-          "summary": "Verify A01.PublicTypesRegistry preserves all 10 R4 canonical types without breaking changes and allows additive M7 exit_code/public_exit_code/hidden_exit_code fields inside VerificationReport.details."
+          "status": "ALIGNED_IN_A01_73951866_CANDIDATE_NOT_FROZEN",
+          "summary": "A01@73951866 preserves all 10 R4 canonical types frozen in P04 and allows additive M7 details keys inside VerificationReport.details; formal runtime freeze remains gated on P05 verification."
         }
       ]
     },
@@ -42,7 +72,10 @@
       "dependency_interface_id": "A01.AgentRuntime",
       "provider_window": "A01",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.EvaluatorContract",
         "A05.IndependentAuditContract",
@@ -55,7 +88,10 @@
       "dependency_interface_id": "A01.ModelAdapterBoundary",
       "provider_window": "A01",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.IndependentAuditContract",
         "A05.CrossWindowContractTests"
@@ -67,7 +103,10 @@
       "dependency_interface_id": "A01.InterfaceCompatibilityRules",
       "provider_window": "A01",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.CrossWindowContractTests"
       ],
@@ -78,7 +117,10 @@
       "dependency_interface_id": "A02.SecurityPolicy",
       "provider_window": "A02",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.EvaluatorContract",
         "A05.IndependentAuditContract",
@@ -91,7 +133,10 @@
       "dependency_interface_id": "A02.SandboxIsolationContract",
       "provider_window": "A02",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
       "consumed_by_a05_interfaces": [
         "A05.EvaluatorContract",
         "A05.CrossWindowContractTests"
@@ -103,7 +148,10 @@
       "dependency_interface_id": "A02.ApprovalAuthorityContract",
       "provider_window": "A02",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.IndependentAuditContract",
         "A05.CrossWindowContractTests"
@@ -122,7 +170,10 @@
       "dependency_interface_id": "A02.BudgetControllerContract",
       "provider_window": "A02",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.IndependentAuditContract",
         "A05.CrossWindowContractTests"
@@ -134,7 +185,10 @@
       "dependency_interface_id": "A03.PlannerContract",
       "provider_window": "A03",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.CrossWindowContractTests"
       ],
@@ -152,7 +206,10 @@
       "dependency_interface_id": "A03.ReplannerContract",
       "provider_window": "A03",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.CrossWindowContractTests"
       ],
@@ -163,7 +220,10 @@
       "dependency_interface_id": "A03.BoundedSelfCorrectionContract",
       "provider_window": "A03",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.CrossWindowContractTests",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.EvaluatorContract",
         "A05.IndependentAuditContract",
@@ -189,7 +249,10 @@
       "dependency_interface_id": "A04.ToolGatewayContract",
       "provider_window": "A04",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.EvaluatorContract",
         "A05.IndependentAuditContract",
@@ -202,7 +265,10 @@
       "dependency_interface_id": "A04.ContextManagerContract",
       "provider_window": "A04",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.IndependentAuditContract",
         "A05.CrossWindowContractTests"
@@ -220,6 +286,12 @@
           "severity": "MEDIUM",
           "status": "OPEN_CANDIDATE_ALIGNMENT",
           "summary": "Stage-2 MUST verify A04 context evidence reads are budget/time metered, preserve M_reg denominator semantics for external tool calls, and align context_packet schema with A01.ModelAdapterBoundary."
+        },
+        {
+          "conflict_id": "IC01-CF-07",
+          "severity": "P2_MEDIUM",
+          "status": "OPEN_P05_GATE",
+          "summary": "Non-M_reg hash-chained trace event schemas for evidence_cache_hit and evidence_retrieval (RETRIEVE_EVIDENCE) remain OPEN_P05_GATE (owner A05); A04 remains CANDIDATE (IC01-HIST-02) and effective_hard_cap_bytes = min(32768, budget.max_input_bytes) = 32,000 under R4 default."
         }
       ]
     },
@@ -227,7 +299,10 @@
       "dependency_interface_id": "A04.StateStoreWALContract",
       "provider_window": "A04",
       "consumer_window": "A05",
-      "version_requirement": ">=0.4.0-candidate,<1.0.0",
+      "consumer_interface_id": "A05.IndependentAuditContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
       "consumed_by_a05_interfaces": [
         "A05.IndependentAuditContract",
         "A05.CrossWindowContractTests"
@@ -246,7 +321,10 @@
       "dependency_interface_id": "A02.ConfinedPathGuardContract",
       "provider_window": "A02",
       "consumer_window": "A05",
-      "version_requirement": ">=1.0.0-candidate,<2.0.0",
+      "consumer_interface_id": "A05.EvaluatorContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
       "consumed_by_a05_interfaces": [
         "A05.EvaluatorContract",
         "A05.CrossWindowContractTests"
@@ -256,12 +334,13 @@
         {
           "conflict_id": "IC01-CF-01",
           "severity": "P0_CRITICAL",
-          "status": "OPEN_BLOCKS_P04_CANDIDATE_CLOSURE",
-          "summary": "A02 declared A02.ConfinedPathGuard.v1 as a 5th interface (18 total across A01-A05), which is missing from A01.INTERFACE_REGISTRY.v1; register as A02.ConfinedPathGuardContract under A02."
+          "status": "A01_REGISTERED_A05_ALIGNED_A02_RENAME_PENDING",
+          "summary": "A01@73951866 registered A02.ConfinedPathGuardContract as interface #9 and A05 aligned exact version ==1.0.0-candidate, while historical A02@80780077 still declares A02.ConfinedPathGuard.v1 pending A02 parallel remediation."
         }
       ]
     }
   ],
+  "outbound_constraints": [],
   "acceptance_matrix_summary": {
     "A01": {
       "design_dir": "design/P04-PRE-A01/",
@@ -286,7 +365,8 @@
         "SecurityPolicy",
         "SandboxIsolationContract",
         "ApprovalAuthorityContract",
-        "BudgetControllerContract"
+        "BudgetControllerContract",
+        "ConfinedPathGuardContract"
       ],
       "stage2_gate_checks": [
         "CW-01",
@@ -363,5 +443,155 @@
       "IC01-UP-02"
     ],
     "full_matrix_in_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC01_A05.zip::reports/JOINT_CONFLICT_MATRIX.json"
-  }
+  },
+  "unresolved_conflicts_summary": [
+    {
+      "conflict_id": "IC01-CF-01",
+      "windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "status": "A01_A05_ALIGNED_PEERS_PENDING_NOT_GLOBALLY_CLOSED",
+      "description": "A01@73951866 established the 18-entry canonical registry and A05 aligned all 3 owned IDs and 15 consumer refs. Historical A02@80780077, A03@3a5f4c7a, and A04@3d533931 remain unadapted; NOT globally closed."
+    },
+    {
+      "conflict_id": "IC01-CF-02",
+      "windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "status": "A01_A05_ALIGNED_PEERS_PENDING_NOT_GLOBALLY_CLOSED",
+      "description": "A01@73951866 and A05 aligned all dependency version_requirement entries to exact actual provider versions (==1.0.0-candidate / ==0.1.0-p04-candidate / ==0.4.0-candidate) while inheriting A01_FIELD_COMPATIBILITY_MATRIX.json (exact SemVer != field/runtime compatibility). Historical A02/A03/A04 remain pending; NOT globally closed."
+    },
+    {
+      "conflict_id": "IC01-CF-03",
+      "windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "status": "A01_A05_ALIGNED_PEERS_PENDING_NOT_GLOBALLY_CLOSED",
+      "description": "A01@73951866 and A05 adopted dependencies[] / outbound_constraints[] separation, atomic IDs, relation_type, init_required, and intra_window_initialization_edges[]. Global 5-window dynamic init DAG stays OPEN until A02/A03/A04 migrate; NOT globally closed."
+    },
+    {
+      "conflict_id": "IC01-CF-04",
+      "windows": [
+        "A01"
+      ],
+      "status": "CLOSED_IN_P04_IC02_A01_INHERITED",
+      "description": "Inherited closed evidence from A01@73951866: all 3 historical d45f8e6 source references fixed and verified with 0 nonexistent refs under V3 audit."
+    },
+    {
+      "conflict_id": "IC01-CF-05",
+      "windows": [
+        "A04",
+        "A02"
+      ],
+      "status": "OPEN_P05_GATE",
+      "description": "R2 batch_overwrite 3-phase WAL binding (owner A04 with A02 sign-off); preserved OPEN for P05."
+    },
+    {
+      "conflict_id": "IC01-CF-06",
+      "windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04"
+      ],
+      "status": "OPEN_P05_GATE",
+      "description": "Retry accounting (max_retries vs A03 max_repair_rounds <= 2) and 4-phase WAL-first recovery order; preserved OPEN for P05."
+    },
+    {
+      "conflict_id": "IC01-CF-07",
+      "windows": [
+        "A05",
+        "A04"
+      ],
+      "status": "OPEN_P05_GATE",
+      "description": "Non-M_reg hash-chained trace event whitelist for evidence_cache_hit and evidence_retrieval (RETRIEVE_EVIDENCE); owner A05, preserved OPEN for P05."
+    },
+    {
+      "conflict_id": "IC01-CF-08",
+      "windows": [
+        "A01",
+        "A02",
+        "A04"
+      ],
+      "status": "OPEN_P05_GATE",
+      "description": "Cooperative CancellationToken propagation across ToolGateway/LinuxNamespaceSandbox and formal byte upper-bound proof before unlocking native 'tools' payload keys; preserved OPEN for P05."
+    },
+    {
+      "conflict_id": "IC01-HIST-01",
+      "windows": [
+        "A03",
+        "A04",
+        "A05",
+        "A01",
+        "A02"
+      ],
+      "status": "OPEN_HISTORICAL_FAIL",
+      "description": "Historical A03 direct-to-R4 remains FAIL (TECR 22/39, 17/39 failed); blocks P05 admission until 39/39 independent A05 closure."
+    },
+    {
+      "conflict_id": "IC01-HIST-02",
+      "windows": [
+        "A04",
+        "A01",
+        "A02",
+        "A05"
+      ],
+      "status": "OPEN_CANDIDATE",
+      "description": "A04 ContextManager remains CANDIDATE until all 6 P05 verification suites pass under A05 independent audit."
+    },
+    {
+      "conflict_id": "IC01-GOV-01",
+      "windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "status": "OPEN_NO_GOV_R3_AUTHORIZED",
+      "description": "Frozen tests/validate_p01_specs.py mutation fixtures (test_p04_gov_04..07) do not clear root/design before mutating temp copies; preserved OPEN without touching tests/validate_p01_specs.py or initiating governance R3."
+    },
+    {
+      "conflict_id": "IC01-UP-01",
+      "windows": [
+        "A01",
+        "P03_UPSTREAM",
+        "P08"
+      ],
+      "status": "BLOCKED_BY_UPSTREAM",
+      "description": "Real PROJECT Omega and PROJECT Omega-H versions, capability matrices, and APIs are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012); blocks P04 formal freeze and P08."
+    },
+    {
+      "conflict_id": "IC01-UP-02",
+      "windows": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05"
+      ],
+      "status": "BLOCKED_EXTERNAL",
+      "description": "Layer 2 external real model experiments remain BLOCKED (cost_usd == 0.0) and official 18-task benchmark remains NOT_RUN (D013); target hardware metrics remain UNKNOWN."
+    },
+    {
+      "conflict_id": "IC02-A05-CHK-V3",
+      "windows": [
+        "A05"
+      ],
+      "status": "CLOSED_IN_P04_IC02_A05_ISOLATED_V3",
+      "description": "All 7 checker defects (CHK-01..CHK-03 from A05 V2 and CHK-04..CHK-07 from A01 validator) reproduced on true origin validators, remediated incrementally in external isolated Checker V3, and verified 8/8 PASS on Windows + WSL2 Linux."
+    }
+  ]
 }

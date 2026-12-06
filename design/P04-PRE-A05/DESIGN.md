@@ -1,6 +1,6 @@
 # PROJECT Ω-Agent｜P04-PRE-A05 独立评测契约、接口验收体系及五窗口联合设计验证方案
 
-> **文档状态**：`CANDIDATE / STAGE_2_JOINT_REVIEW_COMPLETED (REMEDIATION_REQUIRED)`（已完成第二阶段五窗口只读联合接口评审；**非正式产品 Runtime 实现**，不推进已验收研发进度，正式进度维持 **`18%`**，不提前冻结 `P04`，不启动 `P05`）。
+> **文档状态**：`CANDIDATE / P04-IC02-A05 LOCAL_REMEDIATED (PEERS_PENDING: A02, A03, A04)`（已完成 A05 自身接口对齐与统一独立检查器 V3 最小整改；**非正式产品 Runtime 实现**，不推进已验收研发进度，正式进度维持 **`18%`**，不宣称五窗口全局联合通过，不提前冻结 `P04`，不启动 `P05`，不启动治理 R3）。
 > - **执行窗口**：`OMEGA-AGENT-A05-独立工程验证`
 > - **唯一授权写入目录**：`design/P04-PRE-A05/`（严格 6 文件白名单：`DESIGN.md`、`CONTRACT.json`、`DEPENDENCIES.json`、`CHECKS.json`、`VERSION.json`、`VALIDATION.log`）
 > - **固定技术基线（`P02-CLOSE`）**：`d45f8e69039cce4f940e86f9213261e368220d6b`（Tree：`e44e6c4652d7bf73c84ddba87b86b30091996be5`；R4 `experiments/P02-01/runner/contracts.py` LF SHA-256：`cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c`）
@@ -138,3 +138,34 @@
   - **阻塞 P04 候选收口（5 项）**：`IC01-CF-01`、`IC01-CF-02`、`IC01-CF-03`、`IC01-CF-04`、`IC01-GOV-01`。
   - **阻塞 P05 准入或 P04 正式冻结（11 项）**：`IC01-CF-01`、`IC01-CF-02`、`IC01-CF-03`、`IC01-CF-05`、`IC01-CF-06`、`IC01-CF-07`、`IC01-CF-08`、`IC01-HIST-01`（A03 历史 `TECR 22/39 FAIL`）、`IC01-HIST-02`（A04 `CANDIDATE`）、`IC01-UP-01`（P03/P08 双上游阻塞）、`IC01-UP-02`（Layer2 `BLOCKED` / 18 题 `NOT_RUN`）。
   - **隔离副本已闭环（1 项）**：`IC01-CHK-01`（A05 检查器 v1→v2）。
+## 7. 第三阶段并行整改（P04-IC02-A05）公共接口适配与统一独立检查器 V3 最小整改
+
+- **本轮工作包**：`P04-IC02-A05`（基于 A05 父提交 `162f792e2d7750d2651d58a2a2839e418bf6ce9f`，并行于 A02/A03/A04，不等待其他窗口、不代改其他窗口、不提前执行最终联合收口）。
+- **唯一权威注册表绑定**：`design/P04-PRE-A01/CONTRACT.json@7395186679b6d4e2b672ae4e74f14c384c778d37`（LF-SHA256：`7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6`，`A01.InterfaceCompatibilityRules` 登记 18 项无版本后缀规范接口 + 2 项 `BLOCKED` P03 外部占位符）。
+
+### 7.1 任务一（T01）：A05 自身接口最小整改
+1. **自有 3 项接口保持稳定**：`A05.EvaluatorContract`、`A05.IndependentAuditContract`、`A05.CrossWindowContractTests` 名称已符合规范，声明版本继续保持 **`0.4.0-candidate`**（零人为抬高版本、零重定义 A01–A04 公共接口）。
+2. **消费方 15 条依赖逐条执行 `DOWNSTREAM_A02_TO_A05_REMEDIATION_LIST.json::peer_windows.A05`**：
+   - `A01`（4 项）、`A02`（5 项，含 `A02.ConfinedPathGuardContract`）、`A04`（3 项）版本约束精确对齐为 **`==1.0.0-candidate`**；`A03`（3 项）精确对齐为 **`==0.1.0-p04-candidate`**。
+   - 补齐 `consumer_interface_id`、`relation_type`、`init_required` 字段，并显式声明 `intra_window_initialization_edges: []`（A05 三组件零内部初始化耦合）与 `outbound_constraints: []`（A05 无待迁移提供方约束行）。
+   - A05 向动态初始化 DAG 仅贡献 3 条无环初始化边：`A05.EvaluatorContract -> {A01.PublicTypesRegistry, A02.SandboxIsolationContract, A02.ConfinedPathGuardContract}`；其余 12 条审计与契约检查依赖明确标注为 `OFFLINE_VERIFICATION`（`init_required=false`），与 `A01@73951866` 的 `outbound_constraints[3]` 语义 100% 对齐。
+3. **字段兼容性矩阵继承**：完整继承 `A01_FIELD_COMPATIBILITY_MATRIX.json` 全部 4 项边界（`ModelAdapter.decide/context_packet`、`RETRIEVE_EVIDENCE` 权限与 R0 任务域边界、`ToolOutcome` P04 冻结与 `StructuredToolResultEnvelope` 1-to-1 包装、`effective_hard_cap_bytes = min(32768, budget.max_input_bytes)` = 32,000 字节），明示精确 SemVer 匹配**不等价于**字段语义或运行时兼容。
+
+### 7.2 任务二（T02）：统一独立检查器 V3 增量整改与 7 项缺陷闭环（`CHK-01`–`CHK-07`）
+在原 A05 V2（`OMEGA_AGENT_P04_IC01_A05.zip::revised_checker/p04_contract_checker.py`，原始 SHA-256 `e9b7985b5f5d8efa6a5863c10fe0b8c09ce5aeb19a63f311f61a65249ef47804`）基础上于仓库外隔离目录完成增量升级（V3 LF-SHA256 `cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b`，纯 Python 3 标准库、零硬编码本机路径、AST 零产品导入），并先在原始来源脚本上 7/7 复现后再验证闭环：
+- **`CHK-01`（源：A05 V2）**：严格 SemVer 2.0.0 数值预发布比较（`rc.10 > rc.2`）、禁止前导零（`01.0.0`/`rc.02`）、拒绝空/首尾/连续逗号（`","`、`">=1.0.0,"`、`">=1.0.0,,<=1.0.0"`）。
+- **`CHK-02`（源：A05 V2）**：对 `dependencies[]` 与 `outbound_constraints[]` 执行同等严格度双向校验，增加跨方向语义冲突检测（不机械要求无依据 1-to-1 镜像），且绝不将 `outbound_constraints[]` 自动并入初始化 DAG。
+- **`CHK-03`（源：A05 V2）**：彻底删除硬编码 `concrete_init_graph`，改为直接从真实声明的 `INITIALIZATION` 边（`dependencies[]` + `intra_window_initialization_edges[]`）动态构建 DAG 并记录边来源；`RUNTIME_CALL`/`FEEDBACK_LOOP`/`OFFLINE_VERIFICATION` 与初始化死锁严格隔离；同伴窗口缺失 T03 字段时全局 DAG 标 `OPEN` 而不伪造边。
+- **`CHK-04`（源：A01 校验器）**：`P03_UPSTREAM` 显式 `BLOCKED` 分支不再 `continue` 跳过 `consumer_interface_id` 存在性与归属窗口校验。
+- **`CHK-05`（源：A01 校验器）**：双验证模式（`generic` 通用 SemVer 契约模式 vs `ic02_exact` IC02 精确交付策略模式），严格区分语法错误、SemVer 不满足与 `IC02_POLICY_NON_CONFORMANT`。
+- **`CHK-06`（源：A01 校验器）**：以 A01 权威 `CONTRACT.json` 为唯一注册表真源（移除硬编码 18 项映射表），严格读取真实加载的提供方 `CONTRACT.json` 声明版本，禁止静默回退至注册表 `declared_version`，缺失真实声明直接报 `MISSING_ACTUAL_PROVIDER_DECLARATION`。
+- **`CHK-07`（源：A01 校验器与 A05 V2）**：支持标准 SemVer 2.0.0 `+buildmetadata` 语法；优先级比较依 §10 忽略 build metadata，而在 `ic02_exact` 精确候选字符串匹配中保留区分。
+
+### 7.3 任务三（T03）：四态严格分离与遗留冲突保留声明
+V3 输出强制分离四项独立状态，避免将本窗口闭环误报为全局通过：
+1. **`CHECKER_STATUS`**：`PASS`（V3 引擎、契约/注册表校验与 8/8 双平台正负向回归通过）。
+2. **`LOCAL_REMEDIATION_STATUS`**：`PASS`（A05 自身 6 文件、3 项接口、15 条依赖与动态初始化子图 100% 符合 IC02 要求；`A01@73951866` 亦为 `PASS`）。
+3. **`PEER_COMPATIBILITY_STATUS`**：`PEER_PENDING`（历史固定提交 `A02@80780077`、`A03@3a5f4c7a`、`A04@3d533931` 尚未完成并行整改，真实保留其命名/SemVer/方向/缺失 T03 字段问题）。
+4. **`GLOBAL_INTEGRATION_STATUS`**：`FAIL`（全局五窗口动态初始化 DAG 保持 `OPEN`，待 A02/A03/A04 固定新提交下发后由中央触发下一轮统一 V3 联合复验）。
+
+- **严禁误报闭环的遗留冲突**：`IC01-CF-01`、`IC01-CF-02`、`IC01-CF-03` 均**未全局关闭**（仅 A01 与 A05 对齐）；`IC01-CF-04` 继承 `A01@73951866` 已闭环证据；`IC01-CF-05`–`IC01-CF-08` 保持 `OPEN_P05_GATE`；`IC01-HIST-01`（A03 `TECR 22/39 FAIL`）、`IC01-HIST-02`（A04 `CANDIDATE`）、`IC01-GOV-01`（`OPEN`，未修改 `tests/validate_p01_specs.py`，未启动治理 R3）、`IC01-UP-01`（P03/P08 `BLOCKED`）、`IC01-UP-02`（Layer2 `BLOCKED` / 18 题 `NOT_RUN` / 硬件 `UNKNOWN`）全部原样保留。

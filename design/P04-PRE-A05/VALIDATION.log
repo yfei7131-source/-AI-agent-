@@ -1,150 +1,185 @@
-# PROJECT OMEGA-Agent | P04-IC01-A05 Stage-2 Joint Interface Review Validation Log
-timestamp_utc: 2026-12-05T19:57:12.499863+00:00
+# PROJECT OMEGA-Agent | P04-IC02-A05 Public Interface Adaptation & Unified Checker V3 Validation Log
+timestamp_utc: 2026-12-06T13:52:44.542950+00:00
 host_os_windows: Windows-11-10.0.26200-SP0
 python_version_windows: 3.14.6
+python_version_wsl2_linux: Python 3.12.3
 window_id: A05
-work_package: P04-IC01-A05 (Stage-2 of P04-PRE-A05)
-phase_status: STAGE_2_JOINT_REVIEW_COMPLETED (FAIL / REMEDIATION_REQUIRED_BEFORE_P04_CANDIDATE_CLOSURE)
+work_package: P04-IC02-A05
+a05_parent_commit: 162f792e2d7750d2651d58a2a2839e418bf6ce9f
+a01_authoritative_commit: 7395186679b6d4e2b672ae4e74f14c384c778d37
+a01_contract_lf_sha256: 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6
 technical_baseline_commit: d45f8e69039cce4f940e86f9213261e368220d6b
 governance_baseline_g_commit: 403964bce93a5c38d039c7b7c7b8bc3c05319f9f
 handoff_contract_raw_sha256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
-version_json_lf_sha256: 30ca019c681e84527d99ecaa308ec481f7e9eef170a622ff8f9770b47765c084
-fixed_input_commits: {"A01": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384", "A02": "807800777f929ed59db26b3368746701579cd827", "A03": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2", "A04": "3d5339317cff182373dc80e00b60108ea36c0942", "A05": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47"}
-prior_stage1_commit: e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47
-prior_stage1_zip_sha256: a8023267c541f92119658e95352ebd2c7ac620776ffa60d05d8c3c8645375e43
-non_implementation_notice: Read-only joint design audit ONLY; A01-A04 untouched; no src/ Runtime; accepted R&D progress remains 18%.
+handoff_contract_lf_sha256: 6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43
+handoff_approval_record: https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543
+v2_origin_raw_sha256: e9b7985b5f5d8efa6a5863c10fe0b8c09ce5aeb19a63f311f61a65249ef47804
+v3_checker_lf_sha256: cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b
+v3_test_suite_lf_sha256: b1f15180562dde8de0eaaf7fa0feae7a0a0cc068878451fb1c64ce7101ca3add
+v2_to_v3_diff_sha256: c2ca0515cdf1ec3d4a87983223b6aa5f2cf44b22e3efc929f12129ebe4444044
+four_independent_statuses: CHECKER_STATUS=PASS | LOCAL_REMEDIATION_STATUS=PASS | PEER_COMPATIBILITY_STATUS=PEER_PENDING | GLOBAL_INTEGRATION_STATUS=FAIL
+non_implementation_notice: Candidate design & static contract checker remediation ONLY; no src/ Runtime; no governance R3; no P05; accepted R&D progress remains 18%.
 
-=== [1/5] FIVE-WINDOW COMMIT/TREE/BLOB BINDING VERIFICATION (5/5 WINDOWS, 30/30 BLOBS PASS) ===
+=== [1/5] CHK-01..CHK-07 ORIGIN REPRODUCTION VERIFICATION (7/7 REPRODUCED ON TRUE ORIGIN VALIDATORS) ===
 {
-  "A01": {
-    "valid": true,
-    "commit": "276ac50aa6bcde48edb9c89ca2bd9e2b07040384",
-    "tree": "425fd50680a67ff85f8990cf8b4d4dc53d71d911",
-    "diff_vs_g": 6
+  "CHK-01": {
+    "origin_validator": "a05_v2",
+    "code_location": "revised_checker/p04_contract_checker.py:L195-L257 (_parse_semver, semver_satisfies)",
+    "reproduced": true
   },
-  "A02": {
-    "valid": true,
-    "commit": "807800777f929ed59db26b3368746701579cd827",
-    "tree": "b771a379affb85311beafd855ec3aec41d039005",
-    "diff_vs_g": 6
+  "CHK-02": {
+    "origin_validator": "a05_v2",
+    "code_location": "revised_checker/p04_contract_checker.py:L515-L537,L760-L800",
+    "reproduced": true
   },
-  "A03": {
-    "valid": true,
-    "commit": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
-    "tree": "8cdbdc4dcf882443eaa1989902fe1d4f35cd4ef6",
-    "diff_vs_g": 6
+  "CHK-03": {
+    "origin_validator": "a05_v2",
+    "code_location": "revised_checker/p04_contract_checker.py:L796-L844 (concrete_init_graph hardcoded dict)",
+    "reproduced": true
   },
-  "A04": {
-    "valid": true,
-    "commit": "3d5339317cff182373dc80e00b60108ea36c0942",
-    "tree": "51d524e8a50475e71ca58f1c9516158d7abdab36",
-    "diff_vs_g": 6
+  "CHK-04": {
+    "origin_validator": "a01_validator",
+    "code_location": "verification/verify_p04_ic02_a01.py:L288-L293 (early continue skips L308-L313)",
+    "reproduced": true
   },
-  "A05": {
-    "valid": true,
-    "commit": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47",
-    "tree": "a9ef8f3881d17270bc586de74aeec0121a0e47a3",
-    "diff_vs_g": 6
+  "CHK-05": {
+    "origin_validator": "a01_validator",
+    "code_location": "verification/verify_p04_ic02_a01.py:L302-L306 (only checks semver_satisfies_strict, no IC02 exact policy mode)",
+    "reproduced": true
+  },
+  "CHK-06": {
+    "origin_validator": "a01_validator",
+    "code_location": "verification/verify_p04_ic02_a01.py:L301 (provider_actual_versions.get(iid, registry_map[iid]['declared_version']))",
+    "reproduced": true
+  },
+  "CHK-07": {
+    "origin_validator": "a01_validator (and also confirmed in a05_v2)",
+    "code_location": "verification/verify_p04_ic02_a01.py:L58-L61 (_SEMVER_CORE_RE omits +buildmetadata); revised_checker/p04_contract_checker.py:L164 (_SEMVER_RE omits +buildmetadata)",
+    "reproduced": true
   }
 }
 
-=== [2/5] ORIGINAL UNMODIFIED STAGE-2 CHECKER v1 SUMMARY (status=FAIL, preserved raw in ZIP) ===
-{
-  "CW-02": {
-    "pass": false,
-    "error_count": 46
-  },
-  "CW-01": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-03": {
-    "pass": false,
-    "error_count": 63
-  },
-  "CW-04": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-05": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-06": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-07": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-08": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-09": {
-    "pass": true,
-    "error_count": 0
-  }
-}
-
-=== [3/5] HARDENED STAGE-2 CHECKER v2 SUMMARY & 4/4 REGRESSION SUITE (status=FAIL on real CW-01/02/03; CW-04..09 PASS) ===
-{
-  "CW-02": {
-    "pass": false,
-    "error_count": 4
-  },
-  "CW-01": {
-    "pass": false,
-    "error_count": 16
-  },
-  "CW-03": {
-    "pass": false,
-    "error_count": 81
-  },
-  "CW-04": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-05": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-06": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-07": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-08": {
-    "pass": true,
-    "error_count": 0
-  },
-  "CW-09": {
-    "pass": true,
-    "error_count": 0
-  }
-}
-
-test_01_real_five_window_commit_blob_binding_passes_and_tamper_rejected (test_p04_contract_checker.TestHardenedCheckerV2.test_01_real_five_window_commit_blob_binding_passes_and_tamper_rejected) ... ok
-
-test_02_real_five_window_stage2_identifies_exact_ic01_defects_without_v1_false_positives (test_p04_contract_checker.TestHardenedCheckerV2.test_02_real_five_window_stage2_identifies_exact_ic01_defects_without_v1_false_positives) ... ok
-
-test_03_semver_caret_bare_and_prose_rejection (test_p04_contract_checker.TestHardenedCheckerV2.test_03_semver_caret_bare_and_prose_rejection) ... ok
-
-test_04_false_non_implementation_claim_still_rejected (test_p04_contract_checker.TestHardenedCheckerV2.test_04_false_non_implementation_claim_still_rejected) ... ok
-
-
+=== [2/5] UNIFIED CHECKER V3 POSITIVE & NEGATIVE REGRESSION SUITE (WINDOWS 8/8 PASS + WSL2 LINUX 8/8 PASS) ===
+--- Windows Python 3.14.6 (exit_code=0) ---
+test_chk01_semver_prerelease_delimiters_and_leading_zeros (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk01_semver_prerelease_delimiters_and_leading_zeros) ... ok
+test_chk02_outbound_constraints_positive_and_negative (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk02_outbound_constraints_positive_and_negative) ... ok
+test_chk03_dynamic_init_dag_positive_cycle_and_open_peer (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk03_dynamic_init_dag_positive_cycle_and_open_peer) ... ok
+test_chk04_p03_upstream_validates_consumer_interface (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk04_p03_upstream_validates_consumer_interface) ... ok
+test_chk05_dual_mode_generic_vs_ic02_exact (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk05_dual_mode_generic_vs_ic02_exact) ... ok
+test_chk06_zero_registry_fallback_when_actual_provider_missing (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk06_zero_registry_fallback_when_actual_provider_missing) ... ok
+test_chk07_semver_build_metadata_precedence_and_exact_policy (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk07_semver_build_metadata_precedence_and_exact_policy) ... ok
+test_t03_four_statuses_and_git_commit_blob_tamper_control (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_t03_four_statuses_and_git_commit_blob_tamper_control) ... ok
 
 ----------------------------------------------------------------------
-
-Ran 4 tests in 6.560s
-
-
+Ran 8 tests in 9.529s
 
 OK
+
+--- WSL2 Linux Python 3.12.3 (exit_code=0) ---
+test_chk01_semver_prerelease_delimiters_and_leading_zeros (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk01_semver_prerelease_delimiters_and_leading_zeros) ... ok
+test_chk02_outbound_constraints_positive_and_negative (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk02_outbound_constraints_positive_and_negative) ... ok
+test_chk03_dynamic_init_dag_positive_cycle_and_open_peer (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk03_dynamic_init_dag_positive_cycle_and_open_peer) ... ok
+test_chk04_p03_upstream_validates_consumer_interface (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk04_p03_upstream_validates_consumer_interface) ... ok
+test_chk05_dual_mode_generic_vs_ic02_exact (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk05_dual_mode_generic_vs_ic02_exact) ... ok
+test_chk06_zero_registry_fallback_when_actual_provider_missing (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk06_zero_registry_fallback_when_actual_provider_missing) ... ok
+test_chk07_semver_build_metadata_precedence_and_exact_policy (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_chk07_semver_build_metadata_precedence_and_exact_policy) ... ok
+test_t03_four_statuses_and_git_commit_blob_tamper_control (test_p04_contract_checker_v3.TestUnifiedCheckerV3Regressions.test_t03_four_statuses_and_git_commit_blob_tamper_control) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.517s
+
+OK
+
+=== [3/5] T03 FIVE-WINDOW V3 RUN SUMMARY (A01@73951866 + HISTORICAL A02/A03/A04 + A05 REMEDIATED) ===
+{
+  "ic02_exact_mode": {
+    "CHECKER_STATUS": "PASS",
+    "LOCAL_REMEDIATION_STATUS": "PASS",
+    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+    "GLOBAL_INTEGRATION_STATUS": "FAIL",
+    "per_window_remediation_status": {
+      "A01": "PASS",
+      "A02": "PEER_PENDING",
+      "A03": "PEER_PENDING",
+      "A04": "PEER_PENDING",
+      "A05": "PASS"
+    },
+    "per_window_error_counts_final": {
+      "A01": 0,
+      "A02": 25,
+      "A03": 31,
+      "A04": 30,
+      "A05": 0
+    },
+    "dynamic_init_dag": {
+      "dag_status": "OPEN",
+      "declared_subset_acyclic": true,
+      "hardcoded_topology_used": false,
+      "outbound_constraints_auto_added_to_dag": false,
+      "windows_with_complete_init_declarations": [
+        "A01",
+        "A05"
+      ],
+      "windows_missing_init_declarations": [
+        "A02",
+        "A03",
+        "A04"
+      ],
+      "init_edge_count": 12
+    },
+    "cw01_to_cw09": {
+      "CW-02": {
+        "pass": false,
+        "error_count": 2
+      },
+      "CW-01": {
+        "pass": false,
+        "error_count": 11
+      },
+      "CW-03": {
+        "pass": false,
+        "error_count": 74
+      },
+      "CW-04": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-05": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-06": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-07": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-08": {
+        "pass": true,
+        "error_count": 0
+      },
+      "CW-09": {
+        "pass": true,
+        "error_count": 0
+      }
+    }
+  },
+  "generic_mode": {
+    "CHECKER_STATUS": "PASS",
+    "LOCAL_REMEDIATION_STATUS": "PASS",
+    "PEER_COMPATIBILITY_STATUS": "PEER_PENDING",
+    "GLOBAL_INTEGRATION_STATUS": "FAIL",
+    "per_window_error_counts_final": {
+      "A01": 0,
+      "A02": 25,
+      "A03": 31,
+      "A04": 30,
+      "A05": 0
+    }
+  }
+}
 
 === [4/5] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WSL2 LINUX EXT4 (21/21 PASS, exit_code=0) ===
 test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
@@ -173,11 +208,11 @@ test_p04_gov_07_full_repo_rejects_design_case_variants_and_cache_bypasses (tests
 G03 regression: Non-canonical Design/DESIGN root variants MUST be rejected and never hit cache ignores. ... ok
 
 ----------------------------------------------------------------------
-Ran 21 tests in 1.190s
+Ran 21 tests in 1.324s
 
 OK
 
-=== [5/5] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WINDOWS NTFS (exit_code=1, IC01-GOV-01 HONEST RECORD) ===
+=== [5/5] REPOSITORY 21-CHECK GOVERNANCE REGRESSION ON WINDOWS NTFS (20/21 PASS, exit_code=1, IC01-GOV-01 HONEST RECORD) ===
 test_acceptance_metrics_structural_tables (tests.validate_p01_specs.TestLiveRepositorySpecs.test_acceptance_metrics_structural_tables) ... ok
 test_agents_prd_readme_and_delivery_doc (tests.validate_p01_specs.TestLiveRepositorySpecs.test_agents_prd_readme_and_delivery_doc) ... ok
 test_decisions_md_confirmed_adrs (tests.validate_p01_specs.TestLiveRepositorySpecs.test_decisions_md_confirmed_adrs) ... ok
@@ -224,6 +259,6 @@ Traceback (most recent call last):
 AssertionError: "Non-canonical case variant of design/ directory forbidden" does not match "Unauthorized file found outside repository whitelist: design/P04-PRE-A01/hidden.pyc"
 
 ----------------------------------------------------------------------
-Ran 21 tests in 27.292s
+Ran 21 tests in 41.686s
 
 FAILED (failures=1)

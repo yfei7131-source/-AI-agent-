@@ -1,11 +1,58 @@
 {
-  "schema_version": "p04-window-contract/v1.0-candidate",
+  "schema_version": "p04-window-contract/v1.1-ic02-candidate",
   "window_id": "A05",
-  "work_package": "P04-PRE-A05",
-  "status": "CANDIDATE / STAGE_2_JOINT_REVIEW_COMPLETED (REMEDIATION_REQUIRED)",
+  "work_package": "P04-IC02-A05",
+  "baseline_work_package": "P04-PRE-A05",
+  "a05_parent_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+  "a05_stage1_commit": "e3f9a41ccc6801d2aa4fdb5c3bf7cfb5d5c9cf47",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED / P04_IC02_A05_LOCAL_REMEDIATED_PEERS_PENDING",
   "design_only_non_implementation": true,
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
+  "handoff_contract_ref": {
+    "source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "schema_version": "p04-handoff-contract/v1.2-r2-candidate",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "authoritative_a01_registry_binding": {
+    "a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "contract_path": "design/P04-PRE-A01/CONTRACT.json",
+    "contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "dependencies_path": "design/P04-PRE-A01/DEPENDENCIES.json",
+    "dependencies_lf_sha256": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834",
+    "sole_registry_interface_id": "A01.InterfaceCompatibilityRules",
+    "registered_p04_interfaces": 18,
+    "external_p03_blocked_placeholders": 2,
+    "ownership_respect_rule": "A01.InterfaceCompatibilityRules is the sole authoritative 18-entry interface registry. A05 keeps its 3 owned interfaces at version 0.4.0-candidate without renaming, without artificial version bumping, and without redefining any A01-A04 public interfaces."
+  },
+  "inherited_a01_field_compatibility_matrix": {
+    "source_artifact": "OMEGA_AGENT_P04_IC02_A01.zip::exports/A01_FIELD_COMPATIBILITY_MATRIX.json",
+    "derived_from_a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "exact_version_match_note": "Exact SemVer match does NOT imply field semantic or runtime compatibility.",
+    "a01_owned_field_boundaries": {
+      "model_adapter_decide_and_context_packet": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+        "rule": "Legacy 4-arg decide(task, observations, step_index, budget_controller) preserved when supports_context_packet=False; versioned omega.context_packet/v1-candidate passed via keyword-only context_packet ONLY when supports_context_packet=True and A04.ContextManagerContract is attached."
+      },
+      "retrieve_evidence_action_and_permission_boundary": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01_AUDIT_SCHEMA_OPEN_IC01_CF_07",
+        "rule": "Opt-in meta-action gated by supports_context_packet=True and attached ContextManager; strictly R0 read-only same-task TaskEvidenceStore slices only; consumes step+L2 budget; obeys effective_hard_cap_bytes; fail-closed otherwise; non-M_reg trace schema remains OPEN under IC01-CF-07 (owner A05)."
+      },
+      "tool_outcome_and_public_types_compatibility": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+        "rule": "R4 contracts.py 10 public types and ToolOutcome (11 fields, 5 statuses) stay frozen in P04; A04 wraps ToolOutcome inside StructuredToolResultEnvelope 1-to-1 by call_id without forging external ToolOutcome on cache hits."
+      },
+      "effective_hard_cap_bytes_rule": {
+        "status": "CANDIDATE_BOUNDARY_DEFINED_BY_A01",
+        "formula": "effective_hard_cap_bytes = min(32768, budget.max_input_bytes)",
+        "r4_default_budget_bytes": 32000,
+        "rule": "A02 serialized UTF-8 byte budget (32,000 bytes default in experiments/P02-01/runner/budget.py) always wins over A04 32,768-byte reference cap; security and serialization constraints are never loosened."
+      }
+    }
+  },
   "r4_inherited_public_types": {
     "source_path": "experiments/P02-01/runner/contracts.py",
     "source_lf_sha256": "cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c",
@@ -352,7 +399,8 @@
           "evidence_cache_hit",
           "evidence_retrieval"
         ],
-        "rule": "Recorded in hash-chained trace.jsonl with byte/latency/evidence_id metadata without incrementing external regular tool denominator M_reg (addresses IC01-CF-07 / CONF-A04-A05-01)."
+        "rule": "Recorded in hash-chained trace.jsonl with byte/latency/evidence_id metadata without incrementing external regular tool denominator M_reg (addresses IC01-CF-07 / CONF-A04-A05-01).",
+        "conflict_status": "OPEN_P05_GATE (IC01-CF-07; owner A05; preserved untouched for P05 freeze)"
       }
     },
     {
@@ -451,6 +499,36 @@
         "total_p04_interfaces": 18,
         "includes_a02_split_interface": "A02.ConfinedPathGuardContract",
         "commit_blob_binding_verification": "MANDATORY (v2 hardened checker verifies git commit, ancestry from G, diff scope, and byte-for-byte blob SHA-256 against exported disk files)."
+      },
+      "ic02_unified_checker_v3_specification": {
+        "checker_version": "v3-ic02-unified",
+        "remediated_from_v2_raw_sha256": "e9b7985b5f5d8efa6a5863c10fe0b8c09ce5aeb19a63f311f61a65249ef47804",
+        "v3_source_lf_sha256": "cf1d3fc2b29775b72272d1d8e9c390f478e46a3bb996bf6b58d6742aff8d700b",
+        "v3_test_suite_lf_sha256": "b1f15180562dde8de0eaaf7fa0feae7a0a0cc068878451fb1c64ce7101ca3add",
+        "authoritative_registry_source": "design/P04-PRE-A01/CONTRACT.json@7395186679b6d4e2b672ae4e74f14c384c778d37 (LF-SHA256 7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6)",
+        "semver_grammar": "Strict SemVer 2.0.0 with numeric pre-release ordering (rc.10 > rc.2), zero leading zeros, illegal comma rejection, and optional +buildmetadata (ignored in §10 precedence, kept distinct in ic02_exact exact-string policy).",
+        "dual_verification_modes": {
+          "generic": "Generic SemVer 2.0.0 contract verification (bare, ==, ^, valid comparator ranges).",
+          "ic02_exact": "IC02 delivery policy mode verifying exact actual provider candidate string ==<actual_version> independently from syntax validity and SemVer satisfaction."
+        },
+        "real_provider_evidence_rule": "Zero silent fallback to authoritative registry declared_version; missing actual provider CONTRACT.json declaration emits MISSING_ACTUAL_PROVIDER_DECLARATION (FAIL/OPEN, never PASS).",
+        "bidirectional_dependency_validation": "Identical strict schema, atomic ID, ownership, relation_type/init_required, P03_UPSTREAM consumer validation, and dual-mode SemVer checks across BOTH dependencies[] and outbound_constraints[], plus semantic contradiction detection without forcing ungrounded 1-to-1 mirroring and without auto-adding outbound_constraints[] to init DAG.",
+        "dynamic_init_dag_rule": "Constructed dynamically solely from real declared INITIALIZATION edges in dependencies[] and intra_window_initialization_edges[] with full provenance; hardcoded topology deleted; RUNTIME_CALL/FEEDBACK_LOOP/OFFLINE_VERIFICATION separated from init deadlocks; global DAG stays OPEN while peers omit T03 fields.",
+        "four_independent_output_statuses": [
+          "CHECKER_STATUS",
+          "LOCAL_REMEDIATION_STATUS",
+          "PEER_COMPATIBILITY_STATUS",
+          "GLOBAL_INTEGRATION_STATUS"
+        ],
+        "remediated_defects_closed_in_v3": [
+          "CHK-01",
+          "CHK-02",
+          "CHK-03",
+          "CHK-04",
+          "CHK-05",
+          "CHK-06",
+          "CHK-07"
+        ]
       }
     }
   ]
