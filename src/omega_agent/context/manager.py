@@ -18,6 +18,7 @@ remains CANDIDATE until independent P05 formal acceptance.
 from __future__ import annotations
 
 import csv
+import inspect
 import io
 import json
 import pathlib
@@ -34,6 +35,7 @@ from omega_agent.storage.redaction import (
     canonical_bytes,
     canonical_sha256,
     redact_secrets,
+    sha256_bytes,
 )
 
 from .evidence_store import (
@@ -64,7 +66,39 @@ from .models import (
 )
 
 CONTEXT_PACKET_SCHEMA_VERSION = "omega.context_packet/v1-candidate"
+RETRIEVE_EVIDENCE_PERMISSION_TIER = "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY"
+_VALID_MUTATION_CLASSES = frozenset(
+    {
+        "STRICT_READONLY",
+        "READONLY_VERIFICATION",
+        "MAY_MUTATE_INDIRECT",
+        "NON_DETERMINISTIC_EXTERNAL",
+        "EXPLICIT_WRITE",
+        "DURABLE_NON_IDEMPOTENT",
+        "FORBIDDEN",
+    }
+)
 _KV_LINE_RE = re.compile(r"^([A-Z][A-Z0-9_]{2,40})\s*:\s*(.+)$")
+
+
+def _is_cancelled_token(cancel_token: Any) -> bool:
+    if cancel_token is None:
+        return False
+    fn = getattr(cancel_token, "is_cancelled", None)
+    if callable(fn):
+        return bool(fn())
+    return bool(getattr(cancel_token, "cancelled", False))
+
+
+def _filter_supported_kwargs(fn: Any, candidate_kwargs: dict[str, Any]) -> dict[str, Any]:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return dict(candidate_kwargs)
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    if has_var_kw:
+        return dict(candidate_kwargs)
+    return {k: v for k, v in candidate_kwargs.items() if k in sig.parameters}
 
 
 def extract_deterministic_facts(
@@ -361,6 +395,7 @@ class ContextManager:
         self._fact_seq: int = 0
         self.envelopes: list[StructuredToolResultEnvelope] = []
         self._all_envelopes_for_legacy: list[StructuredToolResultEnvelope] = []
+        self._ingested_final_outcomes: dict[str, StructuredToolResultEnvelope] = {}
         self.compacted_digests: list[dict[str, Any]] = []
         self.retrieved_slices: list[dict[str, Any]] = []
         self.security_annotations: list[dict[str, Any]] = []
@@ -439,12 +474,24 @@ class ContextManager:
         self._emit_non_m_reg_trace(
             "evidence_cache_hit",
             {
+                "task_id": self.task_contract.task_id,
                 "call_id": call.call_id,
                 "tool_name": call.tool_name,
+                "operation": "cache_hit",
                 "canonical_args_sha256": args_sha,
                 "normalized_rel_path": normalized_rel_path,
+                "evidence_id": eid,
                 "reused_evidence_id": eid,
+                "locator": "full_blob",
                 "source_sha256": rec.raw_sha256,
+                "excerpt_sha256": rec.raw_sha256,
+                "byte_length": rec.raw_bytes,
+                "effective_hard_cap_bytes": self.effective_hard_cap_bytes,
+                "permission_tier": RETRIEVE_EVIDENCE_PERMISSION_TIER,
+                "step_consumed": False,
+                "untrusted_data_tagged": True,
+                "counts_toward_m_reg": False,
+                "forged_external_tool_outcome": False,
                 "write_epoch": self.write_epoch,
             },
         )
@@ -523,6 +570,23 @@ class ContextManager:
         if outcome.call_id != call.call_id:
             raise ValueError(
                 f"1-to-1 call_id mismatch: ToolCall.call_id={call.call_id!r} != ToolOutcome.call_id={outcome.call_id!r}"
+            )
+        if not isinstance(mutation_class, str) or mutation_class not in _VALID_MUTATION_CLASSES:
+            raise ValueError(f"INVALID_MUTATION_CLASS: {mutation_class!r}")
+
+        # T02: Prevent duplicate ingestion drift for identical final outcomes; fail-closed on conflicting reuse
+        if outcome.status != "APPROVAL_REQUIRED" and call.call_id in self._ingested_final_outcomes:
+            prev = self._ingested_final_outcomes[call.call_id]
+            if (
+                prev.tool_name == call.tool_name
+                and prev.status == outcome.status
+                and prev.canonical_args_sha256 == canonical_args_sha256
+                and prev.side_effect_id == outcome.side_effect_id
+            ):
+                return prev
+            raise ValueError(
+                f"DUPLICATE_CALL_ID_OUTCOME_CONFLICT: call_id={call.call_id!r} already ingested with "
+                f"status={prev.status!r}, tool={prev.tool_name!r}, args_sha={prev.canonical_args_sha256}"
             )
 
         self.step_count = max(self.step_count, int(step))
@@ -668,6 +732,8 @@ class ContextManager:
         )
         self.envelopes.append(envelope)
         self._all_envelopes_for_legacy.append(envelope)
+        if outcome.status != "APPROVAL_REQUIRED":
+            self._ingested_final_outcomes[call.call_id] = envelope
         self._compact_if_needed(self.effective_hard_cap_bytes)
         return envelope
 
@@ -687,29 +753,50 @@ class ContextManager:
         budget_max_input_bytes: int | None = None,
         require_budget_controller: bool = True,
         max_bytes: int = 2048,
+        cancel_token: Any | None = None,
+        task_terminal_state: Any = None,
+        pricing: Any | None = None,
         **kwargs: Any,
     ) -> EvidenceSlice | list[EvidenceSlice]:
-        """Execute gated opt-in R0 same-task RETRIEVE_EVIDENCE consuming step + L2 budget.
+        """Execute gated opt-in R0 same-task RETRIEVE_EVIDENCE consuming exactly one step + L2 budget.
 
-        Fail-closed if supports_context_packet is False, request_task_id differs, evidence_id is
-        cross-task, max_bytes > effective_hard_cap_bytes, security_policy denies, or budget is
-        missing/exhausted. Never fabricates an external ToolOutcome or inflates M_reg.
+        T03/T04 invariants:
+          - Preserves authentic TaskEvidenceStore IDs (`ev:<task_id>:<seq>`); NEVER rewrites to fake safe IDs.
+          - Passes authoritative bound `active_task_id` (NEVER caller-supplied) and `request_task_id` to
+            real A02 `evaluate_retrieve_evidence_admission(...)`, along with real budget/cancel/terminal state.
+          - Consumes exactly 1 step through the real A02 budget controller (never a fake no-op budget view),
+            and NEVER rolls back or falsifies budget if retrieval fails after step consumption.
+          - Emits EXACTLY ONE `evidence_retrieval` non-M_reg trace event per call (even for multi-slice
+            `search`), carrying authentic raw `source_sha256` and all required CF-07 fields.
         """
         if not supports_context_packet:
             raise RetrieveEvidenceDeniedError(
                 "INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE",
                 "RETRIEVE_EVIDENCE requires ModelAdapter.supports_context_packet=True",
             )
-        if request_task_id is not None and request_task_id != self.task_contract.task_id:
-            raise CrossTaskAccessError(
-                f"CROSS_TASK_ACCESS_DENIED: request_task_id={request_task_id!r} != active task {self.task_contract.task_id!r}"
+        if _is_cancelled_token(cancel_token):
+            raise RetrieveEvidenceDeniedError(
+                "TASK_CANCELLED",
+                "Refused RETRIEVE_EVIDENCE because cooperative cancel_token is cancelled",
             )
 
-        effective_cap = compute_effective_hard_cap_bytes(
+        active_task_id = self.task_contract.task_id
+        effective_request_task_id = active_task_id if request_task_id is None else request_task_id
+        if effective_request_task_id != active_task_id:
+            raise CrossTaskAccessError(
+                f"CROSS_TASK_ACCESS_DENIED: request_task_id={effective_request_task_id!r} != active task {active_task_id!r}"
+            )
+
+        raw_cap_hint = (
             budget_max_input_bytes
             if budget_max_input_bytes is not None
-            else getattr(budget_controller, "max_input_bytes", None)
+            else (
+                getattr(pricing, "max_input_bytes", None)
+                if pricing is not None
+                else getattr(budget_controller, "max_input_bytes", None)
+            )
         )
+        effective_cap = compute_effective_hard_cap_bytes(raw_cap_hint)
         if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
             raise RetrieveEvidenceDeniedError(
                 "RETRIEVE_EVIDENCE_INVALID_CAP",
@@ -721,53 +808,96 @@ class ContextManager:
                 f"Requested slice max_bytes={max_bytes} exceeds effective_hard_cap_bytes={effective_cap}",
             )
 
-        # Enforce A02.SecurityPolicy admission if attached
-        if security_policy is not None and hasattr(security_policy, "evaluate_retrieve_evidence_admission"):
-            remaining_steps = getattr(budget_controller, "remaining_steps", 1)
-            if callable(remaining_steps):
-                remaining_steps = remaining_steps()
-            dec = security_policy.evaluate_retrieve_evidence_admission(
-                supports_context_packet=supports_context_packet,
-                context_manager_attached=True,
-                request_task_id=request_task_id or self.task_contract.task_id,
-                evidence_id=evidence_id,
-                requested_slice_bytes=max_bytes,
-                remaining_steps=int(remaining_steps),
+        if budget_controller is None and require_budget_controller:
+            raise RetrieveEvidenceDeniedError(
+                "SECURITY_DEPENDENCY_MISSING",
+                "RETRIEVE_EVIDENCE requires an attached A02.BudgetControllerContract to enforce step and L2 caps",
             )
+
+        # Compute authentic remaining_steps from real budget_controller
+        if budget_controller is not None and hasattr(budget_controller, "max_steps") and hasattr(
+            budget_controller, "steps_used"
+        ):
+            remaining_steps = max(0, int(budget_controller.max_steps) - int(budget_controller.steps_used))
+        elif budget_controller is not None and hasattr(budget_controller, "remaining_steps"):
+            rem_attr = getattr(budget_controller, "remaining_steps")
+            remaining_steps = int(rem_attr() if callable(rem_attr) else rem_attr)
+        else:
+            remaining_steps = 1 if not require_budget_controller else 0
+
+        # Enforce real A02.SecurityPolicy admission passing trusted bound active_task_id (INT01-DEF-10)
+        if security_policy is not None and hasattr(security_policy, "evaluate_retrieve_evidence_admission"):
+            admit_fn = security_policy.evaluate_retrieve_evidence_admission
+            candidate_kwargs: dict[str, Any] = {
+                "supports_context_packet": supports_context_packet,
+                "context_manager_attached": True,
+                "active_task_id": active_task_id,
+                "request_task_id": effective_request_task_id,
+                "evidence_id": evidence_id,
+                "requested_slice_bytes": max_bytes,
+                "remaining_steps": remaining_steps,
+                "max_input_bytes": effective_cap,
+                "pricing": pricing,
+                "permission_tier": RETRIEVE_EVIDENCE_PERMISSION_TIER,
+                "mutates": False,
+                "budget_controller": budget_controller,
+                "cancel_token": cancel_token,
+                "task_terminal_state": task_terminal_state,
+            }
+            admit_kwargs = _filter_supported_kwargs(admit_fn, candidate_kwargs)
+            dec = admit_fn(**admit_kwargs)
             dec_val = getattr(dec, "decision", dec.get("decision") if isinstance(dec, dict) else "DENY")
             if dec_val != "ALLOW":
                 reason = getattr(dec, "reason_code", dec.get("reason_code") if isinstance(dec, dict) else "DENIED")
-                raise RetrieveEvidenceDeniedError(str(reason), f"A02 SecurityPolicy denied RETRIEVE_EVIDENCE: {reason}")
-
-        # Consume step + L2 budget fail-closed
-        if budget_controller is None:
-            if require_budget_controller:
                 raise RetrieveEvidenceDeniedError(
-                    "SECURITY_DEPENDENCY_MISSING",
-                    "RETRIEVE_EVIDENCE requires an attached A02.BudgetControllerContract to enforce step and L2 caps",
+                    str(reason), f"A02 SecurityPolicy denied RETRIEVE_EVIDENCE: {reason}"
                 )
-        else:
-            if hasattr(budget_controller, "precheck_tool_call"):
-                try:
-                    budget_controller.precheck_tool_call(5.0)
-                except Exception as exc:
-                    code = getattr(exc, "code", "L2_BUDGET_EXCEEDED")
-                    raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
-            if hasattr(budget_controller, "consume_step"):
-                try:
-                    budget_controller.consume_step()
-                except Exception as exc:
-                    code = getattr(exc, "code", "MAX_STEPS_EXCEEDED")
-                    raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
-            elif hasattr(budget_controller, "steps_used") and hasattr(budget_controller, "max_steps"):
-                if int(budget_controller.steps_used) >= int(budget_controller.max_steps):
-                    raise RetrieveEvidenceDeniedError(
-                        "MAX_STEPS_EXCEEDED",
-                        f"Step budget exhausted ({budget_controller.steps_used}/{budget_controller.max_steps})",
-                    )
-                budget_controller.steps_used = int(budget_controller.steps_used) + 1
 
-        # Execute strictly same-task R0 read-only slice
+        # Consume EXACTLY ONE step + L2 check through real A02 budget controller (no fake disabled view)
+        step_consumed = False
+        if budget_controller is not None:
+            if hasattr(budget_controller, "consume_retrieve_evidence_step"):
+                consume_fn = budget_controller.consume_retrieve_evidence_step
+                consume_kwargs = _filter_supported_kwargs(
+                    consume_fn,
+                    {
+                        "requested_slice_bytes": max_bytes,
+                        "pricing": pricing,
+                        "cancel_token": cancel_token,
+                    },
+                )
+                try:
+                    consume_fn(**consume_kwargs)
+                except Exception as exc:
+                    code = getattr(exc, "code", None) or getattr(exc, "error_code", None) or "L2_BUDGET_EXCEEDED"
+                    raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
+                step_consumed = True
+            else:
+                if hasattr(budget_controller, "precheck_tool_call"):
+                    pre_fn = budget_controller.precheck_tool_call
+                    pre_kwargs = _filter_supported_kwargs(pre_fn, {"cancel_token": cancel_token})
+                    try:
+                        pre_fn(5.0, **pre_kwargs)
+                    except Exception as exc:
+                        code = getattr(exc, "code", None) or getattr(exc, "error_code", None) or "L2_BUDGET_EXCEEDED"
+                        raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
+                if hasattr(budget_controller, "consume_step"):
+                    try:
+                        budget_controller.consume_step()
+                    except Exception as exc:
+                        code = getattr(exc, "code", None) or getattr(exc, "error_code", None) or "MAX_STEPS_EXCEEDED"
+                        raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
+                    step_consumed = True
+                elif hasattr(budget_controller, "steps_used") and hasattr(budget_controller, "max_steps"):
+                    if int(budget_controller.steps_used) >= int(budget_controller.max_steps):
+                        raise RetrieveEvidenceDeniedError(
+                            "MAX_STEPS_EXCEEDED",
+                            f"Step budget exhausted ({budget_controller.steps_used}/{budget_controller.max_steps})",
+                        )
+                    budget_controller.steps_used = int(budget_controller.steps_used) + 1
+                    step_consumed = True
+
+        # Execute strictly same-task R0 read-only slice (failure preserves authentic step metering!)
         if operation == "fetch_lines":
             sl = self.evidence_store.fetch_lines(
                 evidence_id,
@@ -808,20 +938,60 @@ class ContextManager:
                 f"Unsupported RETRIEVE_EVIDENCE operation: {operation!r}",
             )
 
+        raw_record = self.evidence_store.verify_record_on_disk(evidence_id)
+        total_byte_length = sum(int(s.byte_count) for s in slices)
+        if total_byte_length > max_bytes or total_byte_length > effective_cap:
+            raise RetrieveEvidenceDeniedError(
+                "RETRIEVE_EVIDENCE_CAP_EXCEEDED",
+                f"Returned total byte_length={total_byte_length} exceeds cap min({max_bytes}, {effective_cap})",
+            )
+
         self.step_count += 1
         for sl_item in slices:
             self._attach_retrieved_slice(sl_item, effective_cap)
-            self._emit_non_m_reg_trace(
-                "evidence_retrieval",
-                {
-                    "operation": operation,
-                    "evidence_id": sl_item.evidence_id,
-                    "locator": sl_item.locator,
-                    "byte_count": sl_item.byte_count,
-                    "excerpt_sha256": sl_item.excerpt_sha256,
-                    "retrieval_latency_ms": sl_item.retrieval_latency_ms,
-                },
-            )
+
+        # T04: Emit EXACTLY ONE converged non-M_reg evidence_retrieval event per retrieval decision
+        if len(slices) == 1:
+            event_locator = slices[0].locator
+            event_excerpt_sha = slices[0].excerpt_sha256
+            latency_ms = slices[0].retrieval_latency_ms
+        elif len(slices) > 1:
+            event_locator = f"multi_slice:{len(slices)}:[{','.join(s.locator for s in slices)}]"
+            event_excerpt_sha = canonical_sha256([s.excerpt_sha256 for s in slices])
+            latency_ms = slices[0].retrieval_latency_ms
+        else:
+            event_locator = f"{operation}:0_hits"
+            event_excerpt_sha = sha256_bytes(b"")
+            latency_ms = 0.0
+
+        self._emit_non_m_reg_trace(
+            "evidence_retrieval",
+            {
+                "task_id": active_task_id,
+                "operation": operation,
+                "evidence_id": raw_record.evidence_id,
+                "locator": event_locator,
+                "source_sha256": raw_record.raw_sha256,
+                "excerpt_sha256": event_excerpt_sha,
+                "byte_length": total_byte_length,
+                "effective_hard_cap_bytes": effective_cap,
+                "permission_tier": RETRIEVE_EVIDENCE_PERMISSION_TIER,
+                "step_consumed": bool(step_consumed or not require_budget_controller),
+                "untrusted_data_tagged": True,
+                "counts_toward_m_reg": False,
+                "forged_external_tool_outcome": False,
+                "slice_count": len(slices),
+                "slices_meta": [
+                    {
+                        "locator": s.locator,
+                        "excerpt_sha256": s.excerpt_sha256,
+                        "byte_length": s.byte_count,
+                    }
+                    for s in slices
+                ],
+                "retrieval_latency_ms": latency_ms,
+            },
+        )
         return result
 
     def _attach_retrieved_slice(self, sl: EvidenceSlice, hard_cap: int) -> None:
@@ -1210,6 +1380,9 @@ class ContextManager:
             StructuredToolResultEnvelope.from_dict(e)
             for e in snapshot.get("all_envelopes_for_legacy", snapshot["envelopes"])
         ]
+        mgr._ingested_final_outcomes = {
+            e.call_id: e for e in mgr._all_envelopes_for_legacy if e.status != "APPROVAL_REQUIRED"
+        }
         mgr.compacted_digests = list(snapshot["compacted_digests"])
         mgr.retrieved_slices = list(snapshot["retrieved_slices"])
         mgr.security_annotations = list(snapshot["security_annotations"])

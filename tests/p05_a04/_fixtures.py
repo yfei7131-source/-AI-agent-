@@ -182,6 +182,72 @@ class FixturePathGuard:
         return sha256_bytes(text.encode("utf-8"))
 
 
+class FixtureBoundPathGuard:
+    """TEST-ONLY root-bound path guard mirroring real A02 ConfinedPathGuard(sandbox_root) instance API."""
+
+    def __init__(
+        self,
+        sandbox_root: pathlib.Path | str,
+        *,
+        timeout_on_paths: set[str] | None = None,
+        deny_on_paths: set[str] | None = None,
+    ) -> None:
+        self.sandbox_root = pathlib.Path(sandbox_root).resolve()
+        self._inner = FixturePathGuard(timeout_on_paths=timeout_on_paths, deny_on_paths=deny_on_paths)
+
+    def validate_relative_parts(self, rel_path: str) -> list[str]:
+        return self._inner.validate_relative_parts(rel_path)
+
+    def open_dir_fd(
+        self,
+        dir_parts: list[str],
+        create: bool = False,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> int:
+        del cancel_token
+        return self._inner.open_confined_dir_fd(
+            self.sandbox_root, dir_parts, create=create, timeout_sec=timeout_sec
+        )
+
+    def read_text(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int = 8 * 1024 * 1024,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> str:
+        del max_bytes, cancel_token
+        return self._inner.read_confined_text(self.sandbox_root, rel_path, timeout_sec=timeout_sec)
+
+    def write_text(
+        self,
+        rel_path: str,
+        content: str,
+        append: bool = False,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> int:
+        del cancel_token
+        return self._inner.write_confined_text(
+            self.sandbox_root, rel_path, content, append=append, timeout_sec=timeout_sec
+        )
+
+    def sha256_file(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int = 8 * 1024 * 1024,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> str:
+        del max_bytes, cancel_token
+        return self._inner.sha256_confined_file(self.sandbox_root, rel_path, timeout_sec=timeout_sec)
+
+
 class FixtureSecurityPolicy:
     """TEST-ONLY policy engine implementing A02.SecurityPolicyProtocol."""
 
@@ -241,16 +307,43 @@ class FixtureSecurityPolicy:
         *,
         supports_context_packet: bool,
         context_manager_attached: bool,
+        active_task_id: str | None = None,
         request_task_id: str,
         evidence_id: str,
         requested_slice_bytes: int,
         remaining_steps: int,
+        max_input_bytes: int = 32_000,
+        permission_tier: str = "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
+        mutates: bool = False,
+        budget_controller: Any | None = None,
+        cancel_token: Any | None = None,
+        task_terminal_state: Any = None,
     ) -> dict[str, Any]:
+        self.precheck_calls.append(
+            {
+                "action": "RETRIEVE_EVIDENCE",
+                "active_task_id": active_task_id,
+                "request_task_id": request_task_id,
+                "evidence_id": evidence_id,
+                "requested_slice_bytes": requested_slice_bytes,
+                "remaining_steps": remaining_steps,
+                "max_input_bytes": max_input_bytes,
+                "permission_tier": permission_tier,
+                "mutates": mutates,
+                "has_budget_controller": budget_controller is not None,
+                "has_cancel_token": cancel_token is not None,
+                "task_terminal_state": task_terminal_state,
+            }
+        )
         if not supports_context_packet or not context_manager_attached:
             return {"decision": "DENY", "reason_code": "RETRIEVE_EVIDENCE_NOT_OPTED_IN"}
+        if active_task_id is not None and request_task_id != active_task_id:
+            return {"decision": "DENY", "reason_code": "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED"}
+        if mutates is not False or permission_tier not in {"R0_READONLY", "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY"}:
+            return {"decision": "DENY", "reason_code": "RETRIEVE_EVIDENCE_PRIVILEGE_VIOLATION"}
         if remaining_steps <= 0:
             return {"decision": "DENY", "reason_code": "MAX_STEPS_EXCEEDED"}
-        if requested_slice_bytes > 32_768:
+        if requested_slice_bytes > min(32_768, max_input_bytes):
             return {"decision": "DENY", "reason_code": "RETRIEVE_EVIDENCE_CAP_EXCEEDED"}
         return {"decision": "ALLOW", "reason_code": "ALLOWED"}
 
