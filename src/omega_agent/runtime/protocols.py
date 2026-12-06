@@ -2,6 +2,14 @@
 
 A01 defines ONLY structural interfaces here and NEVER duplicates A02 security/budget/sandbox,
 A03 planning, A04 gateway/context/WAL, or A05 evaluator/audit implementations.
+
+P05-IC01-A01 convergence notes:
+  - ContextManagerProtocol matches real A04 ContextManager signatures directly (INT01-DEF-02).
+  - DeniedApprovalFinalizerProtocol declares the shared A01/A04 internal extension
+    `finalize_denied_approval(call, category, *, diagnostic_code, duration_ms) -> ToolOutcome`
+    without bumping public contract versions (INT01-DEF-01 / IC-C01/02).
+  - IndependentAuditProtocol binds purely to verify_trace_evidence_chain without requiring a
+    duplicate second audit counter (INT01-DEF-05 / IC-C08/09).
 """
 
 from __future__ import annotations
@@ -46,8 +54,8 @@ class SecurityPolicyProtocol(Protocol):
         requested_slice_bytes: int,
         effective_hard_cap_bytes: int,
         remaining_steps: int,
-    ) -> tuple[bool, str]:
-        """Return (allowed, reason_code)."""
+    ) -> Any:
+        """Return PolicyDecision or (allowed, reason_code)."""
         ...
 
 
@@ -85,7 +93,7 @@ ExternalEvaluatorFn = Callable[[TaskSpec, dict[str, Any]], VerificationReport]
 
 @runtime_checkable
 class ToolGatewayProtocol(Protocol):
-    """A04.ToolGatewayContract sole execution chokepoint interface."""
+    """A04.ToolGatewayContract sole execution chokepoint & tool-lifecycle trace producer."""
 
     approval_authority: Any
     budget_controller: Any
@@ -103,27 +111,45 @@ class ToolGatewayProtocol(Protocol):
 
 
 @runtime_checkable
+class DeniedApprovalFinalizerProtocol(Protocol):
+    """Internal A01/A04 convergence extension for finalizing denied/cancelled/timed-out R2 approvals.
+
+    Internal implementation extension only; does NOT modify official public contract versions.
+    """
+
+    def finalize_denied_approval(
+        self,
+        call: ToolCall,
+        category: str,
+        *,
+        diagnostic_code: str,
+        duration_ms: float,
+    ) -> ToolOutcome: ...
+
+
+@runtime_checkable
 class ContextManagerProtocol(Protocol):
     """A04.ContextManagerContract optional opt-in context & evidence interface."""
 
     def build_context_packet(
         self,
-        *,
-        task: TaskSpec,
-        observations: list[dict[str, Any]],
-        step_index: int,
-        hard_cap_bytes: int,
+        budget_max_input_bytes: int | None = None,
     ) -> dict[str, Any]: ...
 
     def retrieve_evidence(
         self,
-        *,
-        task_id: str,
-        evidence_id: str,
         operation: str,
-        max_bytes: int,
-        params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]: ...
+        evidence_id: str,
+        *,
+        supports_context_packet: bool,
+        request_task_id: str | None = None,
+        budget_controller: Any | None = None,
+        security_policy: Any | None = None,
+        budget_max_input_bytes: int | None = None,
+        require_budget_controller: bool = True,
+        max_bytes: int = 2048,
+        **kwargs: Any,
+    ) -> Any: ...
 
 
 @runtime_checkable
@@ -135,7 +161,7 @@ class StateStoreProtocol(Protocol):
     wal_path: pathlib.Path
     explicit_secrets: list[str]
 
-    def append_trace(self, event_type: str, data: dict[str, Any]) -> None: ...
+    def append_trace(self, event_type: str, data: dict[str, Any]) -> Any: ...
 
     def read_trace(self) -> list[dict[str, Any]]: ...
 
@@ -150,13 +176,7 @@ class StateStoreProtocol(Protocol):
 
 @runtime_checkable
 class IndependentAuditProtocol(Protocol):
-    """Optional A05.IndependentAuditContract finalization verifier hook."""
-
-    def reconstruct_tool_call_accounting(
-        self,
-        trace_events: list[dict[str, Any]],
-        category: str,
-    ) -> dict[str, int]: ...
+    """Optional A05.IndependentAuditContract finalization verifier hook (pure structural binding)."""
 
     def verify_trace_evidence_chain(
         self,
@@ -176,6 +196,7 @@ __all__ = [
     "BudgetControllerFactory",
     "BudgetControllerProtocol",
     "ContextManagerProtocol",
+    "DeniedApprovalFinalizerProtocol",
     "ExternalEvaluatorFn",
     "IndependentAuditProtocol",
     "SecurityPolicyProtocol",

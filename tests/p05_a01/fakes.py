@@ -93,6 +93,7 @@ class FakeBudgetController:
         self.retries_used = int(state.get("retries_used", 0))
         self.failed_attempts_used = int(state.get("failed_attempts_used", 0))
         self.pending_error_retry = bool(state.get("pending_error_retry", False))
+        self.retrieve_evidence_steps_used = int(state.get("retrieve_evidence_steps_used", 0))
 
     def elapsed_sec(self) -> float:
         return round(max(0.0, self._clock() - self.started_epoch_sec), 6)
@@ -126,6 +127,24 @@ class FakeBudgetController:
     def record_tool_success(self) -> None:
         self.pending_error_retry = False
 
+    def consume_retrieve_evidence_step(
+        self,
+        *,
+        requested_slice_bytes: int,
+        cancel_token: CancellationToken | None = None,
+    ) -> int:
+        if cancel_token is not None and cancel_token.is_cancelled():
+            raise BudgetExceededError("TASK_CANCELLED", cancel_token.reason() or "TASK_CANCELLED")
+        self.check_time_and_steps()
+        cap = min(32_768, self.max_input_bytes)
+        if isinstance(requested_slice_bytes, bool) or not isinstance(requested_slice_bytes, int) or requested_slice_bytes <= 0:
+            raise BudgetExceededError("RETRIEVE_EVIDENCE_INVALID_SLICE", "Invalid slice bytes")
+        if requested_slice_bytes > cap:
+            raise BudgetExceededError("RETRIEVE_EVIDENCE_CAP_EXCEEDED", "Slice exceeds cap")
+        self.steps_used += 1
+        self.retrieve_evidence_steps_used += 1
+        return cap
+
     def to_checkpoint(self) -> dict[str, Any]:
         return {
             "started_epoch_sec": self.started_epoch_sec,
@@ -136,6 +155,7 @@ class FakeBudgetController:
             "retries_used": self.retries_used,
             "failed_attempts_used": self.failed_attempts_used,
             "pending_error_retry": self.pending_error_retry,
+            "retrieve_evidence_steps_used": self.retrieve_evidence_steps_used,
         }
 
 
@@ -218,19 +238,39 @@ class FakeApprovalGrant:
 
 
 class FakeToolGateway:
-    """Test-only gateway supporting cancel_token, approvals, errors, and crash hooks."""
+    """Test-only gateway supporting cancel_token, approvals, errors, crash hooks, and IC-C01/02 trace ownership."""
 
     def __init__(
         self,
         handler: Callable[[ToolCall, str, CancellationToken | None, list[Any]], ToolOutcome],
+        *,
+        state_store: FakeStateStore | None = None,
     ) -> None:
         self._handler = handler
+        self.state_store = state_store
         self.approval_authority = object()
         self.budget_controller: Any = None
         self.write_tool_calls: int = 0
         self.audit_events: list[dict[str, Any]] = []
         self.submitted_grants: list[Any] = []
         self.calls: list[tuple[ToolCall, str, CancellationToken | None]] = []
+        self.denied_approval_finalizations: list[dict[str, Any]] = []
+        self._intent_emitted_call_ids: set[str] = set()
+
+    def _redact(self, value: Any) -> Any:
+        if self.state_store is None:
+            return value
+        if isinstance(value, str):
+            out = value
+            for s in self.state_store.explicit_secrets:
+                if s:
+                    out = out.replace(s, "[REDACTED]")
+            return out
+        if isinstance(value, dict):
+            return {k: self._redact(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._redact(v) for v in value]
+        return value
 
     def execute(
         self,
@@ -238,10 +278,122 @@ class FakeToolGateway:
         category: str,
         cancel_token: CancellationToken | None = None,
     ) -> ToolOutcome:
+        from omega_agent.runtime.engine import canonical_sha256
+
         self.calls.append((call, category, cancel_token))
+        args_sha = (
+            canonical_sha256(call.arguments)
+            if isinstance(call.arguments, dict)
+            else canonical_sha256({"raw": call.arguments})
+        )
+        if self.state_store is not None and call.call_id not in self._intent_emitted_call_ids:
+            self._intent_emitted_call_ids.add(call.call_id)
+            self.state_store.append_trace(
+                "tool_call_intent",
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "category": category,
+                    "arguments": self._redact(call.arguments),
+                    "canonical_args_sha256": args_sha,
+                    "side_effect_id": call.side_effect_id,
+                },
+            )
         outcome = self._handler(call, category, cancel_token, self.submitted_grants)
         if outcome.status == "OK" and call.tool_name in {"write_file", "batch_overwrite", "append_ledger"}:
             self.write_tool_calls += 1
+        if self.state_store is not None:
+            if outcome.status == "APPROVAL_REQUIRED":
+                self.state_store.append_trace(
+                    "tool_audit",
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "APPROVAL_REQUIRED",
+                        "canonical_args_sha256": args_sha,
+                    },
+                )
+            else:
+                self.state_store.append_trace(
+                    "tool_audit",
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "ALLOWED" if outcome.status == "OK" else outcome.status,
+                        "canonical_args_sha256": args_sha,
+                    },
+                )
+                self.state_store.append_trace(
+                    "tool_outcome",
+                    {
+                        "call_id": outcome.call_id,
+                        "tool_name": outcome.tool_name,
+                        "canonical_args_sha256": args_sha,
+                        "status": outcome.status,
+                        "error_code": outcome.error_code,
+                        "redacted_output": self._redact(outcome.output),
+                        "side_effect_id": outcome.side_effect_id,
+                        "duration_ms": outcome.duration_ms,
+                    },
+                )
+        return outcome
+
+    def finalize_denied_approval(
+        self,
+        call: ToolCall,
+        category: str,
+        *,
+        diagnostic_code: str,
+        duration_ms: float,
+    ) -> ToolOutcome:
+        from omega_agent.runtime.engine import canonical_sha256
+
+        args_sha = (
+            canonical_sha256(call.arguments)
+            if isinstance(call.arguments, dict)
+            else canonical_sha256({"raw": call.arguments})
+        )
+        self.denied_approval_finalizations.append(
+            {
+                "call_id": call.call_id,
+                "category": category,
+                "diagnostic_code": diagnostic_code,
+                "duration_ms": duration_ms,
+            }
+        )
+        outcome = ToolOutcome(
+            call_id=call.call_id,
+            tool_name=call.tool_name,
+            status="DENIED",
+            error_code=diagnostic_code,
+            error_message=f"Approval finalized as denied: {diagnostic_code}",
+            side_effect_id=call.side_effect_id,
+            duration_ms=duration_ms,
+        )
+        if self.state_store is not None:
+            self.state_store.append_trace(
+                "tool_audit",
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "decision": "TOOL_CALL_DENIED",
+                    "reason_code": diagnostic_code,
+                    "canonical_args_sha256": args_sha,
+                },
+            )
+            self.state_store.append_trace(
+                "tool_outcome",
+                {
+                    "call_id": outcome.call_id,
+                    "tool_name": outcome.tool_name,
+                    "canonical_args_sha256": args_sha,
+                    "status": outcome.status,
+                    "error_code": outcome.error_code,
+                    "redacted_output": {"denied_reason": diagnostic_code},
+                    "side_effect_id": outcome.side_effect_id,
+                    "duration_ms": outcome.duration_ms,
+                },
+            )
         return outcome
 
     def submit_approval_grant(self, grant: Any) -> None:
@@ -332,7 +484,21 @@ class FakeContextManager:
         )
         if evidence_id in self.evidence_store:
             return dict(self.evidence_store[evidence_id])
-        return {"task_id": task_id, "evidence_id": evidence_id, "lines": ["line 1: sanitized evidence"]}
+        import hashlib
+
+        line = "line 1: sanitized evidence"
+        src_sha = hashlib.sha256(line.encode("utf-8")).hexdigest()
+        return {
+            "task_id": task_id,
+            "evidence_id": evidence_id,
+            "source_sha256": src_sha,
+            "excerpt_sha256": src_sha,
+            "locator": "lines:1-1",
+            "byte_count": len(line.encode("utf-8")),
+            "trust_level": "UNTRUSTED_TOOL_DATA",
+            "executable_as_instruction": False,
+            "lines": [line],
+        }
 
     def ingest_tool_outcome(
         self,

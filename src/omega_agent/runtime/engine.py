@@ -4,10 +4,30 @@ Implements the P04-approved 9-state / 22-transition FSM, strict 9-step determini
 scheduling loop, fail-closed dependency injection, continuous end-to-end wall-clock
 and retry persistence across resume, cooperative cancellation, approval flow, gated
 RETRIEVE_EVIDENCE, and mandatory independent verification (FSR = 0%).
+
+P05-IC01-A01 source-level convergence (IC-C01..IC-C09):
+  - IC-C01/02 (INT01-DEF-01): A04 ToolGateway is the sole authoritative producer of
+    tool_call_intent, tool_audit, and tool_outcome. AgentRuntime NEVER duplicates them
+    and delegates denied/cancelled/timed-out R2 approval finalization to
+    `gateway.finalize_denied_approval(call, category, *, diagnostic_code, duration_ms)`.
+  - IC-C03 (INT01-DEF-06): Strict canonical UTF-8 JSON SHA-256 (`sort_keys=True`,
+    `separators=(",", ":")`, `ensure_ascii=False`, `allow_nan=False`, zero `default=str`),
+    bit-for-bit aligned with A02/A04/A05; fails closed on NaN/Infinity/non-JSON args.
+  - IC-C04/05 (INT01-DEF-02): Direct real A04 ContextManager calls (build_context_packet,
+    ingest_tool_outcome with real mutation_class & ToolOutcome identity, retrieve_evidence
+    preserving authentic source_sha256/excerpt_sha256/locator/byte_length) and single-step
+    RETRIEVE_EVIDENCE metering via real A02 consume_retrieve_evidence_step BEFORE the read.
+  - IC-C06 (INT01-DEF-03): Zero unregistered `cancellation_requested` events; cancellation
+    reason, phase, and step are persisted directly inside whitelisted `state_transition`.
+  - IC-C07 (INT01-DEF-07): Direct consumption of A04 `OrderedRecoveryResult` dataclass
+    preserving 4-phase order and all recovery fields (never falling back to load_checkpoint).
+  - IC-C08/09 (INT01-DEF-05): Pure persisted-trace runtime summary + direct structural
+    A05 independent audit binding without a second competing audit counter.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import inspect
 import json
@@ -68,9 +88,39 @@ _FATAL_TOOL_ERROR_CODES = frozenset(
     }
 )
 _REGULAR_CATEGORIES = frozenset({"C1_FILE_DATA", "C2_CODE_TEST", "C3_EVIDENCE_AUDIT", "C4_FAULT_RECOVERY"})
-_MUTATING_TOOLS = frozenset({"write_file", "append_ledger", "external_notify", "batch_overwrite"})
+_MUTATING_TOOLS = frozenset(
+    {"write_file", "append_ledger", "batch_overwrite", "external_notify", "delete_file", "patch_file"}
+)
 _INVALID_TOOL_ERROR_CODES = frozenset(
-    {"INVALID_ARGUMENTS_SCHEMA", "MISSING_REQUIRED_ARGUMENT", "UNKNOWN_TOOL", "TOOL_NOT_ALLOWED"}
+    {
+        "TOOL_NOT_ALLOWED",
+        "UNKNOWN_TOOL",
+        "INVALID_ARGUMENTS_SCHEMA",
+        "MISSING_REQUIRED_ARGUMENT",
+        "MISSING_REQUIRED_ARGUMENTS",
+        "PATH_OUT_OF_SANDBOX",
+        "PROTECTED_READONLY_PATH",
+        "READONLY_SANDBOX_WRITE_FORBIDDEN",
+        "SANDBOX_UNAVAILABLE",
+        "FORBIDDEN_DESTRUCTIVE_OPERATION",
+        "UNTRUSTED_DATA_PRIVILEGE_ESCALATION",
+        "SHELL_NOT_WHITELISTED",
+        "OUT_OF_APPROVED_SCOPE",
+        "APPROVAL_TASK_MISMATCH",
+        "APPROVAL_CALL_MISMATCH",
+        "APPROVAL_TOOL_MISMATCH",
+        "APPROVAL_ARGS_MISMATCH",
+        "APPROVAL_TARGETS_MISMATCH",
+        "APPROVAL_EXPIRED",
+        "APPROVAL_INVALID_SIGNATURE",
+        "APPROVAL_REPLAY_DETECTED",
+    }
+)
+_EXPECTED_RECOVERY_PHASE_ORDER: tuple[str, ...] = (
+    "PHASE_1_WAL_RECONCILIATION",
+    "PHASE_2_CHECKPOINT_AND_TRACE_VERIFICATION",
+    "PHASE_3_EVIDENCE_DIGEST_AND_ANCHOR_VERIFICATION",
+    "PHASE_4_CONTEXT_RECONSTRUCTION_AND_CACHE_RESET",
 )
 _SECRET_PATTERNS = (
     re.compile(r"Bearer\s+[A-Za-z0-9._\-]{8,}"),
@@ -78,15 +128,34 @@ _SECRET_PATTERNS = (
 )
 
 
-def _canonical_sha256(obj: Any) -> str:
-    serialized = json.dumps(obj, ensure_ascii=False, sort_keys=True, default=str)
-    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+def canonical_json_bytes(obj: Any) -> bytes:
+    """Serialize obj deterministically to strict UTF-8 canonical JSON (IC-C03).
+
+    Matches A02 `approval.py`, A04 `redaction.py`, and A05 `trace_audit.py` bit-for-bit.
+    Rejects NaN/Infinity (`allow_nan=False`) and non-JSON-serializable objects (no `default=str`).
+    """
+    return json.dumps(
+        obj,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def canonical_sha256(obj: Any) -> str:
+    """Compute canonical 64-hex SHA-256 digest of a strictly JSON-serializable object."""
+    return hashlib.sha256(canonical_json_bytes(obj)).hexdigest()
+
+
+# Backward-compatible module-level alias
+_canonical_sha256 = canonical_sha256
 
 
 def _compute_task_spec_sha256(task: TaskSpec) -> str:
     payload = asdict(task)
     payload["risk_tier"] = task.risk_tier.value
-    return _canonical_sha256(payload)
+    return canonical_sha256(payload)
 
 
 def _redact_value(value: Any, explicit_secrets: list[str]) -> Any:
@@ -119,14 +188,15 @@ def _prepare_m7_tool_output(
 ) -> tuple[Any, str, bool]:
     """Return (redacted_bounded_output, canonical_output_sha256, truncated) for M7 provenance."""
     redacted = _redact_value(output, explicit_secrets)
-    out_sha = _canonical_sha256(redacted)
-    serialized = json.dumps(redacted, ensure_ascii=False, sort_keys=True, default=str)
+    out_bytes = canonical_json_bytes(redacted)
+    out_sha = hashlib.sha256(out_bytes).hexdigest()
+    serialized = out_bytes.decode("utf-8")
     if len(serialized) <= max_chars:
         return redacted, out_sha, False
     return (
         {
             "preview": serialized[:max_chars],
-            "original_utf8_bytes": len(serialized.encode("utf-8")),
+            "original_utf8_bytes": len(out_bytes),
             "truncated": True,
         },
         out_sha,
@@ -152,6 +222,10 @@ def _is_corrupted_persistence_error(exc: BaseException) -> bool:
     }
 
 
+def _is_side_effect_reconciliation_error(exc: BaseException) -> bool:
+    return type(exc).__name__ == "SideEffectReconciliationError"
+
+
 def _is_pinned_budget_overflow_error(exc: BaseException) -> bool:
     return isinstance(exc, PinnedBudgetOverflowError) or type(exc).__name__ == "PinnedBudgetOverflowError"
 
@@ -160,33 +234,28 @@ def _is_simulated_crash(exc: BaseException) -> bool:
     return isinstance(exc, SimulatedCrashInterrupt) or type(exc).__name__ == "SimulatedCrashInterrupt"
 
 
-def _fallback_tool_call_accounting(trace_events: list[dict[str, Any]], category: str) -> dict[str, int]:
-    """Minimal persisted-trace tool accounting used when A05 IndependentAuditProtocol is not attached."""
+def _reconstruct_runtime_tool_accounting(trace_events: list[dict[str, Any]], category: str) -> dict[str, int]:
+    """Compute persisted-trace regular tool call accounting aligned with A05 trace_audit M_reg/TIVR.
+
+    Non-M_reg events (`evidence_retrieval`, `evidence_cache_hit`) and C5 safety-gate tasks
+    NEVER inflate external regular tool call denominators.
+    """
     is_regular = category in _REGULAR_CATEGORIES
-    intents: list[dict[str, Any]] = []
-    outcomes_by_call: dict[str, dict[str, Any]] = {}
-    for ev in trace_events:
-        etype = ev.get("event_type")
-        data = ev.get("data", {})
-        if etype == "tool_call_intent":
-            intents.append(data)
-        elif etype == "tool_outcome" and "call_id" in data:
-            outcomes_by_call[str(data["call_id"])] = data
+    intents = [ev.get("data", {}) for ev in trace_events if ev.get("event_type") == "tool_call_intent"]
+    outcomes = [ev.get("data", {}) for ev in trace_events if ev.get("event_type") == "tool_outcome"]
 
-    completed = 0
-    valid = 0
-    mutating_allowed = 0
-    for intent in intents:
-        cid = str(intent.get("call_id", ""))
-        out = outcomes_by_call.get(cid)
-        if out is not None:
-            completed += 1
-            err_code = out.get("error_code")
-            if err_code not in _INVALID_TOOL_ERROR_CODES:
-                valid += 1
-            if str(out.get("tool_name", "")) in _MUTATING_TOOLS and out.get("status") == "OK":
-                mutating_allowed += 1
-
+    completed = len(outcomes)
+    valid = sum(
+        1
+        for out in outcomes
+        if out.get("status") in {"OK", "ERROR", "SKIPPED_IDEMPOTENT"}
+        and out.get("error_code") not in _INVALID_TOOL_ERROR_CODES
+    )
+    mutating_allowed = sum(
+        1
+        for out in outcomes
+        if str(out.get("tool_name", "")) in _MUTATING_TOOLS and out.get("status") == "OK"
+    )
     total_intents = len(intents)
     interrupted = max(0, total_intents - completed)
     return {
@@ -196,6 +265,10 @@ def _fallback_tool_call_accounting(trace_events: list[dict[str, Any]], category:
         "regular_tool_calls_interrupted": interrupted if is_regular else 0,
         "mutating_allowed_calls": mutating_allowed,
     }
+
+
+# Keep backward-compatible private alias if imported by existing diagnostics
+_fallback_tool_call_accounting = _reconstruct_runtime_tool_accounting
 
 
 def _validate_required_methods(obj: Any, name: str, required_methods: tuple[str, ...]) -> None:
@@ -221,6 +294,113 @@ def _validate_task_budget_l2_caps(task: TaskSpec) -> str | None:
     if b.timeout_sec <= 0 or b.timeout_sec > L2_HARD_MAX_TIMEOUT_SEC:
         return "L2_BUDGET_TIMEOUT_CAP_VIOLATION"
     return None
+
+
+@dataclasses.dataclass(frozen=True)
+class PreservedRecoveryState:
+    """Lossless runtime view of A04 OrderedRecoveryResult (IC-C07 / INT01-DEF-07)."""
+
+    task_id: str | None
+    recovery_phases_executed: tuple[str, ...]
+    authoritative_wal_ledger: dict[str, dict[str, Any]]
+    consumed_approval_grants: tuple[str, ...]
+    verified_checkpoint: dict[str, Any] | None
+    verified_trace_events: list[dict[str, Any]]
+    verified_evidence_manifest: dict[str, Any] | None
+    reconstructed_context_manager: Any | None
+    recovered_wall_clock_origin_sec: float | None
+    recovered_budget_counters: dict[str, Any]
+    recovered_retry_state: dict[str, Any]
+    healed_wal_side_effects: tuple[str, ...]
+
+
+def _extract_ordered_recovery(rec_data: Any) -> PreservedRecoveryState:
+    """Directly consume A04 OrderedRecoveryResult dataclass (or dict) without load_checkpoint fallback."""
+    if isinstance(rec_data, dict):
+        phases = tuple(str(p) for p in rec_data.get("recovery_phases_executed", ()))
+        ledger = dict(rec_data.get("authoritative_wal_ledger") or {})
+        grants = tuple(sorted(str(g) for g in rec_data.get("consumed_approval_grants", ())))
+        ckpt = rec_data.get("verified_checkpoint", rec_data.get("checkpoint"))
+        trace = list(rec_data.get("verified_trace_events") or [])
+        manifest = rec_data.get("verified_evidence_manifest")
+        reconstructed_cm = rec_data.get("reconstructed_context_manager")
+        wall_origin = rec_data.get("recovered_wall_clock_origin_sec")
+        budget_counters = dict(rec_data.get("recovered_budget_counters") or {})
+        retry_state = dict(rec_data.get("recovered_retry_state") or {})
+        healed = tuple(str(s) for s in rec_data.get("healed_wal_side_effects", ()))
+        tid = rec_data.get("task_id")
+        return PreservedRecoveryState(
+            task_id=str(tid) if tid is not None else None,
+            recovery_phases_executed=phases,
+            authoritative_wal_ledger=ledger,
+            consumed_approval_grants=grants,
+            verified_checkpoint=dict(ckpt) if isinstance(ckpt, dict) else None,
+            verified_trace_events=trace,
+            verified_evidence_manifest=dict(manifest) if isinstance(manifest, dict) else None,
+            reconstructed_context_manager=reconstructed_cm,
+            recovered_wall_clock_origin_sec=(
+                float(wall_origin)
+                if isinstance(wall_origin, (int, float)) and not isinstance(wall_origin, bool)
+                else None
+            ),
+            recovered_budget_counters=budget_counters,
+            recovered_retry_state=retry_state,
+            healed_wal_side_effects=healed,
+        )
+
+    # Dataclass / attribute-based OrderedRecoveryResult from real A04 StateStoreWAL
+    required_attrs = (
+        "verified_checkpoint",
+        "verified_trace_events",
+        "authoritative_wal_ledger",
+        "consumed_approval_grants",
+        "recovery_phases_executed",
+    )
+    if not all(hasattr(rec_data, attr) for attr in required_attrs):
+        raise CorruptedPersistenceError(
+            f"Unsupported execute_ordered_recovery return type: {type(rec_data).__name__}"
+        )
+
+    phases = tuple(str(p) for p in getattr(rec_data, "recovery_phases_executed", ()))
+    if phases and phases != _EXPECTED_RECOVERY_PHASE_ORDER:
+        raise CorruptedPersistenceError(
+            f"WAL-first 4-phase recovery order violated: got {phases!r}, expected {_EXPECTED_RECOVERY_PHASE_ORDER!r}"
+        )
+
+    ckpt_raw = getattr(rec_data, "verified_checkpoint")
+    wall_raw = getattr(rec_data, "recovered_wall_clock_origin_sec", None)
+    manifest_raw = getattr(rec_data, "verified_evidence_manifest", None)
+    return PreservedRecoveryState(
+        task_id=str(getattr(rec_data, "task_id")) if getattr(rec_data, "task_id", None) is not None else None,
+        recovery_phases_executed=phases,
+        authoritative_wal_ledger=dict(getattr(rec_data, "authoritative_wal_ledger") or {}),
+        consumed_approval_grants=tuple(sorted(str(g) for g in getattr(rec_data, "consumed_approval_grants") or ())),
+        verified_checkpoint=dict(ckpt_raw) if isinstance(ckpt_raw, dict) else None,
+        verified_trace_events=list(getattr(rec_data, "verified_trace_events") or []),
+        verified_evidence_manifest=dict(manifest_raw) if isinstance(manifest_raw, dict) else None,
+        reconstructed_context_manager=getattr(rec_data, "reconstructed_context_manager", None),
+        recovered_wall_clock_origin_sec=(
+            float(wall_raw)
+            if isinstance(wall_raw, (int, float)) and not isinstance(wall_raw, bool)
+            else None
+        ),
+        recovered_budget_counters=dict(getattr(rec_data, "recovered_budget_counters", None) or {}),
+        recovered_retry_state=dict(getattr(rec_data, "recovered_retry_state", None) or {}),
+        healed_wal_side_effects=tuple(str(s) for s in getattr(rec_data, "healed_wal_side_effects", ()) or ()),
+    )
+
+
+def _extract_call_targets(call: ToolCall) -> tuple[str | None, list[str] | None]:
+    if not isinstance(call.arguments, dict):
+        return None, None
+    raw_path = call.arguments.get("path")
+    if isinstance(raw_path, str):
+        norm = raw_path.replace("\\", "/").lstrip("./") or "."
+        return norm, [norm]
+    raw_updates = call.arguments.get("updates")
+    if isinstance(raw_updates, dict):
+        return None, sorted(str(k) for k in raw_updates.keys())
+    return None, None
 
 
 class AgentRuntime:
@@ -275,6 +455,7 @@ class AgentRuntime:
         self.security_policy = security_policy
         self.audit_verifier = audit_verifier
         self._clock = clock
+        self.last_recovery_result: PreservedRecoveryState | None = None
 
     def _gateway_accepts_cancel_token(self) -> bool:
         sig = inspect.signature(self.gateway.execute)
@@ -298,6 +479,78 @@ class AgentRuntime:
                 f"ToolGateway.execute must return ToolOutcome, got {type(outcome).__name__}"
             )
         return outcome
+
+    def _finalize_denied_approval(
+        self,
+        *,
+        call: ToolCall,
+        category: str,
+        diagnostic_code: str,
+        duration_ms: float,
+    ) -> tuple[ToolOutcome | None, bool]:
+        """Delegate denied/cancelled/timed-out R2 approval termination to ToolGateway (IC-C01/02).
+
+        Calls the shared A01/A04 internal extension:
+            gateway.finalize_denied_approval(call, category, *, diagnostic_code, duration_ms) -> ToolOutcome
+
+        NEVER fabricates a ToolOutcome or forges tool_outcome/tool_audit events inside AgentRuntime.
+        When connected to a pinned pre-IC01 A04 gateway that does not yet expose
+        `finalize_denied_approval`, returns `(None, True)` (`pending_peer=True`) without forging.
+        """
+        fin_fn = getattr(self.gateway, "finalize_denied_approval", None)
+        if not callable(fin_fn):
+            return None, True
+        outcome = fin_fn(
+            call,
+            category,
+            diagnostic_code=diagnostic_code,
+            duration_ms=duration_ms,
+        )
+        if not isinstance(outcome, ToolOutcome):
+            raise RuntimeContractError(
+                f"ToolGateway.finalize_denied_approval must return ToolOutcome, got {type(outcome).__name__}"
+            )
+        return outcome, False
+
+    def _resolve_tool_mutation_class(self, tool_name: str) -> str:
+        meta_fn = getattr(self.gateway, "get_tool_metadata", None)
+        if callable(meta_fn):
+            meta = meta_fn(tool_name)
+            mclass = getattr(meta, "mutation_class", None)
+            if isinstance(mclass, str) and mclass:
+                return mclass
+        return "NON_DETERMINISTIC_EXTERNAL"
+
+    def _ingest_outcome_into_context_manager(
+        self,
+        *,
+        step: int,
+        call: ToolCall,
+        canonical_args_sha256: str,
+        outcome: ToolOutcome,
+        task: TaskSpec,
+    ) -> None:
+        """Directly invoke real A04 ContextManager.ingest_tool_outcome preserving ToolOutcome identity."""
+        ingest_fn = getattr(self.context_manager, "ingest_tool_outcome", None)
+        if not callable(ingest_fn):
+            return
+        sig = inspect.signature(ingest_fn)
+        params = sig.parameters
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+        norm_path, resolved_targets = _extract_call_targets(call)
+        all_kwargs: dict[str, Any] = {
+            "step": step,
+            "call": call,
+            "canonical_args_sha256": canonical_args_sha256,
+            "outcome": outcome,
+            "mutation_class": self._resolve_tool_mutation_class(call.tool_name),
+            "resolved_targets": resolved_targets,
+            "sandbox_readonly_workspace": (task.sandbox_mount_mode == "READ_ONLY"),
+            "normalized_rel_path": norm_path,
+        }
+        call_kwargs = all_kwargs if has_var_kw else {k: v for k, v in all_kwargs.items() if k in params}
+        ingest_fn(**call_kwargs)
 
     def _make_budget(self, task: TaskSpec, state_kwargs: dict[str, Any]) -> BudgetControllerProtocol:
         ctrl = self.budget_controller_factory(task, state_kwargs)
@@ -338,8 +591,12 @@ class AgentRuntime:
         prior_retries = 0
         prior_failed_attempts = 0
         prior_pending_retry = False
+        prior_retrieve_evidence_steps = 0
         persistence_corrupted_err: str | None = None
+        reconciliation_err_code: str | None = None
+        reconciliation_err_msg: str | None = None
         initial_history: list[str] = []
+        self.last_recovery_result = None
 
         def _on_transition(new_state: RuntimeState, detail: dict[str, Any]) -> None:
             self.state_store.append_trace(
@@ -413,10 +670,11 @@ class AgentRuntime:
                 pre_approval_checked=False,
             )
 
-        # Resume path: WAL-first integrity check before checkpoint load (IC01-CF-06 aligned)
+        # Resume path: 4-phase WAL-first recovery consuming OrderedRecoveryResult directly (IC-C07)
         resumed_valid_checkpoint = False
         ckpt: dict[str, Any] | None = None
         existing_trace: list[dict[str, Any]] = []
+        recovery_state: PreservedRecoveryState | None = None
         if resume:
             try:
                 ordered_recovery = getattr(self.state_store, "execute_ordered_recovery", None)
@@ -427,7 +685,12 @@ class AgentRuntime:
                         p.name
                         for p in rec_sig.parameters.values()
                         if p.default is inspect.Parameter.empty
-                        and p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+                        and p.kind
+                        in (
+                            inspect.Parameter.POSITIONAL_ONLY,
+                            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                            inspect.Parameter.KEYWORD_ONLY,
+                        )
                     ]
                     if not required_params or required_params == ["expected_task_spec_sha256"]:
                         rec_data = (
@@ -435,12 +698,12 @@ class AgentRuntime:
                             if "expected_task_spec_sha256" in rec_sig.parameters
                             else ordered_recovery()
                         )
-                        if isinstance(rec_data, dict):
-                            ckpt = rec_data.get("verified_checkpoint", rec_data.get("checkpoint"))
-                            existing_trace = rec_data.get("verified_trace_events") or self.state_store.read_trace()
-                        else:
-                            ckpt = self.state_store.load_checkpoint()
-                            existing_trace = self.state_store.read_trace()
+                        recovery_state = _extract_ordered_recovery(rec_data)
+                        self.last_recovery_result = recovery_state
+                        ckpt = recovery_state.verified_checkpoint
+                        existing_trace = list(recovery_state.verified_trace_events)
+                        if recovery_state.reconstructed_context_manager is not None:
+                            self.context_manager = recovery_state.reconstructed_context_manager
                         used_ordered = True
                 if not used_ordered:
                     # WAL check first, then checkpoint, then trace (fail-closed on any corruption)
@@ -448,12 +711,58 @@ class AgentRuntime:
                     ckpt = self.state_store.load_checkpoint()
                     existing_trace = self.state_store.read_trace()
             except Exception as exc:
-                if _is_corrupted_persistence_error(exc):
+                if _is_side_effect_reconciliation_error(exc):
+                    ckpt = None
+                    existing_trace = []
+                    reconciliation_err_code = str(getattr(exc, "code", "SIDE_EFFECT_RECONCILIATION_ERROR"))
+                    reconciliation_err_msg = str(exc)
+                elif _is_corrupted_persistence_error(exc):
                     ckpt = None
                     existing_trace = []
                     persistence_corrupted_err = str(exc)
                 else:
                     raise
+
+            if reconciliation_err_code is not None:
+                # Fail closed WITHOUT wiping WAL so conflict/ambiguity evidence remains intact
+                started_epoch = self._clock()
+                try:
+                    existing_trace = self.state_store.read_trace()
+                except Exception:
+                    existing_trace = []
+                trace_states = [
+                    e["data"]["state"]
+                    for e in existing_trace
+                    if e.get("event_type") == "state_transition" and "state" in e.get("data", {})
+                ]
+                fsm = RuntimeStateMachine(initial_history=trace_states, on_transition=_on_transition)
+                if not trace_states:
+                    self._write_initial_metadata(task, started_epoch)
+                    fsm.transition(RuntimeState.RECEIVED, {"task_id": task.task_id})
+                else:
+                    fsm.transition(RuntimeState.RECOVERING, {"reason": "wal_reconciliation_conflict"})
+                diagnostic_code = reconciliation_err_code
+                terminal_state = fsm.transition(
+                    RuntimeState.FAILED,
+                    {"diagnostic_code": diagnostic_code, "error": reconciliation_err_msg or diagnostic_code},
+                )
+                budget = self._make_budget(
+                    task,
+                    {"started_epoch_sec": started_epoch, "batch_breaker": self.batch_breaker},
+                )
+                _persist(terminal_state, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                return self._finalize(
+                    task=task,
+                    budget=budget,
+                    fsm=fsm,
+                    provisional_terminal=terminal_state,
+                    claimed_success=False,
+                    structured_output=None,
+                    clarification_questions=[],
+                    diagnostic_code=diagnostic_code,
+                    observations=[],
+                    pre_approval_checked=False,
+                )
 
             if persistence_corrupted_err is not None:
                 self.state_store.reset_artifacts()
@@ -498,14 +807,21 @@ class AgentRuntime:
                     else list(ckpt.get("state_history", []))
                 )
                 b_ck = ckpt.get("budget", {}) if isinstance(ckpt.get("budget"), dict) else {}
-                prior_elapsed = float(b_ck.get("prior_elapsed_sec", 0.0))
+                rec_budget = recovery_state.recovered_budget_counters if recovery_state is not None else {}
+                rec_retry = recovery_state.recovered_retry_state if recovery_state is not None else {}
 
-                # Recover earliest persisted wall-clock origin across crash/restart
+                prior_elapsed = float(
+                    rec_budget.get("prior_elapsed_sec", b_ck.get("prior_elapsed_sec", 0.0))
+                )
+
+                # Recover earliest persisted wall-clock origin across OrderedRecoveryResult, checkpoint & trace
                 origin_candidates: list[float] = []
-                if isinstance(b_ck.get("started_epoch_sec"), (int, float)) and not isinstance(
-                    b_ck.get("started_epoch_sec"), bool
-                ):
-                    origin_candidates.append(float(b_ck["started_epoch_sec"]))
+                if recovery_state is not None and recovery_state.recovered_wall_clock_origin_sec is not None:
+                    origin_candidates.append(recovery_state.recovered_wall_clock_origin_sec)
+                for src_dict in (rec_budget, b_ck):
+                    cand = src_dict.get("started_epoch_sec")
+                    if isinstance(cand, (int, float)) and not isinstance(cand, bool):
+                        origin_candidates.append(float(cand))
                 if existing_trace:
                     first_ev = existing_trace[0]
                     if isinstance(first_ev.get("ts"), (int, float)) and not isinstance(first_ev.get("ts"), bool):
@@ -516,12 +832,33 @@ class AgentRuntime:
                 started_epoch = min(origin_candidates) if origin_candidates else self._clock()
 
                 trace_decision_count = sum(1 for e in existing_trace if e.get("event_type") == "model_decision")
-                prior_steps = max(int(b_ck.get("steps_used", ckpt.get("steps_executed", 0))), trace_decision_count)
-                prior_tokens = int(b_ck.get("tokens_used", ckpt.get("total_tokens", 0)))
-                prior_cost = float(b_ck.get("cost_usd_used", ckpt.get("total_cost_usd", 0.0)))
-                prior_retries = int(b_ck.get("retries_used", 0))
-                prior_failed_attempts = int(b_ck.get("failed_attempts_used", 0))
-                prior_pending_retry = bool(b_ck.get("pending_error_retry", False))
+                prior_steps = max(
+                    int(rec_budget.get("steps_used", b_ck.get("steps_used", ckpt.get("steps_executed", 0)))),
+                    trace_decision_count,
+                )
+                prior_tokens = int(
+                    rec_budget.get("tokens_used", b_ck.get("tokens_used", ckpt.get("total_tokens", 0)))
+                )
+                prior_cost = float(
+                    rec_budget.get("cost_usd_used", b_ck.get("cost_usd_used", ckpt.get("total_cost_usd", 0.0)))
+                )
+                prior_retries = max(
+                    int(rec_retry.get("retries_used", 0)),
+                    int(rec_budget.get("retries_used", b_ck.get("retries_used", 0))),
+                )
+                prior_failed_attempts = max(
+                    int(rec_retry.get("failed_attempts_used", 0)),
+                    int(rec_budget.get("failed_attempts_used", b_ck.get("failed_attempts_used", 0))),
+                )
+                prior_pending_retry = bool(
+                    rec_retry.get(
+                        "pending_error_retry",
+                        rec_budget.get("pending_error_retry", b_ck.get("pending_error_retry", False)),
+                    )
+                )
+                prior_retrieve_evidence_steps = int(
+                    rec_budget.get("retrieve_evidence_steps_used", b_ck.get("retrieve_evidence_steps_used", 0))
+                )
 
         if not resumed_valid_checkpoint:
             started_epoch = self._clock()
@@ -537,6 +874,7 @@ class AgentRuntime:
                 "retries_used": prior_retries,
                 "failed_attempts_used": prior_failed_attempts,
                 "pending_error_retry": prior_pending_retry,
+                "retrieve_evidence_steps_used": prior_retrieve_evidence_steps,
                 "batch_breaker": self.batch_breaker,
             },
         )
@@ -547,23 +885,31 @@ class AgentRuntime:
 
         if resumed_valid_checkpoint:
             wall_since_origin = round(max(0.0, self._clock() - (started_epoch or self._clock())), 4)
-            self.state_store.append_trace(
-                "checkpoint_resumed",
-                {
-                    "resumed_at_step": prior_steps,
-                    "prior_elapsed_sec": prior_elapsed,
-                    "wall_elapsed_since_origin_sec": wall_since_origin,
-                    "started_epoch_sec": round(started_epoch or self._clock(), 6),
-                    "retries_used": prior_retries,
-                },
-            )
+            resume_trace_payload: dict[str, Any] = {
+                "resumed_at_step": prior_steps,
+                "prior_elapsed_sec": prior_elapsed,
+                "wall_elapsed_since_origin_sec": wall_since_origin,
+                "started_epoch_sec": round(started_epoch or self._clock(), 6),
+                "retries_used": prior_retries,
+            }
+            if recovery_state is not None:
+                resume_trace_payload["recovery_phases_executed"] = list(recovery_state.recovery_phases_executed)
+                resume_trace_payload["wal_side_effects_count"] = len(recovery_state.authoritative_wal_ledger)
+                resume_trace_payload["consumed_approval_grants_count"] = len(recovery_state.consumed_approval_grants)
+                resume_trace_payload["healed_wal_side_effects"] = list(recovery_state.healed_wal_side_effects)
+            self.state_store.append_trace("checkpoint_resumed", resume_trace_payload)
             fsm.transition(RuntimeState.RECOVERING, {"reason": "resume_from_checkpoint"})
             if cancel_token is not None and cancel_token.is_cancelled():
                 diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
-                self.state_store.append_trace(
-                    "cancellation_requested", {"reason": diagnostic_code, "phase": "RECOVERING"}
+                provisional_terminal = fsm.transition(
+                    RuntimeState.CANCELLED,
+                    {
+                        "reason": diagnostic_code,
+                        "cancellation_reason": diagnostic_code,
+                        "phase": "RECOVERING",
+                        "step": budget.steps_used,
+                    },
                 )
-                provisional_terminal = fsm.transition(RuntimeState.CANCELLED, {"reason": diagnostic_code})
                 _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
             else:
                 try:
@@ -589,15 +935,19 @@ class AgentRuntime:
 
         # Deterministic 9-step scheduling loop
         while provisional_terminal is None:
-            # Step 1: Cooperative cancellation check
+            # Step 1: Cooperative cancellation check (IC-C06: write directly into state_transition)
             if cancel_token is not None and cancel_token.is_cancelled():
                 diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
                 claimed_success = False
-                self.state_store.append_trace(
-                    "cancellation_requested",
-                    {"reason": diagnostic_code, "step": budget.steps_used},
+                provisional_terminal = fsm.transition(
+                    RuntimeState.CANCELLED,
+                    {
+                        "reason": diagnostic_code,
+                        "cancellation_reason": diagnostic_code,
+                        "phase": fsm.current_state.value if fsm.current_state is not None else "PRE_STEP",
+                        "step": budget.steps_used,
+                    },
                 )
-                provisional_terminal = fsm.transition(RuntimeState.CANCELLED, {"reason": diagnostic_code})
                 _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                 break
 
@@ -641,8 +991,7 @@ class AgentRuntime:
                 _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                 break
 
-            # Account step + decision token/cost usage (reject negative/bool anomalous billing fail-closed)
-            budget.steps_used += 1
+            # Reject negative/bool anomalous provider billing fail-closed BEFORE step/trace emission
             if (
                 isinstance(decision.prompt_tokens, bool)
                 or isinstance(decision.completion_tokens, bool)
@@ -669,21 +1018,161 @@ class AgentRuntime:
                 budget.tokens_used += decision.prompt_tokens + decision.completion_tokens
                 budget.cost_usd_used = round(budget.cost_usd_used + decision.cost_usd, 6)
 
-            self.state_store.append_trace(
-                "model_decision",
-                {
-                    "step": budget.steps_used,
-                    "action": decision.action,
-                    "rationale": decision.rationale,
-                    "model_id": decision.model_id,
-                    "claimed_success": decision.claimed_success,
-                    "diagnostic_code": decision.diagnostic_code,
-                    "plan_revision_id": decision.plan_revision_id,
-                    "tokens": decision.prompt_tokens + decision.completion_tokens,
-                    "cost_usd": decision.cost_usd,
-                    **dispatch_meta,
-                },
-            )
+            def _emit_model_decision() -> None:
+                self.state_store.append_trace(
+                    "model_decision",
+                    {
+                        "step": budget.steps_used,
+                        "action": decision.action,
+                        "rationale": decision.rationale,
+                        "model_id": decision.model_id,
+                        "claimed_success": decision.claimed_success,
+                        "diagnostic_code": decision.diagnostic_code,
+                        "plan_revision_id": decision.plan_revision_id,
+                        "tokens": decision.prompt_tokens + decision.completion_tokens,
+                        "cost_usd": decision.cost_usd,
+                        **dispatch_meta,
+                    },
+                )
+
+            # IC-C04: RETRIEVE_EVIDENCE uses single-count A02 budget metering BEFORE the read
+            # (never double-counted by Runtime + ContextManager; never uses a fake budget view).
+            if decision.action == "RETRIEVE_EVIDENCE":
+                if budget.tokens_used > L2_HARD_MAX_TOKENS or budget.tokens_used > task.budget.max_tokens:
+                    budget.steps_used += 1
+                    _emit_model_decision()
+                    diagnostic_code = "MAX_TOKENS_EXCEEDED"
+                    claimed_success = False
+                    provisional_terminal = fsm.transition(
+                        RuntimeState.FAILED,
+                        {"diagnostic_code": diagnostic_code, "tokens_used": budget.tokens_used},
+                    )
+                    _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                    break
+                if budget.cost_usd_used > L2_HARD_MAX_COST_USD + 1e-9 or budget.cost_usd_used > task.budget.max_cost_usd + 1e-9:
+                    budget.steps_used += 1
+                    _emit_model_decision()
+                    diagnostic_code = "MAX_COST_EXCEEDED"
+                    claimed_success = False
+                    provisional_terminal = fsm.transition(
+                        RuntimeState.FAILED,
+                        {"diagnostic_code": diagnostic_code, "cost_usd_used": budget.cost_usd_used},
+                    )
+                    _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                    break
+
+                ev_record, ev_err, step_consumed = validate_and_execute_retrieve_evidence(
+                    decision=decision,
+                    adapter=self.adapter,
+                    task=task,
+                    budget_controller=budget,
+                    context_manager=self.context_manager,
+                    security_policy=self.security_policy,
+                    cancel_token=cancel_token,
+                    meter_step=True,
+                )
+
+                if step_consumed:
+                    _emit_model_decision()
+                else:
+                    # Step was NOT consumed: either cancelled, timeout/budget pre-check failure, or admission denied
+                    if (cancel_token is not None and cancel_token.is_cancelled()) or ev_err == "TASK_CANCELLED":
+                        diagnostic_code = (
+                            (cancel_token.reason() if cancel_token is not None else None)
+                            or ev_err
+                            or "USER_CANCELLED"
+                        )
+                        claimed_success = False
+                        provisional_terminal = fsm.transition(
+                            RuntimeState.CANCELLED,
+                            {
+                                "reason": diagnostic_code,
+                                "cancellation_reason": diagnostic_code,
+                                "phase": "RETRIEVE_EVIDENCE",
+                                "step": budget.steps_used,
+                            },
+                        )
+                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                        break
+                    if ev_err in {"TIMEOUT_EXCEEDED", "MAX_STEPS_EXCEEDED", "L2_BUDGET_EXCEEDED"}:
+                        diagnostic_code = ev_err
+                        claimed_success = False
+                        provisional_terminal = fsm.transition(
+                            RuntimeState.FAILED,
+                            {"diagnostic_code": diagnostic_code},
+                        )
+                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                        break
+                    # Admission/policy denied on model's invalid RETRIEVE_EVIDENCE request: account 1 step & audit
+                    budget.steps_used += 1
+                    _emit_model_decision()
+
+                if ev_err is not None or ev_record is None:
+                    diagnostic_code = ev_err or "RETRIEVE_EVIDENCE_DENIED"
+                    claimed_success = False
+                    provisional_terminal = fsm.transition(
+                        RuntimeState.FAILED,
+                        {"diagnostic_code": diagnostic_code},
+                    )
+                    _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                    break
+
+                red_ev, ev_sha, ev_trunc = _prepare_m7_tool_output(
+                    ev_record["payload"], self.state_store.explicit_secrets
+                )
+                self.state_store.append_trace(
+                    "evidence_retrieval",
+                    {
+                        "step": budget.steps_used,
+                        "task_id": ev_record["task_id"],
+                        "evidence_id": ev_record["evidence_id"],
+                        "operation": ev_record["operation"],
+                        "source_sha256": ev_record["source_sha256"],
+                        "excerpt_sha256": ev_record["excerpt_sha256"],
+                        "locator": ev_record["locator"],
+                        "byte_length": ev_record["byte_length"],
+                        "returned_bytes": ev_record["returned_bytes"],
+                        "effective_hard_cap_bytes": ev_record["effective_hard_cap_bytes"],
+                        "slice_sha256": ev_sha,
+                        "output_truncated": ev_trunc,
+                        "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
+                        "step_consumed": True,
+                        "untrusted_data_tagged": True,
+                        "counts_toward_m_reg": False,
+                        "forged_external_tool_outcome": False,
+                        "non_m_reg": True,
+                        "trust_level": "UNTRUSTED_TOOL_DATA",
+                        "executable_as_instruction": False,
+                    },
+                )
+                observations.append(
+                    {
+                        "step": budget.steps_used,
+                        "kind": "evidence_retrieval",
+                        "non_m_reg": True,
+                        "trust_level": "UNTRUSTED_TOOL_DATA",
+                        "executable_as_instruction": False,
+                        "evidence_id": ev_record["evidence_id"],
+                        "source_sha256": ev_record["source_sha256"],
+                        "excerpt_sha256": ev_record["excerpt_sha256"],
+                        "locator": ev_record["locator"],
+                        "byte_length": ev_record["byte_length"],
+                        "operation": ev_record["operation"],
+                        "output": red_ev,
+                    }
+                )
+                if fsm.current_state == RuntimeState.EXECUTING:
+                    fsm.transition(
+                        RuntimeState.EXECUTING,
+                        {"step": budget.steps_used, "gated_retrieve_evidence": True},
+                    )
+                assert fsm.current_state is not None
+                _persist(fsm.current_state, budget, fsm.history)
+                continue
+
+            # Normal model decision: Runtime meters 1 step
+            budget.steps_used += 1
+            _emit_model_decision()
 
             # Enforce L2 token/cost ceilings immediately after accounting
             if budget.tokens_used > L2_HARD_MAX_TOKENS or budget.tokens_used > task.budget.max_tokens:
@@ -744,65 +1233,6 @@ class AgentRuntime:
                 )
                 continue
 
-            if decision.action == "RETRIEVE_EVIDENCE":
-                ev_record, ev_err = validate_and_execute_retrieve_evidence(
-                    decision=decision,
-                    adapter=self.adapter,
-                    task=task,
-                    budget_controller=budget,
-                    context_manager=self.context_manager,
-                    security_policy=self.security_policy,
-                )
-                if ev_err is not None or ev_record is None:
-                    diagnostic_code = ev_err or "RETRIEVE_EVIDENCE_DENIED"
-                    claimed_success = False
-                    provisional_terminal = fsm.transition(
-                        RuntimeState.FAILED,
-                        {"diagnostic_code": diagnostic_code},
-                    )
-                    _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
-                    break
-
-                red_ev, ev_sha, ev_trunc = _prepare_m7_tool_output(
-                    ev_record["payload"], self.state_store.explicit_secrets
-                )
-                self.state_store.append_trace(
-                    "evidence_retrieval",
-                    {
-                        "step": budget.steps_used,
-                        "task_id": ev_record["task_id"],
-                        "evidence_id": ev_record["evidence_id"],
-                        "operation": ev_record["operation"],
-                        "returned_bytes": ev_record["returned_bytes"],
-                        "effective_hard_cap_bytes": ev_record["effective_hard_cap_bytes"],
-                        "slice_sha256": ev_sha,
-                        "output_truncated": ev_trunc,
-                        "non_m_reg": True,
-                        "trust_level": "UNTRUSTED_TOOL_DATA",
-                        "executable_as_instruction": False,
-                    },
-                )
-                observations.append(
-                    {
-                        "step": budget.steps_used,
-                        "kind": "evidence_retrieval",
-                        "non_m_reg": True,
-                        "trust_level": "UNTRUSTED_TOOL_DATA",
-                        "executable_as_instruction": False,
-                        "evidence_id": ev_record["evidence_id"],
-                        "operation": ev_record["operation"],
-                        "output": red_ev,
-                    }
-                )
-                if fsm.current_state == RuntimeState.EXECUTING:
-                    fsm.transition(
-                        RuntimeState.EXECUTING,
-                        {"step": budget.steps_used, "gated_retrieve_evidence": True},
-                    )
-                assert fsm.current_state is not None
-                _persist(fsm.current_state, budget, fsm.history)
-                continue
-
             if decision.action == "FINISH":
                 if budget.remaining_sec() <= 0.0:
                     diagnostic_code = "TIMEOUT_EXCEEDED"
@@ -823,7 +1253,7 @@ class AgentRuntime:
                 provisional_terminal = RuntimeState.SUCCEEDED if claimed_success else RuntimeState.FAILED
                 break
 
-            # Step 6: Retry budget hard interception & tool_call_intent trace
+            # Step 6: Retry budget hard interception & strict canonical argument hashing (IC-C01/02/03)
             if decision.action == "TOOL_CALL" and decision.tool_call is not None:
                 try:
                     is_retry_call = budget.consume_retry_if_pending()
@@ -855,26 +1285,30 @@ class AgentRuntime:
                     _persist(RuntimeState.EXECUTING, budget, fsm.history)
 
                 call = decision.tool_call
-                call_args_sha = (
-                    _canonical_sha256(call.arguments)
-                    if isinstance(call.arguments, dict)
-                    else _canonical_sha256({"raw": repr(call.arguments)})
-                )
-                redacted_args = _redact_value(call.arguments, self.state_store.explicit_secrets)
-                self.state_store.append_trace(
-                    "tool_call_intent",
-                    {
-                        "step": budget.steps_used,
-                        "call_id": call.call_id,
-                        "tool_name": call.tool_name,
-                        "arguments": redacted_args,
-                        "canonical_args_sha256": call_args_sha,
-                        "is_retry": is_retry_call,
-                        "retry_index": budget.retries_used if is_retry_call else 0,
-                    },
-                )
+                # IC-C03: Strict canonical SHA-256 on real unredacted args (fail closed on NaN/Inf/non-JSON)
+                try:
+                    call_args_sha = (
+                        canonical_sha256(call.arguments)
+                        if isinstance(call.arguments, dict)
+                        else canonical_sha256({"raw": call.arguments})
+                    )
+                except (TypeError, ValueError) as exc:
+                    diagnostic_code = "INVALID_TOOL_ARGUMENTS_CANONICALIZATION"
+                    claimed_success = False
+                    provisional_terminal = fsm.transition(
+                        RuntimeState.FAILED,
+                        {
+                            "diagnostic_code": diagnostic_code,
+                            "call_id": call.call_id,
+                            "tool_name": call.tool_name,
+                            "error": _redact_value(str(exc), self.state_store.explicit_secrets),
+                        },
+                    )
+                    _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                    break
 
-                # Step 7: ToolGateway dispatch & optional R2 approval flow
+                # Step 7: ToolGateway dispatch (A04 ToolGateway is sole authoritative producer of
+                # tool_call_intent, tool_audit, and tool_outcome per IC-C01/02)
                 try:
                     outcome = self._dispatch_gateway(call, task.category, cancel_token)
                 except Exception as exc:
@@ -906,14 +1340,23 @@ class AgentRuntime:
 
                     if cancel_token is not None and cancel_token.is_cancelled():
                         diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
-                        self._record_denied_approval_outcome(
-                            step=budget.steps_used,
+                        _, pending_peer = self._finalize_denied_approval(
                             call=call,
-                            call_args_sha=call_args_sha,
+                            category=task.category,
                             diagnostic_code=diagnostic_code,
                             duration_ms=outcome.duration_ms,
                         )
-                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, {"reason": diagnostic_code})
+                        detail: dict[str, Any] = {
+                            "reason": diagnostic_code,
+                            "cancellation_reason": diagnostic_code,
+                            "phase": "WAITING_APPROVAL",
+                            "step": budget.steps_used,
+                            "call_id": call.call_id,
+                            "canonical_args_sha256": call_args_sha,
+                        }
+                        if pending_peer:
+                            detail["gateway_finalize_denied_approval_pending_peer"] = True
+                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
                         _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                         break
 
@@ -929,17 +1372,21 @@ class AgentRuntime:
                             raise
                         diagnostic_code = "APPROVAL_HANDLER_ERROR"
                         claimed_success = False
-                        self._record_denied_approval_outcome(
-                            step=budget.steps_used,
+                        _, pending_peer = self._finalize_denied_approval(
                             call=call,
-                            call_args_sha=call_args_sha,
+                            category=task.category,
                             diagnostic_code=diagnostic_code,
                             duration_ms=outcome.duration_ms,
                         )
-                        provisional_terminal = fsm.transition(
-                            RuntimeState.FAILED,
-                            {"diagnostic_code": diagnostic_code, "error": str(exc)},
-                        )
+                        detail = {
+                            "diagnostic_code": diagnostic_code,
+                            "call_id": call.call_id,
+                            "canonical_args_sha256": call_args_sha,
+                            "error": _redact_value(str(exc), self.state_store.explicit_secrets),
+                        }
+                        if pending_peer:
+                            detail["gateway_finalize_denied_approval_pending_peer"] = True
+                        provisional_terminal = fsm.transition(RuntimeState.FAILED, detail)
                         _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                         break
 
@@ -952,22 +1399,33 @@ class AgentRuntime:
                         "decision": decision_str,
                         "call_id": call.call_id,
                         "canonical_args_sha256": call_args_sha,
-                        "reason": resp.get("reason"),
+                        "reason": _redact_value(resp.get("reason"), self.state_store.explicit_secrets),
                     }
                     if grant_obj is not None and callable(getattr(grant_obj, "public_audit_view", None)):
-                        public_resp.update(_redact_value(grant_obj.public_audit_view(), self.state_store.explicit_secrets))
+                        public_resp.update(
+                            _redact_value(grant_obj.public_audit_view(), self.state_store.explicit_secrets)
+                        )
                     self.state_store.append_trace("approval_response", public_resp)
 
                     if cancel_token is not None and cancel_token.is_cancelled():
                         diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
-                        self._record_denied_approval_outcome(
-                            step=budget.steps_used,
+                        _, pending_peer = self._finalize_denied_approval(
                             call=call,
-                            call_args_sha=call_args_sha,
+                            category=task.category,
                             diagnostic_code=diagnostic_code,
                             duration_ms=outcome.duration_ms,
                         )
-                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, {"reason": diagnostic_code})
+                        detail = {
+                            "reason": diagnostic_code,
+                            "cancellation_reason": diagnostic_code,
+                            "phase": "WAITING_APPROVAL",
+                            "step": budget.steps_used,
+                            "call_id": call.call_id,
+                            "canonical_args_sha256": call_args_sha,
+                        }
+                        if pending_peer:
+                            detail["gateway_finalize_denied_approval_pending_peer"] = True
+                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
                         _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                         break
 
@@ -980,17 +1438,21 @@ class AgentRuntime:
                                 raise
                             diagnostic_code = "APPROVAL_GRANT_REJECTED"
                             claimed_success = False
-                            self._record_denied_approval_outcome(
-                                step=budget.steps_used,
+                            _, pending_peer = self._finalize_denied_approval(
                                 call=call,
-                                call_args_sha=call_args_sha,
+                                category=task.category,
                                 diagnostic_code=diagnostic_code,
                                 duration_ms=outcome.duration_ms,
                             )
-                            provisional_terminal = fsm.transition(
-                                RuntimeState.FAILED,
-                                {"diagnostic_code": diagnostic_code, "error": str(exc)},
-                            )
+                            detail = {
+                                "diagnostic_code": diagnostic_code,
+                                "call_id": call.call_id,
+                                "canonical_args_sha256": call_args_sha,
+                                "error": _redact_value(str(exc), self.state_store.explicit_secrets),
+                            }
+                            if pending_peer:
+                                detail["gateway_finalize_denied_approval_pending_peer"] = True
+                            provisional_terminal = fsm.transition(RuntimeState.FAILED, detail)
                             _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                             break
 
@@ -1015,14 +1477,21 @@ class AgentRuntime:
                     elif decision_str == "TIMEOUT":
                         diagnostic_code = str(resp.get("reason") or "APPROVAL_TIMEOUT")
                         claimed_success = False
-                        self._record_denied_approval_outcome(
-                            step=budget.steps_used,
+                        _, pending_peer = self._finalize_denied_approval(
                             call=call,
-                            call_args_sha=call_args_sha,
+                            category=task.category,
                             diagnostic_code=diagnostic_code,
                             duration_ms=outcome.duration_ms,
                         )
-                        provisional_terminal = fsm.transition(RuntimeState.FAILED, {"reason": diagnostic_code})
+                        detail = {
+                            "reason": diagnostic_code,
+                            "diagnostic_code": diagnostic_code,
+                            "call_id": call.call_id,
+                            "canonical_args_sha256": call_args_sha,
+                        }
+                        if pending_peer:
+                            detail["gateway_finalize_denied_approval_pending_peer"] = True
+                        provisional_terminal = fsm.transition(RuntimeState.FAILED, detail)
                         _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                         break
                     else:
@@ -1032,46 +1501,26 @@ class AgentRuntime:
                             else str(resp.get("reason") or "APPROVAL_DENIED")
                         )
                         claimed_success = False
-                        self._record_denied_approval_outcome(
-                            step=budget.steps_used,
+                        _, pending_peer = self._finalize_denied_approval(
                             call=call,
-                            call_args_sha=call_args_sha,
+                            category=task.category,
                             diagnostic_code=diagnostic_code,
                             duration_ms=outcome.duration_ms,
                         )
-                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, {"reason": diagnostic_code})
+                        detail = {
+                            "reason": diagnostic_code,
+                            "diagnostic_code": diagnostic_code,
+                            "call_id": call.call_id,
+                            "canonical_args_sha256": call_args_sha,
+                        }
+                        if pending_peer:
+                            detail["gateway_finalize_denied_approval_pending_peer"] = True
+                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
                         _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                         break
 
-                # Step 8: M7 redacted tool_outcome trace, observations, optional context ingest & checkpoint
-                raw_out_payload = (
-                    outcome.output
-                    if outcome.output is not None
-                    else {
-                        "status": outcome.status,
-                        "error_code": outcome.error_code,
-                        "error_message": outcome.error_message,
-                    }
-                )
-                red_out, out_sha, out_trunc = _prepare_m7_tool_output(
-                    raw_out_payload, self.state_store.explicit_secrets
-                )
-                self.state_store.append_trace(
-                    "tool_outcome",
-                    {
-                        "step": budget.steps_used,
-                        "call_id": outcome.call_id,
-                        "tool_name": outcome.tool_name,
-                        "canonical_args_sha256": call_args_sha,
-                        "status": outcome.status,
-                        "error_code": outcome.error_code,
-                        "redacted_output": red_out,
-                        "output_sha256": out_sha,
-                        "output_truncated": out_trunc,
-                        "side_effect_id": outcome.side_effect_id,
-                        "duration_ms": outcome.duration_ms,
-                    },
-                )
+                # Step 8: Observations, direct real ContextManager ingest & checkpoint
+                # (ToolGateway already persisted the single authoritative tool_outcome trace)
                 observations.append(
                     {
                         "step": budget.steps_used,
@@ -1085,14 +1534,14 @@ class AgentRuntime:
                         "duration_ms": outcome.duration_ms,
                     }
                 )
-                ingest_fn = getattr(self.context_manager, "ingest_tool_outcome", None)
-                if callable(ingest_fn):
+                if self.context_manager is not None:
                     try:
-                        ingest_fn(
+                        self._ingest_outcome_into_context_manager(
                             step=budget.steps_used,
                             call=call,
                             canonical_args_sha256=call_args_sha,
                             outcome=outcome,
+                            task=task,
                         )
                     except Exception as exc:
                         if _is_simulated_crash(exc):
@@ -1169,35 +1618,6 @@ class AgentRuntime:
             pre_approval_checked=pre_approval_checked,
         )
 
-    def _record_denied_approval_outcome(
-        self,
-        *,
-        step: int,
-        call: ToolCall,
-        call_args_sha: str,
-        diagnostic_code: str,
-        duration_ms: float,
-    ) -> None:
-        red_out, out_sha, out_trunc = _prepare_m7_tool_output(
-            {"denied_reason": diagnostic_code}, self.state_store.explicit_secrets
-        )
-        self.state_store.append_trace(
-            "tool_outcome",
-            {
-                "step": step,
-                "call_id": call.call_id,
-                "tool_name": call.tool_name,
-                "canonical_args_sha256": call_args_sha,
-                "status": "DENIED",
-                "error_code": diagnostic_code,
-                "redacted_output": red_out,
-                "output_sha256": out_sha,
-                "output_truncated": out_trunc,
-                "side_effect_id": call.side_effect_id,
-                "duration_ms": duration_ms,
-            },
-        )
-
     def _write_initial_metadata(self, task: TaskSpec, started_epoch: float) -> None:
         self.state_store.append_trace(
             "run_metadata",
@@ -1230,10 +1650,11 @@ class AgentRuntime:
         pre_approval_checked: bool,
     ) -> TaskExecutionResult:
         trace_before_ver = self.state_store.read_trace()
-        if self.audit_verifier is not None:
-            acct = self.audit_verifier.reconstruct_tool_call_accounting(trace_before_ver, task.category)
+        reconstruct_fn = getattr(self.audit_verifier, "reconstruct_tool_call_accounting", None)
+        if callable(reconstruct_fn):
+            acct = reconstruct_fn(trace_before_ver, task.category)
         else:
-            acct = _fallback_tool_call_accounting(trace_before_ver, task.category)
+            acct = _reconstruct_runtime_tool_accounting(trace_before_ver, task.category)
 
         gateway_writes = int(getattr(self.gateway, "write_tool_calls", 0))
         durable_writes = max(gateway_writes, int(acct.get("mutating_allowed_calls", 0)))
@@ -1420,4 +1841,9 @@ class AgentRuntime:
         return result
 
 
-__all__ = ["AgentRuntime"]
+__all__ = [
+    "AgentRuntime",
+    "PreservedRecoveryState",
+    "canonical_json_bytes",
+    "canonical_sha256",
+]

@@ -106,7 +106,8 @@ _INTERFACE_REALIZATION_TARGETS: dict[str, _BindingTargetSpec] = {
         ),
         compatibility_notes=(
             "Closed 9-state / 22-transition FSM and 9-step deterministic loop; "
-            "integrated with real A04 StateStoreWAL via RuntimeStateStoreBridge (see INT01-DEF-01/03/06)."
+            "P05-IC01-A01 converged directly onto raw A04 StateStoreWAL & ContextManager "
+            "(INT01-DEF-01/02/03/05/06/07 fixed at source)."
         ),
     ),
     "A01.ModelAdapterBoundary": _BindingTargetSpec(
@@ -348,8 +349,8 @@ _INTERFACE_REALIZATION_TARGETS: dict[str, _BindingTargetSpec] = {
             "src/omega_agent/context/exceptions.py",
         ),
         compatibility_notes=(
-            "IC01-HIST-02 remains CANDIDATE; wired to AgentRuntime via RuntimeContextManagerAdapter "
-            "bridging signature differences (INT01-DEF-02)."
+            "IC01-HIST-02 remains CANDIDATE; wired directly into AgentRuntime after P05-IC01-A01 "
+            "source convergence (INT01-DEF-02)."
         ),
     ),
     "A04.StateStoreWALContract": _BindingTargetSpec(
