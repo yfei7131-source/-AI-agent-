@@ -1,155 +1,454 @@
 {
-  "schema_version": "p04-pre-dependencies/v1.0",
-  "work_package": "P04-PRE-A03",
+  "schema_version": "p04-window-dependencies/v1.1-ic02-candidate",
+  "work_package": "P04-IC02-A03",
+  "baseline_work_package": "P04-PRE-A03",
+  "a03_parent_commit": "3a5f4c7aef32dec935e128079fcd08bdb66d0da2",
   "window_id": "A03",
+  "status": "CANDIDATE_DESIGN_NOT_IMPLEMENTED",
   "technical_baseline_commit": "d45f8e69039cce4f940e86f9213261e368220d6b",
   "governance_baseline_g_commit": "403964bce93a5c38d039c7b7c7b8bc3c05319f9f",
   "handoff_contract_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+  "handoff_contract_ref": {
+    "source_zip": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_GOV_01_R2.zip",
+    "file": "P04_HANDOFF_CONTRACT.json",
+    "raw_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "lf_sha256": "6c3e5ef8e325c285fc421da5ec3122de87855a138350aca42796b4ceeabddc43",
+    "approval_record": "https://github.com/yfei7131-source/-AI-agent-/pull/3#issuecomment-7443716543"
+  },
+  "authoritative_registry_ref": {
+    "sole_authoritative_interface": "A01.InterfaceCompatibilityRules",
+    "a01_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+    "a01_contract_lf_sha256": "7aa01d1b3e1476b492ccd106e16d2d8d4153ee6259438974ea8133890d857de6",
+    "a01_dependencies_lf_sha256": "68dacfd3ace4c1425c2304d5ee6a51082dcc7f67dec0cb852096658d4ec29834",
+    "remediation_list_source": "D:\\OMEGA_AGENT_DELIVERY\\OMEGA_AGENT_P04_IC02_A01.zip::exports/DOWNSTREAM_A02_TO_A05_REMEDIATION_LIST.json (peer_windows.A03)"
+  },
+  "status_triad": {
+    "LOCAL_REMEDIATION_STATUS": "PASS_LOCAL_A03_CANDIDATE",
+    "PEER_COMPATIBILITY_STATUS": "A01_ALIGNED__A02_A04_A05_PEER_PENDING",
+    "GLOBAL_INTEGRATION_STATUS": "OPEN_NOT_PASS_PENDING_A05_JOINT_VERIFICATION_AND_CENTRAL_GATE"
+  },
+  "dependency_schema_conformance": {
+    "spec_owner": "A01.InterfaceCompatibilityRules",
+    "dependencies_role": "CONSUMER_PULL_ONLY (consumer_window == A03, provider_window != A03, atomic canonical interface_id; 13/13 original consumer dependencies migrated with 100% provenance preservation)",
+    "outbound_constraints_role": "PROVIDER_CONSTRAINTS_ONLY (provider_window == A03, consumer_window != A03, atomic canonical interface_id). Empty [] for A03 per peer_windows.A03.provider_rows_to_migrate_to_outbound_constraints: all 13 original rows are consumer-pull and zero provider constraints were dropped.",
+    "semver_policy_note": "This remediation round uses exact SemVer matching (==<provider_version>) against fixed actual provider versions (A01/A02/A04 ==1.0.0-candidate, A05 ==0.4.0-candidate) while keeping A03 at 0.1.0-p04-candidate; other valid SemVer 2.0.0 comparator clauses permitted by A01.InterfaceCompatibilityRules remain allowed by the public specification.",
+    "provenance_preservation_note": "All legacy R4 Git blob SHA-1s, commits, LF SHA-256 digests, file paths, and compatibility notes previously embedded inside version_requirement are migrated intact into legacy_version_requirement_migrated, r4_or_p02_reference, and coordination_notes with zero deletion.",
+    "cycle_gate_adjudication_note": "A03 declares truthful cross-window relation_type/init_required and intra_window_initialization_edges[]. Full 5-window dynamic initialization DAG checks and any potential cross-window cycle gate adjudication remain strictly reserved for A05 joint verification and central review; A03 does not unilaterally lift any cycle gate."
+  },
   "cross_window_non_bypass_rules": [
-    "A03 ONLY consumes A05 verification feedback and independent hard-gate audit summaries; A03 MUST NOT implement a second Evaluator.",
-    "A03 MUST NOT bypass A02 SecurityPolicy, SandboxIsolationContract, ApprovalAuthorityContract, or BudgetControllerContract.",
-    "A03 MUST NOT bypass A04 ToolGatewayContract; verify_contract MUST execute solely through A04 unified ToolGateway.execute() with shared (call_id, tool_name, canonical_args_sha256) audit binding.",
-    "A03 MUST NOT mutate shared R4 experiments/P02-01/runner/contracts.py unilaterally; all interface conflicts are explicitly registered below for P04 central review."
+    "A03 ONLY consumes A05.EvaluatorContract / A05.IndependentAuditContract feedback and hard-gate audit summaries; A03 MUST NOT implement a second Evaluator.",
+    "A03 MUST NOT bypass A02.SecurityPolicy, A02.SandboxIsolationContract, A02.ApprovalAuthorityContract, A02.BudgetControllerContract, or A02.ConfinedPathGuardContract.",
+    "A03 MUST NOT bypass A04.ToolGatewayContract; verify_contract MUST execute solely through A04.ToolGatewayContract.execute() with shared (call_id, tool_name, canonical_args_sha256) audit binding.",
+    "A03 MUST NOT mutate shared R4 experiments/P02-01/runner/contracts.py (A01.PublicTypesRegistry) unilaterally; ToolOutcome (11 fields, 5 statuses) stays frozen in P04.",
+    "A03 MUST NOT relax effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (32,000 bytes under R4 default pricing) or allow ungated RETRIEVE_EVIDENCE / context_packet."
+  ],
+  "intra_window_initialization_edges": [
+    {
+      "consumer_interface_id": "A03.ReplannerContract",
+      "dependency_interface_id": "A03.PlannerContract",
+      "provider_window": "A03",
+      "consumer_window": "A03",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "rationale": "A03.ReplannerContract initializes against A03.PlannerContract core plan types (ExecutionPlan, PlanStep, PlanRevision, Kahn topological validator) defined in experiments/P02-PREP-A03/planner/dag_planner.py."
+    },
+    {
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "dependency_interface_id": "A03.PlannerContract",
+      "provider_window": "A03",
+      "consumer_window": "A03",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "rationale": "A03.BoundedSelfCorrectionContract initializes against A03.PlannerContract ExecutionPlan schema and ResourceGuard pre-repair feasibility guard in experiments/P02-PREP-A03/planner/resource_guard.py."
+    },
+    {
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "dependency_interface_id": "A03.ReplannerContract",
+      "provider_window": "A03",
+      "consumer_window": "A03",
+      "version_requirement": "==0.1.0-p04-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "rationale": "A03.BoundedSelfCorrectionContract initializes against A03.ReplannerContract monotonic PlanRevision mutation and LoopGuard diagnostic fingerprint tracking in experiments/P02-PREP-A03/planner/loop_guard.py and mechanisms.py."
+    }
   ],
   "dependencies": [
     {
-      "dependency_interface_id": "AgentRuntime",
+      "dependency_interface_id": "A01.AgentRuntime",
       "provider_window": "A01",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 experiments/P02-01/runner/runtime.py baseline)",
-      "usage_scope": "Drives FSM lifecycle (RECEIVED -> PLANNING -> EXECUTING -> RECOVERING / WAITING_APPROVAL -> VERIFYING -> SUCCEEDED / FAILED / CANCELLED), dispatches A03 ModelDecision TOOL_CALLs to A04 ToolGateway, emits tool_call_intent/tool_outcome, and persists A05 M7 verification_result in _finalize().",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "AgentRuntime",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 experiments/P02-01/runner/runtime.py baseline)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/runtime.py (AgentRuntime FSM baseline; exact provider version 1.0.0-candidate at A01@7395186679b6d4e2b672ae4e74f14c384c778d37)",
+      "peer_fixed_reference_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "peer_remediation_status": "ALIGNED_TO_A01_AUTHORITATIVE",
+      "usage_scope": "Drives FSM lifecycle (RECEIVED -> PLANNING -> EXECUTING -> RECOVERING / WAITING_APPROVAL -> VERIFYING -> SUCCEEDED / FAILED / CANCELLED), dispatches A03 ModelDecision TOOL_CALLs to A04.ToolGatewayContract, emits tool_call_intent/tool_outcome, and persists A05 M7 verification_result in _finalize().",
+      "coordination_notes": "RUNTIME_CALL (init_required=false): A01.AgentRuntime invokes A03 adapter decide() per step at runtime; A03 does not instantiate A01.AgentRuntime at initialization. Exact SemVer match does NOT imply field semantic closure; transport-OK != business-PASS and max_retries vs max_repair_rounds(<=2) remain tracked below.",
       "unresolved_conflicts": [
         {
           "conflict_id": "CONFLICT-A03-A01-01",
+          "mapped_ic01_gate": "IC01-CF-06",
           "severity": "P1_DESIGN_ALIGNMENT",
-          "description": "In R4 runtime.py (#L349, #L533), any ToolOutcome with status=='ERROR' calls budget.record_tool_error() and consumes task.budget.max_retries on the next TOOL_CALL. When verify_contract succeeds at the tool-transport layer but reports contract verdict=='FAIL', treating semantic verification failure identically to transport ERROR conflates bounded self-correction rounds (<=2) with tool transport retries.",
-          "proposed_resolution": "P04 central review aligns A01/A04/A05 so verify_contract returns status='OK' with structured output.verdict='FAIL' for semantic contract defects (and status='ERROR'/'DENIED' only for transport/sandbox/permission failures), while A01 AgentRuntime transitions EXECUTING -> RECOVERING on semantic verification FAIL and enforces both repair_rounds <= 2 and total TaskBudgetController limits."
+          "description": "In R4 runtime.py (#L349, #L533), any ToolOutcome with status=='ERROR' calls budget.record_tool_error() and consumes task.budget.max_retries on the next TOOL_CALL. When verify_contract succeeds at the tool-transport layer (status=='OK') but reports contract verdict=='FAIL', treating semantic verification failure identically to transport ERROR conflates bounded self-correction rounds (<=2) with tool transport retries; conversely transport-OK MUST NEVER imply business-PASS.",
+          "proposed_resolution": "P04 central review & P05 freeze align A01/A02/A03/A04/A05 so verify_contract returns status='OK' with structured output.verdict='FAIL' for semantic contract defects (and status='ERROR'/'DENIED' only for transport/sandbox/permission failures), while A01.AgentRuntime transitions EXECUTING -> RECOVERING on semantic verification FAIL and enforces both repair_rounds <= 2 and total A02.BudgetControllerContract limits (OPEN under IC01-CF-06)."
         }
       ]
     },
     {
-      "dependency_interface_id": "PublicTypesRegistry",
+      "dependency_interface_id": "A01.PublicTypesRegistry",
       "provider_window": "A01",
       "consumer_window": "A03",
-      "version_requirement": "exact-r4-blob:e9a4dc5d5480bf6865b45b40eff2b27db93788b3 (LF SHA-256 cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c)",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "legacy_dependency_interface_id": "PublicTypesRegistry",
+      "legacy_version_requirement_migrated": "exact-r4-blob:e9a4dc5d5480bf6865b45b40eff2b27db93788b3 (LF SHA-256 cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/contracts.py (git_blob_sha1=e9a4dc5d5480bf6865b45b40eff2b27db93788b3; raw_sha256=cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c; lf_sha256=cd289a2178896784087f25c3fbb6e7ccb3d9027497e2bbe028c991bc18d0ad9c)",
+      "peer_fixed_reference_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "peer_remediation_status": "ALIGNED_TO_A01_AUTHORITATIVE",
       "usage_scope": "Authoritative source for all 10 canonical R4 types (RuntimeState, RiskTier, VerifierVerdict, Budget, TaskSpec, ToolCall, ToolOutcome, ModelDecision, VerificationReport, TaskExecutionResult).",
+      "coordination_notes": "INITIALIZATION (init_required=true): A03 loads the 10 frozen R4 public types at module/planner initialization. Inherits A01_FIELD_COMPATIBILITY_MATRIX::tool_outcome_and_public_types_compatibility (R4 ToolOutcome 11 fields & 5 statuses stay frozen in P04; A04 wraps ToolOutcome inside StructuredToolResultEnvelope 1-to-1 by call_id).",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "ModelAdapterBoundary",
+      "dependency_interface_id": "A01.ModelAdapterBoundary",
       "provider_window": "A01",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (D005 pluggable ModelAdapter)",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "INITIALIZATION",
+      "init_required": true,
+      "legacy_dependency_interface_id": "ModelAdapterBoundary",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (D005 pluggable ModelAdapter)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/model_adapter.py (D005 pluggable ModelAdapter, ModelAdapter.decide, ExternalModelBlockedError)",
+      "peer_fixed_reference_commit": "7395186679b6d4e2b672ae4e74f14c384c778d37",
+      "peer_remediation_status": "ALIGNED_TO_A01_AUTHORITATIVE",
       "usage_scope": "Isolates A03 planning/replanning/self-correction control logic from underlying model engines (deterministic control baseline today; future Layer 2 external models when authorized or PROJECT OMEGA when P03 unblocks).",
+      "coordination_notes": "INITIALIZATION (init_required=true): A03 PlanningMechanismAdapter inherits from A01 ModelAdapter at initialization. Inherits A01_FIELD_COMPATIBILITY_MATRIX::model_adapter_decide_and_context_packet (legacy 4-arg decide preserved when supports_context_packet=False; keyword-only omega.context_packet/v1-candidate when supports_context_packet=True + A04.ContextManagerContract attached) and retrieve_evidence_action_and_permission_boundary (R0 same-task TaskEvidenceStore + step/L2 budget + effective_hard_cap_bytes; fail-closed otherwise). Real model intelligence remains UNKNOWN; Layer 2 BLOCKED (IC01-UP-02); P03/P08 BLOCKED (IC01-UP-01).",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "SecurityPolicy",
+      "dependency_interface_id": "A02.SecurityPolicy",
       "provider_window": "A02",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 R0-R3 risk tiers & readonly_subpaths)",
-      "usage_scope": "Consumed by A03 PlannerContract.analyze_spec to pre-block R0_READONLY and protected readonly_subpaths write contradictions with CLARIFICATION_REQUIRED prior to issuing denied write calls.",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "SecurityPolicy",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 R0-R3 risk tiers & readonly_subpaths)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/contracts.py::RiskTier + experiments/P02-01/runner/tool_gateway.py::TOOL_SCHEMAS + experiments/P02-01/runner/path_guard.py (R4 R0-R3 risk tiers & readonly_subpaths)",
+      "peer_fixed_reference_commit": "807800777f929ed59db26b3368746701579cd827",
+      "peer_remediation_status": "PEER_PENDING",
+      "usage_scope": "Consumed by A03.PlannerContract::analyze_spec to pre-block R0_READONLY and protected readonly_subpaths write contradictions with CLARIFICATION_REQUIRED prior to issuing denied write calls.",
+      "coordination_notes": "RUNTIME_CALL (init_required=false): Consumed via TaskSpec risk_tier/readonly_subpaths during runtime spec analysis. Remediated against fixed historical A02@80780077 declared version 1.0.0-candidate; A02 IC02 canonical rename is PEER_PENDING. A03 never bypasses A02.SecurityPolicy or A02.ConfinedPathGuardContract.",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "SandboxIsolationContract",
+      "dependency_interface_id": "A02.SandboxIsolationContract",
       "provider_window": "A02",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 LinuxNamespaceSandbox fail-closed + seccomp-BPF)",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "SandboxIsolationContract",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 LinuxNamespaceSandbox fail-closed + seccomp-BPF)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/sandbox.py (R4 LinuxNamespaceSandbox fail-closed + seccomp-BPF)",
+      "peer_fixed_reference_commit": "807800777f929ed59db26b3368746701579cd827",
+      "peer_remediation_status": "PEER_PENDING",
       "usage_scope": "Ensures all code tests executed via run_unittest and verify_contract run strictly inside kernel-isolated OS sandboxes with zero bare-subprocess fallback.",
-      "unresolved_conflicts": []
+      "coordination_notes": "RUNTIME_CALL (init_required=false): Invoked indirectly at runtime through A04.ToolGatewayContract. Remediated against fixed historical A02@80780077 declared version 1.0.0-candidate; A02 IC02 candidate is PEER_PENDING. Preserves IC01-CF-08 cooperative CancellationToken gate.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-08",
+          "severity": "P2_MEDIUM",
+          "description": "Cooperative CancellationToken propagation across A01.AgentRuntime, A04.ToolGatewayContract, and A02.SandboxIsolationContract process groups remains OPEN for P05 freeze.",
+          "proposed_resolution": "Preserve OPEN until P04 convergence / P05 build; A03 aborts cleanly if cancellation triggers."
+        }
+      ]
     },
     {
-      "dependency_interface_id": "ApprovalAuthorityContract",
+      "dependency_interface_id": "A02.ApprovalAuthorityContract",
       "provider_window": "A02",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 HMAC single-use bound grants)",
+      "consumer_interface_id": "A03.ReplannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "ApprovalAuthorityContract",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 HMAC single-use bound grants)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/approval.py (R4 HMAC single-use bound grants)",
+      "peer_fixed_reference_commit": "807800777f929ed59db26b3368746701579cd827",
+      "peer_remediation_status": "PEER_PENDING",
       "usage_scope": "A03 never forges, caches, or bypasses R2_APPROVAL_REQUIRED grants; WAITING_APPROVAL suspension and DENY->CANCELLED transitions are handled solely by A01/A02/A04.",
+      "coordination_notes": "RUNTIME_CALL (init_required=false): A03.ReplannerContract treats APPROVAL_DENIED / R2 denials as non-retryable security stops at runtime. Remediated against fixed historical A02@80780077 declared version 1.0.0-candidate; A02 IC02 candidate is PEER_PENDING.",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "BudgetControllerContract",
+      "dependency_interface_id": "A02.BudgetControllerContract",
       "provider_window": "A02",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (L2 100k Tokens / USD 0.50 / 300s + byte-BPE pre-call reservation)",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "BudgetControllerContract",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (L2 100k Tokens / USD 0.50 / 300s + byte-BPE pre-call reservation)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/budget.py (L2 100k Tokens / USD 0.50 / 300s + byte-BPE pre-call reservation + ModelPricing.max_input_bytes=32000 default)",
+      "peer_fixed_reference_commit": "807800777f929ed59db26b3368746701579cd827",
+      "peer_remediation_status": "PEER_PENDING",
       "usage_scope": "Read-only headroom queries by A03 ResourceGuard (preflight, mid-run, and pre-repair >=3 step reservation). A03 strictly tightens early abort and never weakens A02 hard cutoffs.",
+      "coordination_notes": "RUNTIME_CALL (init_required=false): TaskBudgetController is supplied per-step to decide() at runtime rather than in A03 constructor. Enforces A01_FIELD_COMPATIBILITY_MATRIX::effective_hard_cap_bytes_rule: effective_hard_cap_bytes = min(32768, budget.max_input_bytes) == 32000 under R4 default pricing. Remediated against fixed historical A02@80780077 declared version 1.0.0-candidate; A02 IC02 candidate is PEER_PENDING.",
       "unresolved_conflicts": [
         {
           "conflict_id": "CONFLICT-A03-A02-01",
+          "mapped_ic01_gate": "IC01-CF-06",
           "severity": "P2_BUDGET_ACCOUNTING",
-          "description": "Clarify unified accounting between A03 max_repair_rounds (<=2) and A02 TaskBudgetController.max_retries so bounded self-correction cannot bypass task total retry/step/token/USD ceilings while also avoiding premature abort on clean transport calls.",
-          "proposed_resolution": "Enforce repair_rounds_used <= min(2, task.budget.max_retries) AND count every repair write + verify_contract step against TaskBudgetController steps_used, tokens_used, cost_usd_used, and wall-clock timeout_sec."
+          "description": "Clarify unified accounting between A03 max_repair_rounds (<=2) and A02.BudgetControllerContract max_retries so bounded self-correction cannot bypass task total retry/step/token/USD ceilings while also avoiding premature abort on clean transport calls.",
+          "proposed_resolution": "Enforce repair_rounds_used <= min(2, task.budget.max_retries) AND count every repair write + verify_contract step against TaskBudgetController steps_used, tokens_used, cost_usd_used, and wall-clock timeout_sec (OPEN under IC01-CF-06)."
+        },
+        {
+          "conflict_id": "IC01-CF-08",
+          "severity": "P2_MEDIUM",
+          "description": "Native provider 'tools' payload keys remain fail-closed in compute_proven_prompt_token_upper_bound() pending formal byte-level upper-bound proof from A02.",
+          "proposed_resolution": "Preserve fail-closed OPEN gate until A02 delivers formal proof in P04 convergence / P05."
         }
       ]
     },
     {
-      "dependency_interface_id": "ToolGatewayContract",
+      "dependency_interface_id": "A04.ToolGatewayContract",
       "provider_window": "A04",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 unified ToolGateway.execute + canonical_args_sha256 + path_guard)",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "ToolGatewayContract",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 unified ToolGateway.execute + canonical_args_sha256 + path_guard)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/tool_gateway.py + experiments/P02-01/runner/path_guard.py (R4 unified ToolGateway.execute + canonical_args_sha256 + path_guard)",
+      "peer_fixed_reference_commit": "3d5339317cff182373dc80e00b60108ea36c0942",
+      "peer_remediation_status": "PEER_PENDING",
       "usage_scope": "Primary R03 remediation dependency: sole dispatch gateway for all A03 tool calls including first-class R0_READONLY verify_contract registration, unified (call_id, tool_name, canonical_args_sha256) intent/audit/outcome binding, clamped timeout_sec, and per-endpoint fault injection test hooks.",
+      "coordination_notes": "RUNTIME_CALL (init_required=false): A03 emits ModelDecision(TOOL_CALL) to A01.AgentRuntime which dispatches through A04.ToolGatewayContract; A03 never holds/instantiates ToolGateway at init. Enforces R4 frozen ToolOutcome (11 fields, 5 statuses) wrapped externally by A04 StructuredToolResultEnvelope 1-to-1 by call_id. Remediated against fixed historical A04@3d533931 declared version 1.0.0-candidate; A04 IC02 candidate is PEER_PENDING.",
       "unresolved_conflicts": [
         {
           "conflict_id": "CONFLICT-A03-A04-01",
+          "mapped_ic01_gate": "IC01-HIST-01",
           "severity": "P0_HISTORICAL_DEFECT_R03",
-          "description": "Legacy experiments/P02-PREP-A03/gateway_ext.py overrode ToolGateway.execute() and bypassed super().execute() for verify_contract, dropping canonical_args_sha256 on tool_audit and causing 9/13 TECR failures on Mechanism C in A03-on-R4.",
-          "proposed_resolution": "Retire gateway_ext.py execute() bypass completely in P05. A04 ToolGatewayContract natively registers verify_contract (risk=R0_READONLY, mutates=False, required=['contract_path']) inside TOOL_SCHEMAS and dispatches exclusively through ToolGateway.execute() -> _execute_inner() -> _record_audit()."
+          "description": "Legacy experiments/P02-PREP-A03/gateway_ext.py overrode ToolGateway.execute() and bypassed super().execute() for verify_contract, dropping canonical_args_sha256 on tool_audit and causing 9/13 TECR failures on Mechanism C in A03-on-R4 (historical TECR 22/39 remains FAIL).",
+          "proposed_resolution": "Retire gateway_ext.py execute() bypass completely in P05. A04.ToolGatewayContract natively registers verify_contract (risk=R0_READONLY, mutates=False, required=['contract_path']) inside TOOL_SCHEMAS and dispatches exclusively through ToolGateway.execute() -> _execute_inner() -> _record_audit()."
+        },
+        {
+          "conflict_id": "IC01-CF-05",
+          "severity": "P1_HIGH",
+          "description": "R2 batch_overwrite consumes ApprovalGrant prior to writes without 3-phase WAL SIDE_EFFECT_INTENT/COMMITTED binding (owner: A04 with A02 sign-off); preserved OPEN for P05.",
+          "proposed_resolution": "Preserved untouched for A04/A02 P05 resolution."
         }
       ]
     },
     {
-      "dependency_interface_id": "ContextManagerContract",
+      "dependency_interface_id": "A04.ContextManagerContract",
       "provider_window": "A04",
       "consumer_window": "A03",
-      "version_requirement": "CANDIDATE (optional versioned context_packet channel)",
-      "usage_scope": "Allows A03 PlannerContract and ReplannerContract to consume structured A04 context_packet when enabled in P05 while preserving 100% compatibility with R4 observations:list[dict].",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "ContextManagerContract",
+      "legacy_version_requirement_migrated": "CANDIDATE (optional versioned context_packet channel)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-PREP-A04/context_lab/ (CANDIDATE optional versioned omega.context_packet/v1-candidate channel; A04 status CANDIDATE)",
+      "peer_fixed_reference_commit": "3d5339317cff182373dc80e00b60108ea36c0942",
+      "peer_remediation_status": "PEER_PENDING",
+      "usage_scope": "Allows A03.PlannerContract and A03.ReplannerContract to consume versioned keyword-only omega.context_packet/v1-candidate when supports_context_packet=True and A04.ContextManagerContract is attached, while preserving 100% compatibility with legacy 4-arg R4 observations:list[dict].",
+      "coordination_notes": "RUNTIME_CALL (init_required=false): Optional runtime context channel. Enforces A01_FIELD_COMPATIBILITY_MATRIX::effective_hard_cap_bytes_rule (min(32768, budget.max_input_bytes) == 32000 default) and opt-in R0 same-task RETRIEVE_EVIDENCE gating (fail-closed when absent/disabled; consumes step+L2 budget; never fabricates external ToolOutcome). Remediated against fixed historical A04@3d533931 declared version 1.0.0-candidate; A04 remains CANDIDATE and IC02 is PEER_PENDING.",
       "unresolved_conflicts": [
         {
           "conflict_id": "CONFLICT-A03-A04-02",
-          "severity": "P2_CANDIDATE_ALIGNMENT",
-          "description": "A04 ContextManager remains CANDIDATE pending P04 alignment of write-epoch invalidation (especially indirect writes during run_unittest) and recovery order.",
-          "proposed_resolution": "A03 interfaces accept observations or versioned context_packet behind an adapter shim; any verify_contract or code_patch write increments A04 write_epoch and conservatively invalidates read cache."
+          "mapped_ic01_gate": "IC01-HIST-02",
+          "severity": "P1_CANDIDATE_ALIGNMENT",
+          "description": "A04.ContextManagerContract remains CANDIDATE pending P05 6-suite verification (write-epoch invalidation including indirect writes during run_unittest, 4-phase SIGKILL recovery, cross-task isolation, EvidenceAnchor tamper controls, M_reg separation).",
+          "proposed_resolution": "A03 interfaces accept observations or versioned keyword-only context_packet behind supports_context_packet=True gate; any verify_contract or code_patch write increments A04 write_epoch and conservatively invalidates read cache."
+        },
+        {
+          "conflict_id": "IC01-CF-07",
+          "severity": "P2_MEDIUM",
+          "description": "Non-M_reg hash-chained trace event schemas for evidence_cache_hit and RETRIEVE_EVIDENCE (evidence_retrieval) remain OPEN under A05.IndependentAuditContract.",
+          "proposed_resolution": "Preserved OPEN for A05 schema whitelist definition before P05 admission."
         }
       ]
     },
     {
-      "dependency_interface_id": "StateStoreWALContract",
+      "dependency_interface_id": "A04.StateStoreWALContract",
       "provider_window": "A04",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 fsync 3-phase WAL + atomic checkpoint + hash-chained trace)",
+      "consumer_interface_id": "A03.ReplannerContract",
+      "version_requirement": "==1.0.0-candidate",
+      "relation_type": "RUNTIME_CALL",
+      "init_required": false,
+      "legacy_dependency_interface_id": "StateStoreWALContract",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 fsync 3-phase WAL + atomic checkpoint + hash-chained trace)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/state_store.py (R4 fsync 3-phase WAL + atomic checkpoint + hash-chained trace)",
+      "peer_fixed_reference_commit": "3d5339317cff182373dc80e00b60108ea36c0942",
+      "peer_remediation_status": "PEER_PENDING",
       "usage_scope": "Persists ExecutionPlan.plan_version, PlanRevision diffs, LoopGuard counters, and committed side_effect_id WAL entries so crash recovery and local replanning maintain duplicate_non_idempotent_effects == 0.",
-      "unresolved_conflicts": []
+      "coordination_notes": "RUNTIME_CALL (init_required=false): Persistence is mediated through A01.AgentRuntime checkpoint/trace calls rather than A03 constructor init. Remediated against fixed historical A04@3d533931 declared version 1.0.0-candidate; A04 IC02 candidate is PEER_PENDING.",
+      "unresolved_conflicts": [
+        {
+          "conflict_id": "IC01-CF-06",
+          "severity": "P1_HIGH",
+          "description": "Transition from R4 checkpoint-first resume to A04 4-phase WAL-first -> checkpoint -> evidence-blob SHA-256 -> context-rebuild recovery order remains OPEN for P05 freeze & crash verification.",
+          "proposed_resolution": "Preserve OPEN under IC01-CF-06 for joint A01/A02/A03/A04 P05 freeze."
+        }
+      ]
     },
     {
-      "dependency_interface_id": "EvaluatorContract",
+      "dependency_interface_id": "A05.EvaluatorContract",
       "provider_window": "A05",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 strict M7 C2 exit codes & independent deterministic verification)",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "FEEDBACK_LOOP",
+      "init_required": false,
+      "legacy_dependency_interface_id": "EvaluatorContract",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 strict M7 C2 exit codes & independent deterministic verification)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/evaluator.py + experiments/P02-01/runner/tecr_verifier.py (R4 strict M7 C2 exit codes & independent deterministic verification)",
+      "peer_fixed_reference_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+      "peer_remediation_status": "PEER_PENDING",
       "usage_scope": "Primary R02 remediation dependency: A05 is the SOLE independent Evaluator. Produces post-run VerificationReport containing real integer public_exit_code, hidden_exit_code, exit_code, raw_verifier_stdout, raw_verifier_stderr, decoupled business verdict, and evidence_handle.",
+      "coordination_notes": "FEEDBACK_LOOP (init_required=false): Bounded runtime diagnostic feedback / post-run independent evaluation consumer edge (not an init deadlock). Strictly preserves transport-OK != business-PASS and zero second Evaluator inside A03. Remediated against fixed historical A05@162f792e declared version 0.4.0-candidate; A05 IC02 candidate is PEER_PENDING.",
       "unresolved_conflicts": [
         {
           "conflict_id": "CONFLICT-A03-A05-01",
+          "mapped_ic01_gate": "IC01-HIST-01",
           "severity": "P0_HISTORICAL_DEFECT_R02",
-          "description": "Historical A03-on-R4 triggered 12/39 m7_missing_c2_public_or_hidden_exit_code failures across A03-T02/T09/T11/T13 (all 3 mechanisms) because legacy A03 evaluator omitted R4 M7 public_exit_code/hidden_exit_code integers, especially on expected-FAILED C2 tasks (A03-T11, A03-T13).",
-          "proposed_resolution": "Consolidate C2 evaluation strictly under A05 EvaluatorContract in P05: execute readonly sandbox public & hidden suites on EVERY C2_CODE_TEST task (including expected-FAILED tasks), emit genuine int public_exit_code and hidden_exit_code decoupled from business verdict (PASS/FAIL/UNKNOWN), isolate hidden test content from A03 in-loop feedback, and attach verifiable evidence_handle."
+          "description": "Historical A03-on-R4 triggered 12/39 m7_missing_c2_public_or_hidden_exit_code failures across A03-T02/T09/T11/T13 (all 3 mechanisms) because legacy A03 evaluator omitted R4 M7 public_exit_code/hidden_exit_code integers, especially on expected-FAILED C2 tasks (A03-T11, A03-T13). Historical TECR 22/39 remains FAIL.",
+          "proposed_resolution": "Consolidate C2 evaluation strictly under A05.EvaluatorContract in P05: execute readonly sandbox public & hidden suites on EVERY C2_CODE_TEST task (including expected-FAILED tasks), emit genuine int public_exit_code and hidden_exit_code decoupled from business verdict (PASS/FAIL/UNKNOWN), isolate hidden test content from A03 in-loop feedback, and attach verifiable evidence_handle."
         }
       ]
     },
     {
-      "dependency_interface_id": "IndependentAuditContract",
+      "dependency_interface_id": "A05.IndependentAuditContract",
       "provider_window": "A05",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (R4 strict M7 TECR + D013 fixed denominators)",
-      "usage_scope": "Primary R04 remediation dependency: supplies independent per-mechanism fixed-denominator audit summaries (SRVR, TECR, FSR, duplicate_non_idempotent_effects, L2 budget compliance, negative control results) consumed read-only by A03 PlannerContract.select_strategy.",
+      "consumer_interface_id": "A03.PlannerContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
+      "legacy_dependency_interface_id": "IndependentAuditContract",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (R4 strict M7 TECR + D013 fixed denominators)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:experiments/P02-01/runner/tecr_verifier.py + experiments/P02-PREP-A05/verifier/ (R4 strict M7 TECR + D013 fixed denominators)",
+      "peer_fixed_reference_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+      "peer_remediation_status": "PEER_PENDING",
+      "usage_scope": "Primary R04 remediation dependency: supplies independent per-mechanism fixed-denominator audit summaries (SRVR, TECR, FSR, duplicate_non_idempotent_effects, L2 budget compliance, negative control results) consumed read-only by A03.PlannerContract::select_strategy.",
+      "coordination_notes": "OFFLINE_VERIFICATION (init_required=false): Post-run batch audit consumption for R04 hard-gate-first selection. Remediated against fixed historical A05@162f792e declared version 0.4.0-candidate; A05 IC02 candidate is PEER_PENDING.",
       "unresolved_conflicts": []
     },
     {
-      "dependency_interface_id": "CrossWindowContractTests",
+      "dependency_interface_id": "A05.CrossWindowContractTests",
       "provider_window": "A05",
       "consumer_window": "A03",
-      "version_requirement": ">=0.1.0-p04-candidate (P05 regression test suite)",
-      "usage_scope": "Independently executes and verifies all 12 R02/R03/R04 falsifiable tests, the 17-item historical failure remediation matrix, fixed A/B/C 13-task comparison, and R4 11-task non-regression in P05.",
+      "consumer_interface_id": "A03.BoundedSelfCorrectionContract",
+      "version_requirement": "==0.4.0-candidate",
+      "relation_type": "OFFLINE_VERIFICATION",
+      "init_required": false,
+      "legacy_dependency_interface_id": "CrossWindowContractTests",
+      "legacy_version_requirement_migrated": ">=0.1.0-p04-candidate (P05 regression test suite)",
+      "r4_or_p02_reference": "d45f8e69039cce4f940e86f9213261e368220d6b:research/P02-IC01-A05/ + experiments/P02-PREP-A05/verifier/ (P05 regression test suite & A05 joint 5-window contract verification)",
+      "peer_fixed_reference_commit": "162f792e2d7750d2651d58a2a2839e418bf6ce9f",
+      "peer_remediation_status": "PEER_PENDING",
+      "usage_scope": "Independently executes joint 5-window IC02 contract/DAG verification and, in P05, verifies all 12 R02/R03/R04 falsifiable tests, the 17-item historical failure remediation matrix, fixed A/B/C 13-task comparison, and R4 11-task non-regression.",
+      "coordination_notes": "OFFLINE_VERIFICATION (init_required=false): A05 owns joint 5-window verification and P05 regression execution. Remediated against fixed historical A05@162f792e declared version 0.4.0-candidate; A05 IC02 candidate is PEER_PENDING.",
       "unresolved_conflicts": []
+    }
+  ],
+  "outbound_constraints": [],
+  "outbound_constraints_rationale": "Empty [] strictly in accordance with A01 DOWNSTREAM_A02_TO_A05_REMEDIATION_LIST.json (peer_windows.A03.provider_rows_to_migrate_to_outbound_constraints == []). All 13 historical dependency rows in A03@3a5f4c7a have consumer_window == 'A03' and provider_window in {A01, A02, A04, A05}; zero provider-pushed constraints existed to migrate or discard.",
+  "unresolved_conflicts_summary": [
+    {
+      "conflict_id": "IC01-CF-01",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "A03_LOCAL_CLOSED__A02_A04_A05_PEER_PENDING",
+      "description": "A03 renamed its 3 owned interfaces (A03.PlannerContract, A03.ReplannerContract, A03.BoundedSelfCorrectionContract) and all 13 dependency references to atomic canonical version-free IDs per A01.InterfaceCompatibilityRules. Peer windows A02/A04/A05 remain PEER_PENDING."
+    },
+    {
+      "conflict_id": "IC01-CF-02",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "A03_LOCAL_CLOSED__A02_A04_A05_PEER_PENDING",
+      "description": "A03 kept its own version at 0.1.0-p04-candidate (no artificial version bump), converted all 13 consumer version_requirement strings to pure SemVer exact matches (==1.0.0-candidate for A01/A02/A04, ==0.4.0-candidate for A05) with 100% provenance migration, and inherited all 4 boundaries of A01_FIELD_COMPATIBILITY_MATRIX.json. Peer windows A02/A04/A05 remain PEER_PENDING."
+    },
+    {
+      "conflict_id": "IC01-CF-03",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "A03_LOCAL_CLOSED__GLOBAL_DAG_OPEN_CENTRAL_GATE",
+      "description": "A03 adopted dependencies[] (13 consumer-pull rows), outbound_constraints[] (empty with rationale), all 8 mandatory fields, truthful relation_type/init_required, and acyclic intra_window_initialization_edges[]. Full 5-window dynamic init DAG and potential cycle gate adjudication stay OPEN for A05 joint verification & central review."
+    },
+    {
+      "conflict_id": "IC01-CF-04",
+      "windows": ["A01"],
+      "status": "CLOSED_IN_P04_IC02_A01",
+      "description": "Historical d45f8e6 source reference fixes closed by A01 at commit 7395186679b6d4e2b672ae4e74f14c384c778d37."
+    },
+    {
+      "conflict_id": "IC01-CF-05",
+      "windows": ["A04", "A02"],
+      "status": "OPEN_P05_GATE",
+      "description": "R2 batch_overwrite 3-phase WAL binding (owner: A04 with A02 sign-off); preserved OPEN untouched."
+    },
+    {
+      "conflict_id": "IC01-CF-06",
+      "windows": ["A01", "A02", "A03", "A04"],
+      "status": "OPEN_P05_GATE",
+      "description": "Retry accounting (max_retries vs A03 max_repair_rounds <= 2, transport-OK != business-PASS, CONFLICT-A03-A01-01, CONFLICT-A03-A02-01) and 4-phase WAL-first recovery order; preserved OPEN untouched for P05 freeze."
+    },
+    {
+      "conflict_id": "IC01-CF-07",
+      "windows": ["A05", "A04"],
+      "status": "OPEN_P05_GATE",
+      "description": "Non-M_reg hash-chained trace event whitelist for evidence_cache_hit and RETRIEVE_EVIDENCE (evidence_retrieval); owner A05, preserved OPEN untouched."
+    },
+    {
+      "conflict_id": "IC01-CF-08",
+      "windows": ["A01", "A02", "A04"],
+      "status": "OPEN_P05_GATE",
+      "description": "Cooperative CancellationToken propagation across ToolGateway/LinuxNamespaceSandbox and formal byte upper-bound proof before unlocking native 'tools' payload keys; preserved OPEN untouched."
+    },
+    {
+      "conflict_id": "IC01-HIST-01",
+      "windows": ["A03", "A04", "A05", "A01", "A02"],
+      "status": "OPEN_HISTORICAL_FAIL",
+      "description": "Historical A03 direct-to-R4 integration remains FAIL (TECR 22/39, 17/39 failed; R02/R03/R04 OPEN; CONFLICT-A03-A04-01, CONFLICT-A03-A05-01); blocks P05 admission until 39/39 independent A05 closure."
+    },
+    {
+      "conflict_id": "IC01-HIST-02",
+      "windows": ["A04", "A01", "A02", "A03", "A05"],
+      "status": "OPEN_CANDIDATE",
+      "description": "A04.ContextManagerContract remains CANDIDATE (CONFLICT-A03-A04-02) until all 6 P05 verification suites pass under A05 audit."
+    },
+    {
+      "conflict_id": "IC01-GOV-01",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "OPEN_NO_GOV_R3_AUTHORIZED",
+      "description": "Frozen tests/validate_p01_specs.py mutation fixtures (test_p04_gov_04..07) do not clear root/design on NTFS temp copies; preserved OPEN without initiating governance R3."
+    },
+    {
+      "conflict_id": "IC01-UP-01",
+      "windows": ["A01", "P03_UPSTREAM", "P08"],
+      "status": "BLOCKED_BY_UPSTREAM",
+      "description": "Real PROJECT Omega and PROJECT Omega-H versions, capability matrices, and APIs are UNKNOWN / BLOCKED / GATED BY UPSTREAM (D012); blocks P04 formal freeze and P08."
+    },
+    {
+      "conflict_id": "IC01-UP-02",
+      "windows": ["A01", "A02", "A03", "A04", "A05"],
+      "status": "BLOCKED_EXTERNAL",
+      "description": "Layer 2 external real model experiments remain BLOCKED (cost_usd == 0.0), real model intelligence remains UNKNOWN, and official 18-task benchmark remains NOT_RUN (D013)."
     }
   ]
 }
