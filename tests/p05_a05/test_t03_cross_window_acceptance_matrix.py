@@ -503,8 +503,9 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
             self.assertIn("22/39", res["historical_status_preserved"])
 
     def test_a01_public_types_binding_epistemic_honesty_and_pinned_checkpoint_cf01(self) -> None:
-        """Verifies real A01 P05-A01-TYPES-READY CF-01 when OMEGA_A01_CONTRACTS_PATH is pinned; else honest fallback."""
+        """Verifies real A01 P05-A01-TYPES-READY CF-01 when OMEGA_A01_CONTRACTS_PATH or in-tree contracts.py is present; else honest fallback."""
         pinned = os.environ.get("OMEGA_A01_CONTRACTS_PATH")
+        in_tree_contracts = REPO_ROOT / "src" / "omega_agent" / "contracts.py"
         status = public_types_binding_status()
         if pinned:
             self.assertTrue(status["a01_types_ready_verified"])
@@ -512,6 +513,13 @@ class TestT03CrossWindowAcceptanceMatrix(unittest.TestCase):
             mod = load_a01_public_types_from_file(pinned)
             cf01 = verify_cf01_public_types_binding(mod)
             self.assertTrue(cf01["passed"], msg=f"CF-01 failed on pinned A01 contracts: {cf01['errors']}")
+            self.assertEqual(cf01["execution_status"], "EXECUTED_PASS")
+        elif in_tree_contracts.is_file():
+            self.assertTrue(status["a01_types_ready_verified"])
+            self.assertIn("A01", status["binding_mode"])
+            mod = load_a01_public_types_from_file(in_tree_contracts)
+            cf01 = verify_cf01_public_types_binding(mod)
+            self.assertTrue(cf01["passed"], msg=f"CF-01 failed on in-tree A01 contracts: {cf01['errors']}")
             self.assertEqual(cf01["execution_status"], "EXECUTED_PASS")
         else:
             self.assertFalse(status["a01_types_ready_verified"])

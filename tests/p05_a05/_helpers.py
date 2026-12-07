@@ -207,7 +207,9 @@ def build_clean_task_artifacts(
             tb.add(etype, edata, dt=0.05)
 
     # Pad or emit FINISH model_decision so len(model_decisions) == steps_executed
-    emitted_decisions = len(tcalls)
+    emitted_decisions = len(tcalls) + sum(
+        1 for et, _ in (extra_events_before_ver or []) if et == "model_decision"
+    )
     remaining_decisions = max(0, steps_executed - emitted_decisions)
     for idx in range(remaining_decisions):
         if idx == remaining_decisions - 1:

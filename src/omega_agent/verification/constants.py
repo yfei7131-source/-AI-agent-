@@ -213,8 +213,10 @@ SECRET_LEAK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 # --- Standard runtime trace event whitelist (exact 11 M7 events) + IC01-CF-07 non-M_reg whitelist ---
-# Unapproved event types (e.g., cancellation_requested, cancellation_signal, plan_revision) are
-# strictly rejected; cancellation MUST be carried on legal state_transition events (T06).
+# Unapproved event types (e.g., approval_request, cancellation_requested, cancellation_signal,
+# plan_revision) are strictly rejected; cancellation MUST be carried on legal state_transition events (T06).
+# Authority (GPT-04): design/P04-PRE-A04/CONTRACT.json::L638, design/P04-PRE-A05/CONTRACT.json::L389,
+# and experiments/P02-01/runner/tecr_verifier.py::L11-12 authorize ONLY these 11 M7 + 2 CF-07 events.
 STANDARD_TRACE_EVENT_TYPES: frozenset[str] = frozenset(
     {
         "run_metadata",
@@ -240,6 +242,27 @@ NON_M_REG_ALLOWED_TRACE_EVENTS: frozenset[str] = frozenset(
 
 ALL_WHITELISTED_TRACE_EVENT_TYPES: frozenset[str] = (
     STANDARD_TRACE_EVENT_TYPES | NON_M_REG_ALLOWED_TRACE_EVENTS
+)
+
+# GPT-04: Known unapproved trace event types observed in peer candidates that conflict with frozen contracts.
+# NEVER silently ignored or whitelisted without formal central contract amendment & re-freeze!
+UNAPPROVED_CONFLICTING_TRACE_EVENTS: dict[str, str] = {
+    "approval_request": (
+        "BLOCKED_FORMAL_CONTRACT_CONFLICT: 'approval_request' is NOT authorized in frozen "
+        "design/P04-PRE-A04/CONTRACT.json::L638 (11 M7 + 2 CF-07), design/P04-PRE-A05/CONTRACT.json::L389, "
+        "design/P04-PRE-A01/DESIGN.md::L134, or R4 experiments/P02-01/runner/{runtime,tool_gateway,tecr_verifier}.py; "
+        "in frozen contracts approval_request is solely a ToolOutcome payload field while the trace lifecycle is "
+        "tool_call_intent -> tool_audit(APPROVAL_REQUIRED) -> state_transition(WAITING_APPROVAL) -> approval_response."
+    ),
+}
+
+RETRIEVE_EVIDENCE_VALID_OUTCOME_PHASES: frozenset[str] = frozenset(
+    {
+        "SUCCESS",
+        "POST_CONSUMPTION_READ_FAILURE",
+        "ADMISSION_DENIED",
+        "UNCONSUMED",
+    }
 )
 
 RETRIEVE_EVIDENCE_REQUIRED_PERMISSION_TIER: str = "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY"
