@@ -467,19 +467,32 @@ class TestGPT04AndGPT05WithRealGR1PeersPOSIX(unittest.TestCase):
         self.assertEqual(real_bud.retrieve_evidence_steps_used, 1)
 
         # Path B (TEST_ONLY A01 caller observation simulation): caller consumes ONCE on real A02 controller,
-        # passes authentic before/after/delta to A04 -> A04 persists losslessly with ZERO extra step deduction!
+        # passes authentic R2/R3 before/after/delta + provenance to A04 -> A04 persists losslessly with ZERO extra step deduction!
         s_before = real_bud.steps_used
         r_before = real_bud.retrieve_evidence_steps_used
         real_bud.consume_retrieve_evidence_step(requested_slice_bytes=512)
         s_after = real_bud.steps_used
         r_after = real_bud.retrieve_evidence_steps_used
         caller_obs = {
+            "task_id": tid,
+            "decision_id": "dec_caller_2",
+            "evidence_id": eid,
+            "operation": "fetch_lines",
+            "controller_class": f"{type(real_bud).__module__}.{type(real_bud).__name__}",
+            "budget_observation_source": "external_caller_observation",
             "steps_used_before": s_before,
             "steps_used_after": s_after,
             "steps_used_delta": s_after - s_before,
+            "retrieve_evidence_steps_before": r_before,
+            "retrieve_evidence_steps_after": r_after,
+            "retrieve_evidence_steps_delta": r_after - r_before,
             "retrieve_evidence_steps_used_before": r_before,
             "retrieve_evidence_steps_used_after": r_after,
             "retrieve_evidence_steps_used_delta": r_after - r_before,
+            "consumption_attempted": True,
+            "consumption_outcome": "CONSUMED_PENDING_READ",
+            "retrieval_outcome": "CONSUMED_PENDING_READ",
+            "diagnostic_code": None,
         }
         sl_b = mgr.retrieve_evidence(
             "fetch_lines",
@@ -513,9 +526,17 @@ class TestGPT04AndGPT05WithRealGR1PeersPOSIX(unittest.TestCase):
         self.assertEqual(ev1["steps_used_before"], 0)
         self.assertEqual(ev1["steps_used_after"], 1)
         self.assertEqual(ev1["steps_used_delta"], 1)
+        self.assertEqual(ev1["retrieve_evidence_steps_before"], 0)
+        self.assertEqual(ev1["retrieve_evidence_steps_after"], 1)
+        self.assertEqual(ev1["retrieve_evidence_steps_delta"], 1)
         self.assertEqual(ev1["retrieve_evidence_steps_used_before"], 0)
         self.assertEqual(ev1["retrieve_evidence_steps_used_after"], 1)
         self.assertEqual(ev1["retrieve_evidence_steps_used_delta"], 1)
+        self.assertEqual(ev1["retrieval_outcome"], "SUCCESS")
+        self.assertEqual(ev1["controller_class"], "omega_agent.security.budget.TaskBudgetController")
+        self.assertEqual(ev1["budget_observation_source"], "A02_CONTROLLER_COUNTERS")
+        self.assertIs(ev1["consumption_attempted"], True)
+        self.assertEqual(ev1["consumption_outcome"], "CONSUMED_AND_READ_OK")
         self.assertIs(ev1["budget_observation_complete"], True)
         self.assertIs(ev1["step_consumed"], True)
 
@@ -529,12 +550,16 @@ class TestGPT04AndGPT05WithRealGR1PeersPOSIX(unittest.TestCase):
         self.assertEqual(ev2["retrieve_evidence_steps_used_before"], 1)
         self.assertEqual(ev2["retrieve_evidence_steps_used_after"], 2)
         self.assertEqual(ev2["retrieve_evidence_steps_used_delta"], 1)
+        self.assertEqual(ev2["retrieval_outcome"], "SUCCESS")
+        self.assertEqual(ev2["controller_class"], "omega_agent.security.budget.TaskBudgetController")
+        self.assertIs(ev2["consumption_attempted"], True)
+        self.assertEqual(ev2["consumption_outcome"], "CONSUMED_AND_READ_OK")
         self.assertEqual(ev2["budget_observation"]["observation_source"], "external_caller_observation")
         self.assertIs(ev2["budget_observation_complete"], True)
         self.assertIs(ev2["step_consumed"], True)
         self.assertEqual(ev2["permission_tier"], RETRIEVE_EVIDENCE_PERMISSION_TIER)
 
-        # Real G-R1 A05 non-M_reg audit passes with ZERO errors!
+        # Real G-R3 A05 non-M_reg audit passes with ZERO errors!
         a05_res = real_a05_audit_non_m_reg(
             events=events,
             task_id=tid,
@@ -544,7 +569,7 @@ class TestGPT04AndGPT05WithRealGR1PeersPOSIX(unittest.TestCase):
         self.assertTrue(a05_res["valid"], f"A05 CF-07 audit failed: {a05_res['errors']}")
         self.assertEqual(a05_res["errors"], [])
 
-        # Cancellation propagation still blocks RETRIEVE_EVIDENCE with 0 extra steps
+        # Cancellation propagation still blocks RETRIEVE_EVIDENCE with 0 extra steps and records UNCONSUMED state_transition
         ct = FixtureCancelToken(cancelled=True)
         with self.assertRaises(RetrieveEvidenceDeniedError) as c_ctx:
             mgr.retrieve_evidence(
@@ -560,6 +585,15 @@ class TestGPT04AndGPT05WithRealGR1PeersPOSIX(unittest.TestCase):
             )
         self.assertEqual(c_ctx.exception.error_code, "TASK_CANCELLED")
         self.assertEqual(real_bud.steps_used, 2)
+        events_after_cancel = _independent_recompute_trace_hash_chain(store.trace_path)
+        a05_after_cancel = real_a05_audit_non_m_reg(
+            events=events_after_cancel,
+            task_id=tid,
+            tool_outcomes=[e for e in events_after_cancel if e["event_type"] == "tool_outcome"],
+            max_input_bytes=32_000,
+        )
+        self.assertTrue(a05_after_cancel["valid"], f"A05 CF-07 audit after cancel failed: {a05_after_cancel['errors']}")
+        self.assertEqual(a05_after_cancel["errors"], [])
 
 
 if __name__ == "__main__":
