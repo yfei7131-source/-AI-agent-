@@ -19,6 +19,7 @@ from .auditor import (
     verify_audit_isolation_ast,
     verify_sha256_manifest,
 )
+from .budget_observer import IndependentBudgetControllerObserver
 from .classification import audit_blocked_batch_record, classify_batch_and_tasks
 from .constants import (
     CANONICAL_18_INTERFACES,
@@ -48,6 +49,7 @@ from .cross_window_harness import (
     verify_cf06_retry_accounting_and_crash_recovery,
     verify_cf07_non_m_reg_trace_audit,
     verify_cf08_cancellation_and_native_tools_proof,
+    verify_real_dependency_usage,
 )
 from .errors import (
     AuditIsolationViolationError,
@@ -124,6 +126,7 @@ __all__ = [
     "HIST02_6_SUITE_SPECS",
     "ImmutableGateTamperError",
     "IndependentAuditor",
+    "IndependentBudgetControllerObserver",
     "IndependentEvaluator",
     "IndependentSideEffectObserver",
     "L2_HARD_MAX_COST_USD",
@@ -182,6 +185,7 @@ __all__ = [
     "verify_cf06_retry_accounting_and_crash_recovery",
     "verify_cf07_non_m_reg_trace_audit",
     "verify_cf08_cancellation_and_native_tools_proof",
+    "verify_real_dependency_usage",
     "verify_preregistered_sample_identity",
     "verify_public_types_module",
     "verify_sha256_manifest",

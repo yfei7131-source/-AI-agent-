@@ -427,6 +427,7 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "excerpt_sha256": ex1,
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
+                            "retrieval_outcome": "SUCCESS",
                             "step_delta": 1,
                             "steps_used_before": 1,
                             "steps_used_after": 2,
@@ -453,6 +454,7 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "excerpt_sha256": ex2,
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
+                            "retrieval_outcome": "SUCCESS",
                             "step_delta": 1,  # Double-charged second fragment!
                             "steps_used_before": 2,
                             "steps_used_after": 3,
@@ -653,6 +655,7 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "source_byte_length": 2048,
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
+                            "retrieval_outcome": "SUCCESS",
                             "step_delta": 1,
                             "steps_used_before": 1,
                             "steps_used_after": 2,
@@ -680,6 +683,7 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "source_byte_length": 2048,
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
+                            "retrieval_outcome": "SUCCESS",
                             "step_delta": 0,  # Multi-fragment does NOT double-charge budget!
                             "steps_used_before": 2,
                             "steps_used_after": 2,
@@ -717,6 +721,24 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                 trace_path=trace_p,
                 checkpoint_path=ckpt_p,
                 wal_path=None,
+                independent_budget_observations={
+                    "is_test_only_probe": True,
+                    "initial_controller_state": {"steps_used": 0, "retrieve_evidence_steps_used": 0},
+                    "final_controller_state": {"steps_used": 3, "retrieve_evidence_steps_used": 1},
+                    "observations": [
+                        {
+                            "task_id": "C1-01",
+                            "decision_id": "ret_dec_valid",
+                            "evidence_id": "ev_doc",
+                            "steps_used_before": 1,
+                            "steps_used_after": 2,
+                            "retrieve_evidence_steps_before": 0,
+                            "retrieve_evidence_steps_after": 1,
+                            "retrieval_outcome": "SUCCESS",
+                        }
+                    ],
+                },
+                require_independent_budget_observation=True,
             )
             self.assertTrue(tecr.passed, msg=f"TECR unexpected failures: {tecr.checks_failed}")
             self.assertEqual(tecr.raw_audit["non_m_reg_audit"]["evidence_retrieval_count"], 2)

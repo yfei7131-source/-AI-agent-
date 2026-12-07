@@ -853,43 +853,103 @@ class TestIC01R1GPT030405Closure(unittest.TestCase):
             frozenset({"SUCCESS", "POST_CONSUMPTION_READ_FAILURE", "ADMISSION_DENIED", "UNCONSUMED"}),
         )
 
-        # 1. ADMISSION_DENIED (delta == 0, step_consumed == False) -> PASS with independent controller
-        ev_denied = _make_test_only_retrieval_event(
-            seq=4,
-            decision_id="dec_denied",
-            outcome_phase="ADMISSION_DENIED",
-            step_consumed=False,
-            steps_before=1,
-            steps_after=1,
-            ret_before=0,
-            ret_after=0,
-            declared_delta=0,
-        )
-        # 2. UNCONSUMED (delta == 0, step_consumed == False) -> PASS
-        ev_uncons = _make_test_only_retrieval_event(
-            seq=5,
-            decision_id="dec_uncons",
-            outcome_phase="UNCONSUMED",
-            step_consumed=False,
-            steps_before=1,
-            steps_after=1,
-            ret_before=0,
-            ret_after=0,
-            declared_delta=0,
-        )
-        # 3. POST_CONSUMPTION_READ_FAILURE (consumed BEFORE disk read failed -> delta == 1 VALID, NOT forced to 0!)
-        ev_post_fail = _make_test_only_retrieval_event(
-            seq=6,
-            decision_id="dec_post_fail",
-            outcome_phase="POST_CONSUMPTION_READ_FAILURE",
-            step_consumed=True,
-            steps_before=1,
-            steps_after=2,
-            ret_before=0,
-            ret_after=1,
-            declared_delta=1,
-        )
-        # 4. SUCCESS (consumed exactly once -> delta == 1)
+        # 1. ADMISSION_DENIED on canonical state_transition (delta == 0, step_consumed == False, no fabricated read hash)
+        ev_denied = {
+            "seq": 4,
+            "task_id": "T-GPT05",
+            "event_type": "state_transition",
+            "data": {
+                "state": "FAILED",
+                "task_id": "T-GPT05",
+                "decision_id": "dec_denied",
+                "evidence_id": "ev:T-GPT05:0001",
+                "diagnostic_code": "RETRIEVE_EVIDENCE_DENIED",
+                "step_consumed": False,
+                "budget_observation": {
+                    "task_id": "T-GPT05",
+                    "decision_id": "dec_denied",
+                    "evidence_id": "ev:T-GPT05:0001",
+                    "operation": "fetch_lines",
+                    "controller_class": "omega_agent.security.budget.TaskBudgetController",
+                    "budget_observation_source": "A02_CONTROLLER_COUNTERS",
+                    "steps_used_before": 1,
+                    "steps_used_after": 1,
+                    "steps_used_delta": 0,
+                    "retrieve_evidence_steps_before": 0,
+                    "retrieve_evidence_steps_after": 0,
+                    "retrieve_evidence_steps_delta": 0,
+                    "consumption_attempted": False,
+                    "consumption_outcome": "DENIED_BEFORE_CONSUMPTION",
+                    "retrieval_outcome": "ADMISSION_DENIED",
+                    "diagnostic_code": "RETRIEVE_EVIDENCE_DENIED",
+                },
+            },
+        }
+        # 2. UNCONSUMED on canonical state_transition (delta == 0, step_consumed == False)
+        ev_uncons = {
+            "seq": 5,
+            "task_id": "T-GPT05",
+            "event_type": "state_transition",
+            "data": {
+                "state": "CANCELLED",
+                "reason": "USER_CANCELLED",
+                "task_id": "T-GPT05",
+                "decision_id": "dec_uncons",
+                "evidence_id": "ev:T-GPT05:0001",
+                "step_consumed": False,
+                "budget_observation": {
+                    "task_id": "T-GPT05",
+                    "decision_id": "dec_uncons",
+                    "evidence_id": "ev:T-GPT05:0001",
+                    "operation": "fetch_lines",
+                    "controller_class": "omega_agent.security.budget.TaskBudgetController",
+                    "budget_observation_source": "A02_CONTROLLER_COUNTERS",
+                    "steps_used_before": 1,
+                    "steps_used_after": 1,
+                    "steps_used_delta": 0,
+                    "retrieve_evidence_steps_before": 0,
+                    "retrieve_evidence_steps_after": 0,
+                    "retrieve_evidence_steps_delta": 0,
+                    "consumption_attempted": False,
+                    "consumption_outcome": "CANCELLED_BEFORE_CONSUMPTION",
+                    "retrieval_outcome": "UNCONSUMED",
+                    "diagnostic_code": "USER_CANCELLED",
+                },
+            },
+        }
+        # 3. POST_CONSUMPTION_READ_FAILURE on canonical state_transition (delta == 1 VALID, NOT forced to 0!)
+        ev_post_fail = {
+            "seq": 6,
+            "task_id": "T-GPT05",
+            "event_type": "state_transition",
+            "data": {
+                "state": "FAILED",
+                "task_id": "T-GPT05",
+                "decision_id": "dec_post_fail",
+                "evidence_id": "ev:T-GPT05:0001",
+                "diagnostic_code": "EVIDENCE_READ_IO_ERROR",
+                "step_consumed": True,
+                "budget_observation": {
+                    "task_id": "T-GPT05",
+                    "decision_id": "dec_post_fail",
+                    "evidence_id": "ev:T-GPT05:0001",
+                    "operation": "fetch_lines",
+                    "controller_class": "omega_agent.security.budget.TaskBudgetController",
+                    "budget_observation_source": "A02_CONTROLLER_COUNTERS",
+                    "steps_used_before": 1,
+                    "steps_used_after": 2,
+                    "steps_used_delta": 1,
+                    "retrieve_evidence_steps_before": 0,
+                    "retrieve_evidence_steps_after": 1,
+                    "retrieve_evidence_steps_delta": 1,
+                    "consumption_attempted": True,
+                    "consumption_outcome": "CONSUMED_BUT_READ_FAILED",
+                    "retrieval_outcome": "POST_CONSUMPTION_READ_FAILURE",
+                    "diagnostic_code": "EVIDENCE_READ_IO_ERROR",
+                },
+            },
+        }
+        # 4. SUCCESS on canonical evidence_retrieval (consumed exactly once -> delta == 1)
         ev_ok = _make_test_only_retrieval_event(
             seq=7,
             decision_id="dec_ok",
@@ -903,6 +963,8 @@ class TestIC01R1GPT030405Closure(unittest.TestCase):
         )
 
         independent_ctrl = {
+            "is_test_only_probe": True,
+            "initial_controller_state": {"steps_used": 0, "retrieve_evidence_steps_used": 0},
             "observations": [
                 {
                     "task_id": "T-GPT05",
@@ -953,7 +1015,8 @@ class TestIC01R1GPT030405Closure(unittest.TestCase):
         )
         self.assertTrue(rep["valid"], msg=f"Valid 4-phase consumption audit failed: {rep['errors']}")
         self.assertTrue(rep["real_budget_evidence_verified"])
-        self.assertEqual(rep["budget_verification_status"], "VERIFIED_AGAINST_INDEPENDENT_CONTROLLER")
+        self.assertFalse(rep["official_real_runtime_budget_verified"])
+        self.assertEqual(rep["budget_verification_status"], "VERIFIED_AGAINST_INDEPENDENT_CONTROLLER_TEST_ONLY")
         self.assertEqual(rep["retrieval_decisions_count"], 4)
 
     # =========================================================================

@@ -198,6 +198,7 @@ class TestT02IndependentAuditorAndCF07(unittest.TestCase):
                         "source_byte_length": 4096,
                         "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                         "step_consumed": True,
+                        "retrieval_outcome": "SUCCESS",
                         "step_delta": 1,
                         "steps_used_before": 1,
                         "steps_used_after": 2,
