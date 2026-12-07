@@ -199,8 +199,20 @@ class TestModelAdapterBoundary(unittest.TestCase):
     def test_retrieve_evidence_positive_same_task_r0_non_m_reg_and_step_budgeted(self) -> None:
         clock = FakeClock()
         store = FakeStateStore(clock=clock)
+        src_sha = "a" * 64
         cm = FakeContextManager(
-            evidence_store={"ev_001": {"task_id": "T-A01-001", "lines": ["safe sanitized line"]}}
+            evidence_store={
+                "ev_001": {
+                    "task_id": "T-A01-001",
+                    "source_sha256": src_sha,
+                    "excerpt_sha256": src_sha,
+                    "locator": "lines:1-1",
+                    "byte_count": 19,
+                    "trust_level": "UNTRUSTED_TOOL_DATA",
+                    "executable_as_instruction": False,
+                    "lines": ["safe sanitized line"],
+                }
+            }
         )
         policy = FakeSecurityPolicy(allow=True)
         adapter = ContextPacketAdapter(
@@ -238,8 +250,12 @@ class TestModelAdapterBoundary(unittest.TestCase):
         ev_traces = [e["data"] for e in store.trace_events if e["event_type"] == "evidence_retrieval"]
         self.assertEqual(len(ev_traces), 1)
         self.assertTrue(ev_traces[0]["non_m_reg"])
+        self.assertEqual(ev_traces[0]["source_sha256"], src_sha)
         self.assertEqual(ev_traces[0]["trust_level"], "UNTRUSTED_TOOL_DATA")
         self.assertFalse(ev_traces[0]["executable_as_instruction"])
+        self.assertFalse(ev_traces[0]["counts_toward_m_reg"])
+        self.assertFalse(ev_traces[0]["forged_external_tool_outcome"])
+        self.assertTrue(ev_traces[0]["step_consumed"])
 
     def test_retrieve_evidence_negative_controls_all_fail_closed(self) -> None:
         cases = [
@@ -461,6 +477,29 @@ class TestModelAdapterBoundary(unittest.TestCase):
         self.assertEqual(res_err.terminal_state, "FAILED")
         self.assertEqual(res_err.diagnostic_code, "RETRIEVE_EVIDENCE_ERROR:KeyError")
         self.assertTrue(res_err.trace_complete)
+
+        # 3. Missing source_sha256 fails closed (NEVER substitutes slice_sha256!)
+        cm_no_sha = FakeContextManager(
+            evidence_store={"ev_nosha": {"task_id": "T-A01-001", "lines": ["no source hash"]}}
+        )
+        rt_no_sha = AgentRuntime(
+            adapter=ContextPacketAdapter(
+                [
+                    ModelDecision(
+                        action="RETRIEVE_EVIDENCE",
+                        evidence_request={"task_id": "T-A01-001", "evidence_id": "ev_nosha", "operation": "fetch_lines"},
+                    )
+                ]
+            ),
+            gateway=_ok_gateway(),
+            state_store=FakeStateStore(),
+            evaluator_fn=pass_evaluator,
+            budget_controller_factory=make_fake_budget_factory(),
+            context_manager=cm_no_sha,
+        )
+        res_no_sha = rt_no_sha.run(make_sample_task())
+        self.assertEqual(res_no_sha.terminal_state, "FAILED")
+        self.assertEqual(res_no_sha.diagnostic_code, "RETRIEVE_EVIDENCE_MISSING_SOURCE_SHA256")
 
 
 if __name__ == "__main__":

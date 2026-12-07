@@ -25,6 +25,7 @@ from .isolation import (
 )
 from .manager import (
     CONTEXT_PACKET_SCHEMA_VERSION,
+    RETRIEVE_EVIDENCE_PERMISSION_TIER,
     ContextManager,
     extract_deterministic_facts,
 )
@@ -54,6 +55,7 @@ __all__ = [
     "InvalidTaskIdError",
     "PinnedBudgetOverflowError",
     "PinnedFact",
+    "RETRIEVE_EVIDENCE_PERMISSION_TIER",
     "RetrieveEvidenceDeniedError",
     "StructuredToolError",
     "StructuredToolResultEnvelope",

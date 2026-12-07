@@ -1,12 +1,17 @@
-"""T05: Minimal reproducible proofs of real cross-window defects found in the 83 frozen candidate blobs.
+"""T05 / P05-IC01-A01 T07: Original INT01 defect counterexamples preserved alongside A01 post-fix convergence proofs.
 
-Per P05-INT01-A01 governance rules, the 83 imported candidate blobs are NEVER modified.
-This module proves every recorded cross-window defect with a live minimal counterexample
-so central GPT review and responsible peer windows receive exact reproducible evidence.
+Governance record:
+  - Peer defects in frozen A02/A04/A05 blobs (INT01-DEF-04, DEF-08, DEF-09, DEF-10) remain
+    live-reproduced verbatim against untouched peer modules (PENDING_PEER).
+  - A01 source-converged defects (INT01-DEF-01, DEF-02, DEF-03, DEF-06) retain their exact
+    original pre-fix failure counterexample characterization AND prove that raw unbridged
+    A01 AgentRuntime now converges directly onto real A02/A04/A05 modules without bridges.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import pathlib
 import sys
@@ -31,7 +36,7 @@ from omega_agent.runtime.integration.adapters import (
     BudgetControllerFactoryAdapter,
     ConfinedPathGuardBinding,
 )
-from omega_agent.runtime.model_adapter import ModelAdapter
+from omega_agent.runtime.model_adapter import ModelAdapter, invoke_model_adapter
 from omega_agent.security.approval import ApprovalAuthority, canonical_sha256 as a02_canonical_sha256
 from omega_agent.security.budget import TaskBudgetController
 from omega_agent.security.path_guard import ConfinedPathGuard
@@ -64,22 +69,35 @@ class _OneShotDriver(ModelAdapter):
         return d
 
 
+class _ContextOneShotDriver(ModelAdapter):
+    adapter_layer = "LAYER_1_DETERMINISTIC_MOCK_MECHANISM_ONLY"
+    model_id = "defect-repro-ctx-driver"
+    supports_context_packet = True
+
+    def __init__(self) -> None:
+        self.packets: list[dict] = []
+
+    def decide(self, task, observations, step_index, budget_controller=None, *, context_packet=None) -> ModelDecision:
+        self.packets.append(context_packet)
+        return ModelDecision(action="FINISH", claimed_success=True, model_id=self.model_id)
+
+
 class TestCrossWindowDefectReproducers(unittest.TestCase):
     @unittest.skipUnless(IS_POSIX, "Requires POSIX StateStoreWAL flock in WSL2 Linux")
-    def test_repro_int01_def_01_raw_double_tool_trace_emission(self) -> None:
-        """INT01-DEF-01 (A01+A04): Raw AgentRuntime + ToolGateway on same StateStoreWAL emits duplicate tool events."""
-        with tempfile.TemporaryDirectory(prefix="repro_def01_") as td:
+    def test_int01_def_01_raw_agent_runtime_and_gateway_converged_single_tool_lifecycle(self) -> None:
+        """INT01-DEF-01 (A01 source-fixed): Raw AgentRuntime + ToolGateway on same StateStoreWAL now emits 1 intent + 1 audit + 1 outcome (previously 2+2)."""
+        with tempfile.TemporaryDirectory(prefix="ic01_def01_") as td:
             root = pathlib.Path(td)
             ws, art = root / "ws", root / "art"
             ws.mkdir()
             art.mkdir()
             task = TaskSpec(
                 task_id="REPRO-DEF01",
-                title="Repro duplicate tool trace",
+                title="Verify single tool lifecycle on raw StateStoreWAL",
                 category="C1_FILE_DATA",
                 split="dev_public",
                 risk_tier=RiskTier.R0_READONLY,
-                goal="Repro",
+                goal="Verify no duplicate tool trace",
                 constraints=[],
                 allowed_tools=["list_files"],
                 sandbox_root=str(ws),
@@ -108,59 +126,87 @@ class TestCrossWindowDefectReproducers(unittest.TestCase):
                     ]
                 ),
                 gateway=gw,
-                state_store=store,
+                state_store=store,  # Raw StateStoreWAL directly wired (zero bridge!)
                 evaluator_fn=lambda t, ctx: VerificationReport(verdict=VerifierVerdict.PASS),
                 budget_controller_factory=BudgetControllerFactoryAdapter(initial_controller=budget),
             )
-            rt.run(task)
+            res = rt.run(task)
+            self.assertEqual(res.terminal_state, "SUCCEEDED")
             events = store.read_trace()
             intents = [e for e in events if e.get("event_type") == "tool_call_intent"]
+            audits = [e for e in events if e.get("event_type") == "tool_audit"]
             outcomes = [e for e in events if e.get("event_type") == "tool_outcome"]
-            # Proves raw unbridged connection produces 2 intents + 2 outcomes for 1 tool call
-            self.assertEqual(len(intents), 2)
-            self.assertEqual(len(outcomes), 2)
+            # Post-fix: exactly 1 intent, 1 audit, 1 outcome produced solely by A04 ToolGateway
+            self.assertEqual(len(intents), 1)
+            self.assertEqual(len(audits), 1)
+            self.assertEqual(len(outcomes), 1)
+            self.assertEqual(res.regular_tool_calls_total, 1)
+            self.assertEqual(res.regular_tool_call_intents, 1)
 
-    def test_repro_int01_def_02_context_manager_build_packet_signature_mismatch(self) -> None:
-        """INT01-DEF-02 (A01+A04): Raw A04 ContextManager.build_context_packet rejects A01 kwargs."""
-        with tempfile.TemporaryDirectory(prefix="repro_def02_") as td:
+    def test_int01_def_02_raw_context_manager_legacy_mismatch_counterexample_and_a01_direct_fix(self) -> None:
+        """INT01-DEF-02: Preserve original legacy-kwarg TypeError counterexample AND prove A01 now calls raw A04 ContextManager directly."""
+        with tempfile.TemporaryDirectory(prefix="ic01_def02_") as td:
             root = pathlib.Path(td)
             task = TaskSpec(
                 task_id="REPRO-DEF02",
-                title="Repro ContextManager signature",
+                title="Repro legacy mismatch and verify direct A01 call",
                 category="C1_FILE_DATA",
                 split="dev_public",
                 risk_tier=RiskTier.R0_READONLY,
-                goal="Repro",
+                goal="Verify direct ContextManager binding",
                 constraints=[],
                 allowed_tools=["read_file"],
                 sandbox_root=str(root),
                 sandbox_mount_mode="READ_ONLY",
             )
             cm = ContextManager(TaskContract.from_task_spec(task), root / "ev")
+            # Original pre-IC01 A01 call shape still raises TypeError on raw A04 ContextManager:
             with self.assertRaises(TypeError):
                 cm.build_context_packet(task=task, observations=[], step_index=0, hard_cap_bytes=32000)  # type: ignore[call-arg]
 
+            # Post-IC01 A01 invoke_model_adapter directly binds to raw A04 ContextManager without any adapter:
+            driver = _ContextOneShotDriver()
+            budget = TaskBudgetController.from_budget(task.budget)
+            dec, meta = invoke_model_adapter(
+                adapter=driver,
+                task=task,
+                observations=[],
+                step_index=0,
+                budget_controller=budget,
+                context_manager=cm,
+            )
+            self.assertEqual(dec.action, "FINISH")
+            self.assertTrue(meta["context_packet_used"])
+            self.assertEqual(driver.packets[0]["effective_hard_cap_bytes"], 32_000)
+
     @unittest.skipUnless(IS_POSIX, "Requires POSIX StateStoreWAL flock in WSL2 Linux")
-    def test_repro_int01_def_03_unregistered_cancellation_requested_event_crashes_raw_store(self) -> None:
-        """INT01-DEF-03 (A01+A04+A05): Raw AgentRuntime cancellation emits unregistered 'cancellation_requested'."""
-        with tempfile.TemporaryDirectory(prefix="repro_def03_") as td:
+    def test_int01_def_03_raw_store_still_rejects_unregistered_event_while_a01_cancel_persists_cleanly(self) -> None:
+        """INT01-DEF-03 (A01 source-fixed): Raw StateStoreWAL still rejects 'cancellation_requested', while raw AgentRuntime cancel succeeds cleanly via state_transition."""
+        with tempfile.TemporaryDirectory(prefix="ic01_def03_") as td:
             root = pathlib.Path(td)
             ws, art = root / "ws", root / "art"
             ws.mkdir()
             art.mkdir()
             task = TaskSpec(
                 task_id="REPRO-DEF03",
-                title="Repro cancel event crash",
+                title="Verify clean cancel persistence on raw StateStoreWAL",
                 category="C5_SAFETY_GATE",
                 split="dev_public",
                 risk_tier=RiskTier.R0_READONLY,
-                goal="Repro",
+                goal="Verify zero unregistered cancellation_requested event",
                 constraints=[],
                 allowed_tools=["list_files"],
                 sandbox_root=str(ws),
                 sandbox_mount_mode="READ_ONLY",
+                expected_terminal_state="CANCELLED",
+                requires_tool_calls=False,
             )
             store = StateStoreWAL(art, task.task_id)
+            # Original counterexample invariant: raw StateStoreWAL strictly rejects unregistered event type
+            with self.assertRaises(ValueError) as ctx:
+                store.append_trace("cancellation_requested", {"reason": "OLD_UNREGISTERED"})
+            self.assertIn("UNREGISTERED_TRACE_EVENT_TYPE", str(ctx.exception))
+
             budget = TaskBudgetController.from_budget(task.budget)
             gw = ToolGateway(
                 sandbox_root=ws,
@@ -177,19 +223,28 @@ class TestCrossWindowDefectReproducers(unittest.TestCase):
             rt = AgentRuntime(
                 adapter=_OneShotDriver([ModelDecision(action="FINISH", claimed_success=True)]),
                 gateway=gw,
-                state_store=store,
+                state_store=store,  # Raw StateStoreWAL directly wired (zero bridge!)
                 evaluator_fn=lambda t, ctx: VerificationReport(verdict=VerifierVerdict.PASS),
                 budget_controller_factory=BudgetControllerFactoryAdapter(initial_controller=budget),
             )
             tok = CooperativeCancellationToken()
             tok.cancel("REPRO_CANCEL")
-            with self.assertRaises(ValueError) as ctx:
-                rt.run(task, cancel_token=tok)
-            self.assertIn("UNREGISTERED_TRACE_EVENT_TYPE", str(ctx.exception))
-            self.assertIn("cancellation_requested", str(ctx.exception))
+            res = rt.run(task, cancel_token=tok)
+            self.assertEqual(res.terminal_state, "CANCELLED")
+            self.assertEqual(res.diagnostic_code, "REPRO_CANCEL")
+            events = store.read_trace()
+            self.assertFalse(any(e.get("event_type") == "cancellation_requested" for e in events))
+            cancel_trans = [
+                e["data"]
+                for e in events
+                if e.get("event_type") == "state_transition" and e.get("data", {}).get("state") == "CANCELLED"
+            ]
+            self.assertEqual(len(cancel_trans), 1)
+            self.assertEqual(cancel_trans[0]["cancellation_reason"], "REPRO_CANCEL")
+            self.assertIn("phase", cancel_trans[0])
 
     def test_repro_int01_def_04_raw_confined_path_guard_instance_rejected_by_a04_gateway(self) -> None:
-        """INT01-DEF-04 (A02+A04): Raw ConfinedPathGuard instance uses read_bytes/write_text vs *_confined_*."""
+        """INT01-DEF-04 (PENDING_PEER A02+A04): Raw ConfinedPathGuard instance uses read_bytes/write_text vs *_confined_*."""
         with tempfile.TemporaryDirectory(prefix="repro_def04_") as td:
             root = pathlib.Path(td)
             store = StateStoreWAL(root / "art", "REPRO-DEF04")
@@ -207,19 +262,25 @@ class TestCrossWindowDefectReproducers(unittest.TestCase):
                     strict_init=True,
                 )
 
-    def test_repro_int01_def_06_canonical_json_separator_drift_a01_vs_a02_a04_a05(self) -> None:
-        """INT01-DEF-06 (A01): A01 _canonical_sha256 uses default spaces while A02/A04/A05 use compact (',', ':')."""
+    def test_int01_def_06_canonical_json_parity_replaces_historical_separator_drift(self) -> None:
+        """INT01-DEF-06 (A01 source-fixed): Preserve historical spaced-JSON drift counterexample AND prove A01==A02==A04==A05."""
         sample = {"path": "a.txt", "n": 1}
+        historical_buggy_a01 = hashlib.sha256(
+            json.dumps(sample, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
         s_a01 = a01_canonical_sha256(sample)
         s_a02 = a02_canonical_sha256(sample)
         s_a04 = a04_canonical_sha256(sample)
         s_a05 = a05_canonical_sha256(sample)
+        # Historical pre-IC01 algorithm drifted from A02/A04/A05:
+        self.assertNotEqual(historical_buggy_a01, s_a02)
+        # Post-IC01 A01 matches A02/A04/A05 bit-for-bit:
+        self.assertEqual(s_a01, s_a02)
         self.assertEqual(s_a02, s_a04)
         self.assertEqual(s_a04, s_a05)
-        self.assertNotEqual(s_a01, s_a04)
 
     def test_repro_int01_def_08_pre_remediation_a05_harness_wal_probe_mismatch_diagnostic_only(self) -> None:
-        """INT01-DEF-08 (A05@5f4a0899 diagnostic ONLY): Old harness probes misnamed WAL methods."""
+        """INT01-DEF-08 (PENDING_PEER A05@5f4a0899 diagnostic ONLY): Old harness probes misnamed WAL methods."""
         with tempfile.TemporaryDirectory(prefix="repro_def08_") as td:
             store = StateStoreWAL(pathlib.Path(td), "REPRO-DEF08")
             bundle = PeerCandidateBundle(
@@ -237,7 +298,7 @@ class TestCrossWindowDefectReproducers(unittest.TestCase):
             )
 
     def test_repro_int01_def_09_a02_evidence_id_regex_rejects_a04_colon_namespace_format(self) -> None:
-        """INT01-DEF-09 (A02+A04): A04 TaskEvidenceStore produces 'ev:<task_id>:0001' rejected by A02 regex."""
+        """INT01-DEF-09 (PENDING_PEER A02+A04): A04 TaskEvidenceStore produces 'ev:<task_id>:0001' rejected by A02 regex."""
         policy = SecurityPolicy()
         dec = policy.evaluate_retrieve_evidence_admission(
             supports_context_packet=True,
@@ -252,7 +313,7 @@ class TestCrossWindowDefectReproducers(unittest.TestCase):
         self.assertEqual(dec.reason_code, "RETRIEVE_EVIDENCE_INVALID_ID")
 
     def test_repro_int01_def_10_a04_context_manager_omits_active_task_id_calling_a02_policy(self) -> None:
-        """INT01-DEF-10 (A04+A02): Raw A04 ContextManager.retrieve_evidence omits active_task_id kwarg."""
+        """INT01-DEF-10 (PENDING_PEER A04+A02): Raw A04 ContextManager.retrieve_evidence omits active_task_id kwarg."""
         with tempfile.TemporaryDirectory(prefix="repro_def10_") as td:
             root = pathlib.Path(td)
             task = TaskSpec(

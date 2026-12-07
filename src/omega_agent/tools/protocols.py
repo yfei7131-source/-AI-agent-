@@ -96,6 +96,52 @@ class ConfinedPathGuardProtocol(Protocol):
 
 
 @runtime_checkable
+class BoundConfinedPathGuardProtocol(Protocol):
+    """Root-bound instance facade of A02.ConfinedPathGuardContract (omega_agent.security.path_guard.ConfinedPathGuard)."""
+
+    sandbox_root: pathlib.Path
+
+    def validate_relative_parts(self, rel_path: str) -> list[str]: ...
+
+    def open_dir_fd(
+        self,
+        dir_parts: list[str],
+        create: bool = False,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> int: ...
+
+    def read_text(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int = 8 * 1024 * 1024,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> str: ...
+
+    def write_text(
+        self,
+        rel_path: str,
+        content: str,
+        append: bool = False,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> int: ...
+
+    def sha256_file(
+        self,
+        rel_path: str,
+        *,
+        max_bytes: int = 8 * 1024 * 1024,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> str: ...
+
+
+@runtime_checkable
 class SecurityPolicyProtocol(Protocol):
     """A02.SecurityPolicy runtime precheck boundary."""
 

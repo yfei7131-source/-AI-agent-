@@ -58,7 +58,8 @@ class TestRuntimeExecution(unittest.TestCase):
         gw = FakeToolGateway(
             lambda c, cat, tok, g: ToolOutcome(
                 c.call_id, c.tool_name, "OK", output="result containing TOP-SECRET-KEY"
-            )
+            ),
+            state_store=store,
         )
         adapter = LegacyFourArgAdapter(
             [
@@ -175,6 +176,8 @@ class TestRuntimeExecution(unittest.TestCase):
         self.assertEqual(r1.terminal_state, "CANCELLED")
         self.assertEqual(r1.diagnostic_code, "NO_APPROVAL_HANDLER")
         self.assertEqual(gw1.write_tool_calls, 0)
+        self.assertEqual(len(gw1.denied_approval_finalizations), 1)
+        self.assertEqual(gw1.denied_approval_finalizations[0]["diagnostic_code"], "NO_APPROVAL_HANDLER")
 
         # 2. TIMEOUT -> FAILED, zero writes
         gw2 = _r2_gw()
@@ -190,6 +193,8 @@ class TestRuntimeExecution(unittest.TestCase):
         self.assertEqual(r2.terminal_state, "FAILED")
         self.assertEqual(r2.diagnostic_code, "APPROVAL_TIMEOUT")
         self.assertEqual(gw2.write_tool_calls, 0)
+        self.assertEqual(len(gw2.denied_approval_finalizations), 1)
+        self.assertEqual(gw2.denied_approval_finalizations[0]["diagnostic_code"], "APPROVAL_TIMEOUT")
 
         # 3. APPROVE without grant -> fail-closed CANCELLED
         gw3 = _r2_gw()
@@ -205,6 +210,8 @@ class TestRuntimeExecution(unittest.TestCase):
         self.assertEqual(r3.terminal_state, "CANCELLED")
         self.assertEqual(r3.diagnostic_code, "MISSING_APPROVAL_GRANT")
         self.assertEqual(gw3.write_tool_calls, 0)
+        self.assertEqual(len(gw3.denied_approval_finalizations), 1)
+        self.assertEqual(gw3.denied_approval_finalizations[0]["diagnostic_code"], "MISSING_APPROVAL_GRANT")
 
         # 4. APPROVE with valid grant -> executes & redacts raw HMAC signature from trace
         gw4 = _r2_gw()
@@ -403,7 +410,7 @@ class TestRuntimeExecution(unittest.TestCase):
 
         rt_pre = AgentRuntime(
             adapter=LegacyFourArgAdapter([ModelDecision(action="TOOL_CALL", tool_call=ToolCall("c1", "write_file", {"path": "a"}))]),
-            gateway=FakeToolGateway(_crash_once),
+            gateway=FakeToolGateway(_crash_once, state_store=store),
             state_store=store,
             evaluator_fn=pass_evaluator,
             budget_controller_factory=make_fake_budget_factory(clock=clock),

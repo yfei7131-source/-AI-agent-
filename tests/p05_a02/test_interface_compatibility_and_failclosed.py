@@ -246,9 +246,14 @@ class TestInterfaceContractsAndFailClosed(unittest.TestCase):
         self.assertTrue(d.requires_wal_reconciliation)
 
         # Verify ModelDecision(action='RETRIEVE_EVIDENCE', evidence_request=...) interop
+        budget_ctrl = TaskBudgetController.from_budget(task.budget)
         decision = a01_contracts.ModelDecision(
             action="RETRIEVE_EVIDENCE",
-            evidence_request={"task_id": task.task_id, "evidence_id": "ev_01", "requested_slice_bytes": 32_000},
+            evidence_request={
+                "task_id": task.task_id,
+                "evidence_id": f"ev:{task.task_id}:0001",
+                "requested_slice_bytes": 32_000,
+            },
         )
         self.assertIn(decision.action, a01_contracts.MODEL_DECISION_OPT_IN_ACTIONS)
         ev_dec = policy.evaluate_retrieve_evidence_admission(
@@ -258,11 +263,10 @@ class TestInterfaceContractsAndFailClosed(unittest.TestCase):
             request_task_id=decision.evidence_request["task_id"],
             evidence_id=decision.evidence_request["evidence_id"],
             requested_slice_bytes=decision.evidence_request["requested_slice_bytes"],
-            remaining_steps=4,
+            remaining_steps=budget_ctrl.remaining_steps(),
+            budget_controller=budget_ctrl,
         )
         self.assertEqual(ev_dec.decision, "ALLOW")
-
-        budget_ctrl = TaskBudgetController.from_budget(task.budget)
         self.assertEqual(budget_ctrl.max_tokens, a01_contracts.L2_HARD_MAX_TOKENS)
         self.assertEqual(budget_ctrl.max_cost_usd, a01_contracts.L2_HARD_MAX_COST_USD)
 

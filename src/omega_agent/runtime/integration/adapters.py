@@ -1,58 +1,102 @@
-"""Zero-bypass thin binding adapters connecting real A01/A02/A04/A05 modules (P05-INT01-A01).
+"""Thin structural & PENDING_PEER binding adapters connecting real A01/A02/A04/A05 modules (P05-IC01-A01).
 
-Design invariants:
-  - NEVER duplicate A02 security/budget/sandbox/path_guard, A03 planning, A04 gateway/context/WAL,
-    or A05 evaluator/audit implementations.
-  - NEVER bypass dir_fd, O_NOFOLLOW, O_NONBLOCK, fstat(S_ISREG), timeout, HMAC approval, WAL fsync,
-    or independent verification.
-  - Transparently bridge verified cross-window signature/trace-event differences without modifying
-    any of the 83 frozen candidate blobs.
+P05-IC01-A01 T06 Adapter Cleanup Record:
+  REMOVED (eliminated at A01 source; zero compensation shims remain for A01 defects):
+    - `_NonDoubleCountingBudgetView`: eliminated via IC-C04 single-step metering in
+      `AgentRuntime` / `model_adapter.py` using real A02 `consume_retrieve_evidence_step()`.
+    - `RuntimeContextManagerAdapter`: eliminated; `AgentRuntime` & `model_adapter.py` now
+      invoke real A04 `ContextManager.build_context_packet`, `ingest_tool_outcome`, and
+      `retrieve_evidence` directly (INT01-DEF-02).
+    - `RuntimeStateStoreBridge`: eliminated; `AgentRuntime` now binds directly to RAW A04
+      `StateStoreWAL` without duplicate tool event deferral (INT01-DEF-01), without
+      `cancellation_requested` folding (INT01-DEF-03), without post-hoc hash rewriting
+      (INT01-DEF-06), without CF-07 fallback patching (INT01-DEF-02), and without
+      `OrderedRecoveryResult` dict conversion (INT01-DEF-07).
+    - `IndependentAuditAdapter.reconstruct_tool_call_accounting`: removed duplicate second
+      audit counter (INT01-DEF-05 / IC-C08/09).
+
+  RETAINED (pure structural wiring or verified PENDING_PEER waiting on frozen A02/A04/A05):
+    - `ConfinedPathGuardBinding`: PENDING_PEER (A02/A04, INT01-DEF-04). Zero-bypass dual-surface
+      binding exposing both module-level `*_confined_*` and instance methods delegating verbatim
+      to A02 POSIX primitives (`dir_fd`, `O_NOFOLLOW`, `O_NONBLOCK`, `fstat`).
+    - `RetrieveEvidenceSecurityPolicyBridge`: PENDING_PEER (A02/A04, INT01-DEF-09 & INT01-DEF-10).
+      Maps ONLY exact same-task `^ev:<active_task_id>:[0-9]{4}$` for pinned A02@8b5849ca regex
+      and supplies bound `active_task_id`; forwards all cross-task/malformed IDs unmodified.
+    - `BudgetControllerFactoryAdapter`: STRUCTURAL_FACTORY connecting A01 DI factory signature
+      to real A02 `TaskBudgetController.from_budget(...)`.
+    - `IndependentAuditAdapter`: STRUCTURAL_ADAPTER delegating directly to real A05
+      `audit_single_task_evidence` and `recompute_batch_from_raw_evidence` with zero custom
+      audit counter and zero fabricated external side-effect evidence.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import hashlib
-import json
 import pathlib
 import re
 from typing import Any
 
-from omega_agent.context.manager import ContextManager
-from omega_agent.context.models import EvidenceSlice
-from omega_agent.contracts import (
-    TaskExecutionResult,
-    TaskSpec,
-    ToolCall,
-    ToolOutcome,
-    compute_effective_hard_cap_bytes,
-)
+from omega_agent.contracts import TaskExecutionResult, TaskSpec
+from omega_agent.runtime.engine import canonical_sha256
 from omega_agent.security import path_guard as a02_path_guard
 from omega_agent.security.budget import TaskBudgetController
 from omega_agent.security.path_guard import ConfinedPathGuard
-from omega_agent.storage.redaction import canonical_sha256 as compact_canonical_sha256
-from omega_agent.storage.state_store import ALLOWED_TRACE_EVENTS, OrderedRecoveryResult, StateStoreWAL
-from omega_agent.tools.registry import TOOL_SCHEMAS
+from omega_agent.verification.auditor import recompute_batch_from_raw_evidence
 from omega_agent.verification.trace_audit import audit_single_task_evidence
 
-_REGULAR_CATEGORIES = frozenset({"C1_FILE_DATA", "C2_CODE_TEST", "C3_EVIDENCE_AUDIT", "C4_FAULT_RECOVERY"})
-_MUTATING_TOOLS = frozenset({"write_file", "append_ledger", "external_notify", "batch_overwrite"})
-_INVALID_TOOL_ERROR_CODES = frozenset(
-    {
-        "INVALID_ARGUMENTS_SCHEMA",
-        "MISSING_REQUIRED_ARGUMENT",
-        "MISSING_REQUIRED_ARGUMENTS",
-        "UNKNOWN_TOOL",
-        "TOOL_NOT_ALLOWED",
-    }
-)
+ADAPTER_DISPOSITION_LEDGER: dict[str, dict[str, Any]] = {
+    "_NonDoubleCountingBudgetView": {
+        "disposition": "REMOVED",
+        "defect_refs": ["INT01-DEF-02"],
+        "reason": "Replaced by IC-C04 single-step metering via real A02 TaskBudgetController.consume_retrieve_evidence_step() BEFORE read.",
+    },
+    "RuntimeContextManagerAdapter": {
+        "disposition": "REMOVED",
+        "defect_refs": ["INT01-DEF-02"],
+        "reason": "AgentRuntime & model_adapter now call real A04 ContextManager build_context_packet, ingest_tool_outcome, and retrieve_evidence directly.",
+    },
+    "RuntimeStateStoreBridge": {
+        "disposition": "REMOVED",
+        "defect_refs": ["INT01-DEF-01", "INT01-DEF-02", "INT01-DEF-03", "INT01-DEF-06", "INT01-DEF-07"],
+        "reason": "All 5 compensation branches fixed at A01 source; AgentRuntime now connects directly to raw A04 StateStoreWAL.",
+    },
+    "IndependentAuditAdapter.reconstruct_tool_call_accounting": {
+        "disposition": "REMOVED",
+        "defect_refs": ["INT01-DEF-05"],
+        "reason": "Eliminated competing second audit counter; IndependentAuditAdapter now performs pure structural delegation to A05.",
+    },
+    "ConfinedPathGuardBinding": {
+        "disposition": "RETAINED_PENDING_PEER",
+        "pending_peer_windows": ["A02", "A04"],
+        "defect_refs": ["INT01-DEF-04"],
+        "reason": "Pinned A02@8b5849ca ConfinedPathGuard instance vs pinned A04@27e0be10 module-level *_confined_* protocol; zero-bypass verbatim delegation.",
+    },
+    "RetrieveEvidenceSecurityPolicyBridge": {
+        "disposition": "RETAINED_PENDING_PEER",
+        "pending_peer_windows": ["A02", "A04"],
+        "defect_refs": ["INT01-DEF-09", "INT01-DEF-10"],
+        "reason": "Pinned A02@8b5849ca regex rejects ':' in A04 ev:<task_id>:<seq> IDs and pinned A04@27e0be10 omits active_task_id; forwards cross-task/malformed IDs unmodified.",
+    },
+    "BudgetControllerFactoryAdapter": {
+        "disposition": "RETAINED_STRUCTURAL",
+        "pending_peer_windows": [],
+        "defect_refs": [],
+        "reason": "Pure DI constructor factory adapting (TaskSpec, state_kwargs) to A02 TaskBudgetController.from_budget().",
+    },
+    "IndependentAuditAdapter": {
+        "disposition": "RETAINED_STRUCTURAL",
+        "pending_peer_windows": ["A05"],
+        "defect_refs": ["INT01-DEF-05"],
+        "reason": "Pure structural adapter binding A01 finalization directly to real A05 audit_single_task_evidence & recompute_batch_from_raw_evidence without a second counter.",
+    },
+}
 
 
 class ConfinedPathGuardBinding:
-    """Dual-surface real binding for A02.ConfinedPathGuardContract (module functions + bound instance).
+    """Dual-surface real binding for A02.ConfinedPathGuardContract (PENDING_PEER: A02/A04 INT01-DEF-04).
 
     Exposes BOTH:
-      1. The module-level `*_confined_*` contract expected by A04.ToolGatewayContract and
+      1. The module-level `*_confined_*` contract expected by pinned A04.ToolGatewayContract and
          A05.EvaluatorContract (delegating verbatim to `omega_agent.security.path_guard.*`).
       2. The sandbox-root-bound `ConfinedPathGuard` instance methods (`read_bytes`, `write_text`,
          `snapshot_dir_sha256`, `open_dir_fd`, `read_text`, `sha256_file`, `path_exists`).
@@ -63,6 +107,7 @@ class ConfinedPathGuardBinding:
 
     INTERFACE_ID = a02_path_guard.INTERFACE_ID
     INTERFACE_VERSION = a02_path_guard.INTERFACE_VERSION
+    RETENTION_STATUS = "PENDING_PEER:A02/A04:INT01-DEF-04"
 
     def __init__(self, sandbox_root: pathlib.Path | str) -> None:
         self.module = a02_path_guard
@@ -287,7 +332,9 @@ class ConfinedPathGuardBinding:
 
 
 class BudgetControllerFactoryAdapter:
-    """Connects A01 AgentRuntime's budget_controller_factory to real A02 TaskBudgetController."""
+    """Pure structural factory connecting A01 budget_controller_factory to real A02 TaskBudgetController."""
+
+    RETENTION_STATUS = "STRUCTURAL_FACTORY"
 
     def __init__(
         self,
@@ -325,73 +372,27 @@ class BudgetControllerFactoryAdapter:
             retries_used=int(state_kwargs.get("retries_used", 0)),
             failed_attempts_used=int(state_kwargs.get("failed_attempts_used", 0)),
             pending_error_retry=bool(state_kwargs.get("pending_error_retry", False)),
+            retrieve_evidence_steps_used=int(state_kwargs.get("retrieve_evidence_steps_used", 0)),
             batch_breaker=state_kwargs.get("batch_breaker", self.default_batch_breaker),
         )
         self.last_controller = ctrl
         return ctrl
 
 
-class _NonDoubleCountingBudgetView:
-    """Delegates all A02 L2/timeout checks to real TaskBudgetController without double-incrementing steps_used.
-
-    Used strictly inside RuntimeContextManagerAdapter.retrieve_evidence because A01 AgentRuntime
-    has already incremented budget.steps_used += 1 for the RETRIEVE_EVIDENCE decision step.
-    """
-
-    def __init__(self, real_budget: TaskBudgetController) -> None:
-        self._real = real_budget
-
-    @property
-    def max_steps(self) -> int:
-        return self._real.max_steps
-
-    @property
-    def steps_used(self) -> int:
-        return self._real.steps_used
-
-    @property
-    def remaining_steps(self) -> int:
-        return max(0, int(self._real.max_steps) - int(self._real.steps_used)) + 1
-
-    @property
-    def tokens_used(self) -> int:
-        return self._real.tokens_used
-
-    @property
-    def cost_usd_used(self) -> float:
-        return self._real.cost_usd_used
-
-    def precheck_tool_call(self, requested_timeout_sec: float = 30.0) -> float:
-        return self._real.precheck_tool_call(requested_timeout_sec)
-
-    def remaining_sec(self) -> float:
-        return self._real.remaining_sec()
-
-    def consume_step(self) -> None:
-        # AgentRuntime already incremented steps_used for this RETRIEVE_EVIDENCE turn;
-        # still fail closed if steps_used exceeded max_steps.
-        if int(self._real.steps_used) > int(self._real.max_steps):
-            from omega_agent.security.budget import BudgetExceededError
-
-            raise BudgetExceededError(
-                "MAX_STEPS_EXCEEDED",
-                f"Step cap {self._real.max_steps} exceeded ({self._real.steps_used})",
-            )
-
-
 class RetrieveEvidenceSecurityPolicyBridge:
-    """Zero-bypass RETRIEVE_EVIDENCE admission bridge between real A02 SecurityPolicy and A04 TaskEvidenceStore.
+    """Zero-bypass RETRIEVE_EVIDENCE admission bridge (PENDING_PEER: A02/A04 INT01-DEF-09, INT01-DEF-10).
 
-    Addresses two verified cross-window mismatches without modifying A02 or A04 blobs:
-      - INT01-DEF-09: A04 TaskEvidenceStore issues IDs formatted `ev:<task_id>:<seq:04d>` while
-        A02 SecurityPolicy._SAFE_EVIDENCE_ID_RE forbids `:`. ONLY when an ID strictly matches
-        `^ev:<active_task_id>:[0-9]{4}$` (zero traversal, zero separators, exact active task_id)
-        is it bijectively mapped to `ev_<active_task_id>_<seq>` for A02's regex check; ANY
-        cross-task, traversal, or malformed ID is forwarded UNMODIFIED so A02 fails closed.
-      - INT01-DEF-10: A04 ContextManager.retrieve_evidence omits `active_task_id` when calling
-        A02 SecurityPolicy.evaluate_retrieve_evidence_admission; this bridge supplies the bound
-        task's authoritative `active_task_id`.
+    Retained strictly while pinned A02@8b5849ca & A04@27e0be10 await peer convergence:
+      - INT01-DEF-09 (A02): A02 SecurityPolicy._SAFE_EVIDENCE_ID_RE forbids ':' while A04
+        TaskEvidenceStore issues `ev:<task_id>:<seq:04d>`. ONLY exact same-task IDs matching
+        `^ev:<active_task_id>:[0-9]{4}$` are bijectively mapped to `ev_<active_task_id>_<seq>`
+        for A02 regex validation; ALL cross-task, traversal, or malformed IDs are forwarded
+        UNMODIFIED so A02 fails closed.
+      - INT01-DEF-10 (A04): Pinned A04 ContextManager.retrieve_evidence omits `active_task_id`
+        when calling A02 SecurityPolicy directly.
     """
+
+    RETENTION_STATUS = "PENDING_PEER:A02/A04:INT01-DEF-09,INT01-DEF-10"
 
     def __init__(self, security_policy: Any, *, active_task_id: str) -> None:
         if security_policy is None or not callable(
@@ -444,357 +445,9 @@ class RetrieveEvidenceSecurityPolicyBridge:
         return self.security_policy.classify_risk(*args, **kwargs)
 
 
-class RuntimeContextManagerAdapter:
-    """Bridges A01 AgentRuntime/ModelAdapterBoundary calls onto real A04 ContextManager.
-
-    Addresses verified cross-window signature differences (INT01-DEF-02) without modifying
-    either A01 or A04 candidate blobs:
-      - Adapts build_context_packet(task=..., observations=..., step_index=..., hard_cap_bytes=...)
-        to real ContextManager.build_context_packet(budget_max_input_bytes=hard_cap_bytes).
-      - Adapts ingest_tool_outcome(step=..., call=..., canonical_args_sha256=..., outcome=...)
-        supplying authentic mutation_class from A04 TOOL_SCHEMAS and compact canonical_args_sha256.
-      - Adapts retrieve_evidence(task_id=..., evidence_id=..., operation=..., max_bytes=..., params=...)
-        to real ContextManager.retrieve_evidence(...) with real A02 SecurityPolicy & TaskBudgetController
-        checks and returns bounded dict preserving source_sha256 & UNTRUSTED_TOOL_DATA.
-    """
-
-    def __init__(
-        self,
-        *,
-        context_manager: ContextManager,
-        budget_factory: BudgetControllerFactoryAdapter,
-        security_policy: Any | None = None,
-        sandbox_mount_mode: str = "READ_WRITE",
-    ) -> None:
-        if not isinstance(context_manager, ContextManager):
-            raise TypeError(f"Expected real A04 ContextManager, got {type(context_manager).__name__}")
-        self.context_manager = context_manager
-        self.budget_factory = budget_factory
-        self.security_policy = security_policy
-        self.sandbox_mount_mode = sandbox_mount_mode
-        self.last_retrieved_source_sha256: dict[str, str] = {}
-
-    def build_context_packet(
-        self,
-        *,
-        task: TaskSpec,
-        observations: list[dict[str, Any]],
-        step_index: int,
-        hard_cap_bytes: int,
-    ) -> dict[str, Any]:
-        del task, observations, step_index
-        effective_cap = compute_effective_hard_cap_bytes(hard_cap_bytes)
-        return self.context_manager.build_context_packet(budget_max_input_bytes=effective_cap)
-
-    def ingest_tool_outcome(
-        self,
-        *,
-        step: int,
-        call: ToolCall,
-        canonical_args_sha256: str,
-        outcome: ToolOutcome,
-    ) -> Any:
-        del canonical_args_sha256
-        meta = TOOL_SCHEMAS.get(call.tool_name)
-        mutation_class = meta.mutation_class if meta is not None else "NON_DETERMINISTIC_EXTERNAL"
-        compact_sha = (
-            compact_canonical_sha256(call.arguments)
-            if isinstance(call.arguments, dict)
-            else compact_canonical_sha256({"raw": repr(call.arguments)})
-        )
-        resolved_targets: list[str] | None = None
-        norm_path: str | None = None
-        if isinstance(call.arguments, dict):
-            if isinstance(call.arguments.get("path"), str):
-                norm_path = call.arguments["path"].replace("\\", "/").lstrip("./") or "."
-                resolved_targets = [norm_path]
-            elif isinstance(call.arguments.get("updates"), dict):
-                resolved_targets = sorted(str(k) for k in call.arguments["updates"].keys())
-        return self.context_manager.ingest_tool_outcome(
-            step=step,
-            call=call,
-            canonical_args_sha256=compact_sha,
-            outcome=outcome,
-            mutation_class=mutation_class,
-            resolved_targets=resolved_targets,
-            sandbox_readonly_workspace=(self.sandbox_mount_mode == "READ_ONLY"),
-            normalized_rel_path=norm_path,
-        )
-
-    def retrieve_evidence(
-        self,
-        *,
-        task_id: str,
-        evidence_id: str,
-        operation: str,
-        max_bytes: int,
-        params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        real_budget = self.budget_factory.last_controller
-        budget_view = _NonDoubleCountingBudgetView(real_budget) if real_budget is not None else None
-        extra = dict(params or {})
-        if operation == "fetch_lines":
-            extra.setdefault("start_line", 1)
-            extra.setdefault("end_line", 20)
-        raw_res = self.context_manager.retrieve_evidence(
-            operation,
-            evidence_id,
-            supports_context_packet=True,
-            request_task_id=task_id,
-            budget_controller=budget_view,
-            security_policy=self.security_policy,
-            budget_max_input_bytes=self.context_manager.effective_hard_cap_bytes,
-            require_budget_controller=(budget_view is not None),
-            max_bytes=max_bytes,
-            **extra,
-        )
-        if isinstance(raw_res, list):
-            slices = raw_res
-        elif isinstance(raw_res, EvidenceSlice):
-            slices = [raw_res]
-        else:
-            raise TypeError(f"Unexpected retrieve_evidence return type: {type(raw_res).__name__}")
-
-        if slices:
-            src_sha = slices[0].source_sha256
-            self.last_retrieved_source_sha256[evidence_id] = src_sha
-            items = [
-                {
-                    "evidence_id": s.evidence_id,
-                    "locator": s.locator,
-                    "content": s.content,
-                    "excerpt_sha256": s.excerpt_sha256,
-                }
-                for s in slices
-            ]
-            # Keep returned payload safely below max_bytes after JSON envelope framing
-            payload: dict[str, Any] = {
-                "task_id": task_id,
-                "evidence_id": evidence_id,
-                "source_sha256": src_sha,
-                "slices": items,
-            }
-            encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
-            if len(encoded) > max_bytes and items:
-                overhead = len(encoded) - len(items[0]["content"].encode("utf-8"))
-                budget_for_text = max(0, max_bytes - overhead - 16)
-                items[0]["content"] = items[0]["content"].encode("utf-8")[:budget_for_text].decode(
-                    "utf-8", errors="ignore"
-                )
-            return payload
-        return {
-            "task_id": task_id,
-            "evidence_id": evidence_id,
-            "source_sha256": self.context_manager.evidence_store.verify_record_on_disk(evidence_id).raw_sha256,
-            "slices": [],
-        }
-
-
-class RuntimeStateStoreBridge:
-    """Coordinating StateStoreProtocol view over real A04 StateStoreWAL for A01 AgentRuntime.
-
-    A04 ToolGateway holds the RAW StateStoreWAL directly (preserving strict isinstance checks,
-    fsync WAL, O_CREAT|O_EXCL receipts, and canonical intent->audit->outcome emission).
-    This bridge wraps the SAME StateStoreWAL for AgentRuntime so that:
-      - Duplicate A01 tool_call_intent / tool_outcome emissions already written by real A04 ToolGateway
-        are deduplicated transparently (INT01-DEF-01).
-      - Unregistered A01 'cancellation_requested' events are folded into the immediately following
-        whitelisted 'state_transition' event instead of crashing StateStoreWAL (INT01-DEF-03).
-      - A01 approval_response canonical_args_sha256 aligns to A02/A04/A05 compact JSON (INT01-DEF-06).
-      - A01 evidence_retrieval events include required A05 CF-07 fields (INT01-DEF-02).
-      - OrderedRecoveryResult from StateStoreWAL.execute_ordered_recovery() is exposed as a dict
-        compatible with AgentRuntime resume (INT01-DEF-07).
-    """
-
-    def __init__(
-        self,
-        raw_store: StateStoreWAL,
-        *,
-        context_adapter: RuntimeContextManagerAdapter | None = None,
-    ) -> None:
-        if not isinstance(raw_store, StateStoreWAL):
-            raise TypeError(f"Expected real A04 StateStoreWAL, got {type(raw_store).__name__}")
-        self.raw_store = raw_store
-        self._context_adapter = context_adapter
-        self._pending_runtime_intent: dict[str, Any] | None = None
-        self._pending_cancel_info: dict[str, Any] | None = None
-        self._last_gateway_compact_args_sha: dict[str, str] = {}
-        self.bridge_audit_log: list[dict[str, Any]] = []
-
-    def attach_context_adapter(self, adapter: RuntimeContextManagerAdapter) -> None:
-        self._context_adapter = adapter
-
-    @property
-    def checkpoint_path(self) -> pathlib.Path:
-        return self.raw_store.checkpoint_path
-
-    @property
-    def trace_path(self) -> pathlib.Path:
-        return self.raw_store.trace_path
-
-    @property
-    def wal_path(self) -> pathlib.Path:
-        return self.raw_store.wal_path
-
-    @property
-    def explicit_secrets(self) -> list[str]:
-        return self.raw_store.explicit_secrets
-
-    def save_checkpoint(self, state: dict[str, Any]) -> None:
-        self.raw_store.save_checkpoint(state)
-
-    def load_checkpoint(self) -> dict[str, Any] | None:
-        return self.raw_store.load_checkpoint()
-
-    def load_wal(self) -> list[dict[str, Any]]:
-        return self.raw_store.load_wal()
-
-    def reset_artifacts(self) -> None:
-        self._pending_runtime_intent = None
-        self._pending_cancel_info = None
-        self._last_gateway_compact_args_sha.clear()
-        self.raw_store.reset_artifacts()
-
-    def read_trace(self) -> list[dict[str, Any]]:
-        return self.raw_store.read_trace()
-
-    def verify_trace_chain(self, events: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-        return self.raw_store.verify_trace_chain(events)
-
-    def execute_ordered_recovery(self, *, expected_task_spec_sha256: str | None = None) -> dict[str, Any]:
-        rec = self.raw_store.execute_ordered_recovery(
-            expected_task_spec_sha256=expected_task_spec_sha256
-        )
-        if isinstance(rec, OrderedRecoveryResult):
-            return {
-                "task_id": rec.task_id,
-                "recovery_phases_executed": list(rec.recovery_phases_executed),
-                "verified_checkpoint": rec.verified_checkpoint,
-                "checkpoint": rec.verified_checkpoint,
-                "verified_trace_events": rec.verified_trace_events,
-                "authoritative_wal_ledger": rec.authoritative_wal_ledger,
-                "consumed_approval_grants": sorted(rec.consumed_approval_grants),
-            }
-        return dict(rec)
-
-    def _find_latest_gateway_event(self, event_type: str, call_id: str) -> dict[str, Any] | None:
-        for ev in reversed(self.raw_store.read_trace()):
-            if ev.get("event_type") == event_type and ev.get("data", {}).get("call_id") == call_id:
-                return ev
-        return None
-
-    def append_trace(self, event_type: str, data: dict[str, Any]) -> dict[str, Any] | None:
-        if event_type == "tool_call_intent":
-            call_id = str(data.get("call_id", ""))
-            args = data.get("arguments")
-            compact_sha = (
-                compact_canonical_sha256(args)
-                if isinstance(args, dict)
-                else compact_canonical_sha256({"raw": repr(args)})
-            )
-            self._last_gateway_compact_args_sha[call_id] = compact_sha
-            self._pending_runtime_intent = {
-                "call_id": call_id,
-                "pre_seq": len(self.raw_store.read_trace()),
-                "data": dict(data, canonical_args_sha256=compact_sha),
-            }
-            self.bridge_audit_log.append(
-                {
-                    "action": "DEFERRED_RUNTIME_TOOL_INTENT_FOR_GATEWAY_DEDUP",
-                    "defect_ref": "INT01-DEF-01",
-                    "call_id": call_id,
-                }
-            )
-            return None
-
-        if event_type == "tool_outcome":
-            call_id = str(data.get("call_id", ""))
-            pre_seq = (
-                int(self._pending_runtime_intent["pre_seq"])
-                if self._pending_runtime_intent and self._pending_runtime_intent["call_id"] == call_id
-                else -1
-            )
-            gw_out = self._find_latest_gateway_event("tool_outcome", call_id)
-            if gw_out is not None and int(gw_out.get("seq", -1)) >= pre_seq:
-                self._pending_runtime_intent = None
-                self.bridge_audit_log.append(
-                    {
-                        "action": "DEDUPLICATED_RUNTIME_TOOL_OUTCOME",
-                        "defect_ref": "INT01-DEF-01",
-                        "call_id": call_id,
-                        "gateway_outcome_seq": gw_out.get("seq"),
-                    }
-                )
-                return gw_out
-            # Gateway did not emit outcome; flush intent + outcome with compact canonical_args_sha256
-            if self._pending_runtime_intent and self._pending_runtime_intent["call_id"] == call_id:
-                if self._find_latest_gateway_event("tool_call_intent", call_id) is None:
-                    self.raw_store.append_trace("tool_call_intent", self._pending_runtime_intent["data"])
-                self._pending_runtime_intent = None
-            out_payload = dict(data)
-            if call_id in self._last_gateway_compact_args_sha:
-                out_payload["canonical_args_sha256"] = self._last_gateway_compact_args_sha[call_id]
-            return self.raw_store.append_trace("tool_outcome", out_payload)
-
-        if event_type == "approval_response":
-            call_id = str(data.get("call_id", ""))
-            payload = dict(data)
-            gw_intent = self._find_latest_gateway_event("tool_call_intent", call_id)
-            if gw_intent and isinstance(gw_intent.get("data", {}).get("canonical_args_sha256"), str):
-                payload["canonical_args_sha256"] = gw_intent["data"]["canonical_args_sha256"]
-            elif call_id in self._last_gateway_compact_args_sha:
-                payload["canonical_args_sha256"] = self._last_gateway_compact_args_sha[call_id]
-            return self.raw_store.append_trace("approval_response", payload)
-
-        if event_type == "cancellation_requested":
-            self._pending_cancel_info = dict(data)
-            self.bridge_audit_log.append(
-                {
-                    "action": "FOLDED_UNREGISTERED_CANCELLATION_EVENT_INTO_STATE_TRANSITION",
-                    "defect_ref": "INT01-DEF-03",
-                    "data": dict(data),
-                }
-            )
-            return None
-
-        if event_type == "evidence_retrieval":
-            payload = dict(data)
-            eid = str(payload.get("evidence_id", ""))
-            src_sha = payload.get("source_sha256")
-            if not src_sha and self._context_adapter is not None:
-                src_sha = self._context_adapter.last_retrieved_source_sha256.get(eid)
-            if not src_sha:
-                src_sha = str(payload.get("slice_sha256", ""))
-            payload["source_sha256"] = src_sha
-            payload["byte_length"] = int(payload.get("byte_length", payload.get("returned_bytes", 0)))
-            payload["permission_tier"] = "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY"
-            payload["step_consumed"] = True
-            payload["untrusted_data_tagged"] = True
-            payload["counts_toward_m_reg"] = False
-            payload["forged_external_tool_outcome"] = False
-            self.bridge_audit_log.append(
-                {
-                    "action": "NORMALIZED_CF07_EVIDENCE_RETRIEVAL_EVENT",
-                    "defect_ref": "INT01-DEF-02",
-                    "evidence_id": eid,
-                }
-            )
-            return self.raw_store.append_trace("evidence_retrieval", payload)
-
-        if event_type == "state_transition" and self._pending_cancel_info is not None:
-            merged = dict(data)
-            merged["cancellation_requested"] = self._pending_cancel_info
-            self._pending_cancel_info = None
-            return self.raw_store.append_trace("state_transition", merged)
-
-        if event_type not in ALLOWED_TRACE_EVENTS:
-            raise ValueError(f"UNREGISTERED_TRACE_EVENT_TYPE: {event_type!r}")
-        return self.raw_store.append_trace(event_type, data)
-
-
 @dataclasses.dataclass(frozen=True)
 class TECRVerificationSummary:
-    """Adapter return matching AgentRuntime's expected TECR report attributes."""
+    """Structural view wrapping A05 audit_single_task_evidence return payload."""
 
     passed: bool
     checks_passed: list[str]
@@ -803,40 +456,19 @@ class TECRVerificationSummary:
 
 
 class IndependentAuditAdapter:
-    """Connects A01 AgentRuntime's IndependentAuditProtocol to real A05 trace_audit."""
+    """Pure structural adapter binding A01 finalization to real A05 trace_audit & auditor (IC-C08/09).
+
+    NEVER maintains a competing custom audit counter and NEVER fabricates external side-effect
+    evidence. All single-task TECR and batch recomputations delegate 100% verbatim to A05
+    `audit_single_task_evidence` and `recompute_batch_from_raw_evidence`.
+    """
+
+    RETENTION_STATUS = "STRUCTURAL_ADAPTER:A05:INT01-DEF-05"
 
     def __init__(self, *, strict_m7_payload_fields: bool = True, max_input_bytes: int = 32_000) -> None:
         self.strict_m7_payload_fields = strict_m7_payload_fields
         self.max_input_bytes = max_input_bytes
         self.last_audit_report: dict[str, Any] | None = None
-
-    def reconstruct_tool_call_accounting(
-        self,
-        trace_events: list[dict[str, Any]],
-        category: str,
-    ) -> dict[str, int]:
-        is_regular = category in _REGULAR_CATEGORIES
-        intents = [e.get("data", {}) for e in trace_events if e.get("event_type") == "tool_call_intent"]
-        outcomes = [e.get("data", {}) for e in trace_events if e.get("event_type") == "tool_outcome"]
-        completed = len(outcomes)
-        valid = sum(
-            1
-            for o in outcomes
-            if o.get("status") in {"OK", "ERROR", "SKIPPED_IDEMPOTENT"}
-            and o.get("error_code") not in _INVALID_TOOL_ERROR_CODES
-        )
-        mutating_allowed = sum(
-            1 for o in outcomes if str(o.get("tool_name", "")) in _MUTATING_TOOLS and o.get("status") == "OK"
-        )
-        total_intents = len(intents)
-        interrupted = max(0, total_intents - completed)
-        return {
-            "regular_tool_call_intents": total_intents if is_regular else 0,
-            "regular_tool_calls_completed": completed if is_regular else 0,
-            "regular_tool_calls_valid": valid if is_regular else 0,
-            "regular_tool_calls_interrupted": interrupted if is_regular else 0,
-            "mutating_allowed_calls": mutating_allowed,
-        }
 
     def verify_trace_evidence_chain(
         self,
@@ -860,9 +492,7 @@ class IndependentAuditAdapter:
         }
         payload = dataclasses.asdict(task)
         payload["risk_tier"] = task.risk_tier.value
-        expected_spec_sha = hashlib.sha256(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()
+        expected_spec_sha = canonical_sha256(payload)
 
         audit = audit_single_task_evidence(
             task_result=dataclasses.asdict(result),
@@ -880,13 +510,36 @@ class IndependentAuditAdapter:
             raw_audit=audit,
         )
 
+    def recompute_batch(
+        self,
+        *,
+        batch_payload: dict[str, Any],
+        base_dir: pathlib.Path,
+        suite_path: pathlib.Path,
+        preregistered_tasks_override: list[dict[str, Any]] | None = None,
+        expected_task_spec_sha256_map: dict[str, str] | None = None,
+        observer_sink_path: pathlib.Path | None = None,
+        disk_ledger_by_task: dict[str, pathlib.Path] | None = None,
+    ) -> dict[str, Any]:
+        """Pure structural passthrough to real A05 recompute_batch_from_raw_evidence()."""
+        return recompute_batch_from_raw_evidence(
+            batch_payload=batch_payload,
+            base_dir=base_dir,
+            suite_path=suite_path,
+            preregistered_tasks_override=preregistered_tasks_override,
+            expected_task_spec_sha256_map=expected_task_spec_sha256_map,
+            observer_sink_path=observer_sink_path,
+            disk_ledger_by_task=disk_ledger_by_task,
+            strict_m7_payload_fields=self.strict_m7_payload_fields,
+            max_input_bytes=self.max_input_bytes,
+        )
+
 
 __all__ = [
+    "ADAPTER_DISPOSITION_LEDGER",
     "BudgetControllerFactoryAdapter",
     "ConfinedPathGuardBinding",
     "IndependentAuditAdapter",
     "RetrieveEvidenceSecurityPolicyBridge",
-    "RuntimeContextManagerAdapter",
-    "RuntimeStateStoreBridge",
     "TECRVerificationSummary",
 ]

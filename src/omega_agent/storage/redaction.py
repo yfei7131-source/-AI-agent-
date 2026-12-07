@@ -39,8 +39,14 @@ def validate_task_id(task_id: str) -> str:
 
 
 def canonical_json(obj: Any) -> str:
-    """Deterministic UTF-8 canonical JSON representation (sorted keys, compact separators)."""
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """Deterministic UTF-8 canonical JSON representation (sorted keys, compact separators, strict finite JSON)."""
+    return json.dumps(
+        obj,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
 
 
 def canonical_bytes(obj: Any) -> bytes:

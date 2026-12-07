@@ -1,0 +1,5 @@
+# P05-IC01-R1 central controlled candidate
+
+Approved DEC-01 through DEC-05, 2026-12-07. Prior central verdict REWORK; A01/A02/A04 CONDITIONAL, A05 REWORK. Candidate imports 37 exact ZIP/remote-verified incremental blobs onto INT01. It is not a formal accepted integration or release. A02/A03 frozen. Main must remain unchanged. A01, A04, A05 use independent branches from the same candidate; no force push or merge. See CENTRAL_STATE.json for source manifest, defect register, limitations and residual gates.
+
+Budget ownership: A01 observes the real A02 controller at the actual consume point, without changing A02. A04 persists only genuine correlated observations under existing authorized schema; A05 independently validates them and rejects absent or inconsistent evidence. Approval events must be reconciled against authoritative frozen contract; no unilateral whitelist expansion or event deletion. Unknown contract compatibility is BLOCKED. No synthetic event, budget, hash or PASS. Retain actual retries and failure denominators.

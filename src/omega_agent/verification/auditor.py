@@ -11,6 +11,7 @@ Completes A05.IndependentAuditContract (T02):
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import json
 import pathlib
@@ -34,7 +35,11 @@ from .errors import AuditIsolationViolationError
 from .percentile import compute_nearest_rank_summary
 from .sample_identity import lf_sha256, load_official_task_suite, verify_preregistered_sample_identity
 from .side_effect_observer import reconcile_side_effects
-from .trace_audit import audit_single_task_evidence
+from .trace_audit import (
+    audit_single_task_evidence,
+    canonical_sha256,
+    reconstruct_tool_call_accounting_from_events,
+)
 
 FORBIDDEN_AUDIT_IMPORT_PREFIXES: tuple[str, ...] = (
     "experiments",
@@ -694,8 +699,19 @@ def audit_artifact_consistency(
     return {"valid": len(errors) == 0, "checks_passed": checks_passed, "errors": errors, "warnings": warnings}
 
 
+@dataclasses.dataclass(frozen=True)
+class TECRChainVerificationResult:
+    """Lossless structured return matching A01 IndependentAuditProtocol.verify_trace_evidence_chain."""
+
+    passed: bool
+    checks_passed: list[str]
+    checks_failed: list[str]
+    contradictions: list[str]
+    raw_audit: dict[str, Any]
+
+
 class IndependentAuditor:
-    """Formal class wrapper implementing A05.IndependentAuditContract (0.4.0-candidate / P05-01-A05)."""
+    """Formal class wrapper implementing A05.IndependentAuditContract (0.4.0-candidate / IC01 aligned)."""
 
     def audit_single_task_evidence(self, **kwargs: Any) -> dict[str, Any]:
         return audit_single_task_evidence(**kwargs)
@@ -711,6 +727,62 @@ class IndependentAuditor:
 
     def audit_artifact_consistency(self, **kwargs: Any) -> dict[str, Any]:
         return audit_artifact_consistency(**kwargs)
+
+    def reconstruct_tool_call_accounting(
+        self,
+        trace_events: list[dict[str, Any]],
+        category: str,
+    ) -> dict[str, int]:
+        """Lossless A01 IndependentAuditProtocol alignment backed by ONE authoritative metering engine (T06)."""
+        return reconstruct_tool_call_accounting_from_events(trace_events, category)
+
+    def verify_trace_evidence_chain(
+        self,
+        *,
+        task: Any,
+        result: Any,
+        trace_path: pathlib.Path,
+        checkpoint_path: pathlib.Path,
+        wal_path: pathlib.Path | None = None,
+        strict_m7_payload_fields: bool = True,
+        max_input_bytes: int = DEFAULT_EFFECTIVE_HARD_CAP_BYTES,
+    ) -> TECRChainVerificationResult:
+        """Lossless A01 IndependentAuditProtocol finalization hook delegating directly to audit_single_task_evidence (T06).
+
+        Preserves exact `trace_path`, `checkpoint_path`, and `wal_path` (never silently dropping WAL/checkpoint)
+        and computes canonical task_spec_sha256 with `allow_nan=False` compact JSON.
+        """
+        risk_val = task.risk_tier.value if hasattr(task.risk_tier, "value") else str(task.risk_tier)
+        prereg_spec = {
+            "task_id": str(task.task_id),
+            "category": str(task.category),
+            "split": str(task.split),
+            "risk_tier": risk_val,
+            "expected_terminal_state": str(task.expected_terminal_state),
+            "requires_tool_calls": bool(getattr(task, "requires_tool_calls", True)),
+            "timeout_sec": float(task.budget.timeout_sec),
+            "max_steps": int(task.budget.max_steps),
+        }
+        result_dict = dataclasses.asdict(result) if dataclasses.is_dataclass(result) else dict(result)
+        result_dict["trace_path"] = str(pathlib.Path(trace_path))
+        result_dict["checkpoint_path"] = str(pathlib.Path(checkpoint_path))
+        if wal_path is not None:
+            result_dict["wal_path"] = str(pathlib.Path(wal_path))
+
+        audit = audit_single_task_evidence(
+            task_result=result_dict,
+            prereg_spec=prereg_spec,
+            base_dir=pathlib.Path(trace_path).parent,
+            strict_m7_payload_fields=strict_m7_payload_fields,
+            max_input_bytes=max_input_bytes,
+        )
+        return TECRChainVerificationResult(
+            passed=bool(audit.get("tecr_pass", False)),
+            checks_passed=list(audit.get("checks_passed", [])),
+            checks_failed=list(audit.get("checks_failed", [])),
+            contradictions=list(audit.get("contradictions", [])),
+            raw_audit=audit,
+        )
 
     def verify_isolation(self, package_dir: pathlib.Path | None = None) -> dict[str, Any]:
         target = package_dir if package_dir is not None else pathlib.Path(__file__).resolve().parent

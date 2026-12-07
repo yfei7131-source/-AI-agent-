@@ -379,6 +379,7 @@ class TaskBudgetController:
         anomalous_fallback_tokens: int = 0,
         anomalous_fallback_usd: float = 0.0,
         retrieve_evidence_steps_used: int = 0,
+        max_input_bytes: int = R4_DEFAULT_MAX_INPUT_BYTES,
     ) -> None:
         if type(max_steps) is not int or max_steps <= 0:
             raise ValueError(f"max_steps must be a positive int, got {max_steps!r}")
@@ -417,12 +418,19 @@ class TaskBudgetController:
             raise ValueError(f"retries_used must be a non-negative int, got {retries_used!r}")
         if type(failed_attempts_used) is not int or failed_attempts_used < 0:
             raise ValueError(f"failed_attempts_used must be a non-negative int, got {failed_attempts_used!r}")
+        if type(retrieve_evidence_steps_used) is not int or retrieve_evidence_steps_used < 0:
+            raise ValueError(
+                f"retrieve_evidence_steps_used must be a non-negative int, got {retrieve_evidence_steps_used!r}"
+            )
+        if type(max_input_bytes) is not int or max_input_bytes <= 0:
+            raise ValueError(f"max_input_bytes must be a positive int, got {max_input_bytes!r}")
 
         self.max_steps = max_steps
         self.timeout_sec = float(timeout_sec)
         self.max_tokens = max_tokens
         self.max_cost_usd = float(max_cost_usd)
         self.max_retries = max_retries
+        self.max_input_bytes = max_input_bytes
         self.prior_elapsed_sec = float(prior_elapsed_sec)
         now_epoch = time.time()
         self.started_epoch_sec = float(started_epoch_sec) if started_epoch_sec is not None else now_epoch
@@ -462,9 +470,25 @@ class TaskBudgetController:
             **kwargs,
         )
 
-    @staticmethod
-    def effective_input_byte_cap(pricing: ModelPricing | None = None) -> int:
-        return effective_hard_cap_bytes(pricing=pricing)
+    def effective_input_byte_cap(
+        self,
+        pricing: ModelPricing | None = None,
+        *,
+        max_input_bytes: int | None = None,
+    ) -> int:
+        caps = [A04_CONTEXT_REFERENCE_CAP_BYTES, self.max_input_bytes]
+        if pricing is not None:
+            if not isinstance(pricing, ModelPricing) or type(pricing.max_input_bytes) is not int or pricing.max_input_bytes <= 0:
+                raise ValueError(f"Invalid ModelPricing: {pricing!r}")
+            caps.append(pricing.max_input_bytes)
+        if max_input_bytes is not None:
+            if type(max_input_bytes) is not int or max_input_bytes <= 0:
+                raise ValueError(f"max_input_bytes must be a positive int, got {max_input_bytes!r}")
+            caps.append(max_input_bytes)
+        return min(caps)
+
+    def remaining_steps(self) -> int:
+        return max(0, self.max_steps - self.steps_used)
 
     def elapsed_sec(self) -> float:
         mono_total = self.prior_elapsed_sec + (time.perf_counter() - self._start_mono)
@@ -514,6 +538,7 @@ class TaskBudgetController:
             "failed_attempts_used": self.failed_attempts_used,
             "pending_error_retry": self.pending_error_retry,
             "retrieve_evidence_steps_used": self.retrieve_evidence_steps_used,
+            "max_input_bytes": self.max_input_bytes,
         }
 
     def _check_cancel(self, cancel_token: CancellationTokenProtocol | None) -> None:
@@ -573,13 +598,29 @@ class TaskBudgetController:
         *,
         requested_slice_bytes: int,
         pricing: ModelPricing | None = None,
+        max_input_bytes: int | None = None,
         cancel_token: CancellationTokenProtocol | None = None,
     ) -> int:
-        """Enforce step, L2 ceiling, and effective_hard_cap_bytes for R0 RETRIEVE_EVIDENCE (SEC-REQ-15)."""
+        """Enforce step, L2 ceiling, cancellation, timeout & effective_hard_cap_bytes for R0 RETRIEVE_EVIDENCE (T03).
+
+        Single authoritative metering entry point for RETRIEVE_EVIDENCE:
+          - Allows the exact last legal step (`steps_used == max_steps - 1`).
+          - Fails closed (`MAX_STEPS_EXCEEDED`) once `steps_used >= max_steps` with zero state mutation.
+          - Enforces cancellation, wall-clock timeout, L2 token/cost ceilings, and `min(32768, max_input_bytes)`.
+          - Atomically increments `steps_used += 1` and `retrieve_evidence_steps_used += 1` exactly once.
+        """
         self.check_time_and_steps(cancel_token=cancel_token)
-        if self.tokens_used > self.max_tokens or self.cost_usd_used > self.max_cost_usd:
+        if (
+            self.tokens_used > self.max_tokens
+            or self.tokens_used > L2_HARD_MAX_TOKENS
+            or self.cost_usd_used > self.max_cost_usd
+            or self.cost_usd_used > L2_HARD_MAX_COST_USD
+        ):
             raise BudgetExceededError("L2_BUDGET_EXCEEDED", "Refusing RETRIEVE_EVIDENCE after L2 budget exhaustion")
-        cap = effective_hard_cap_bytes(pricing=pricing)
+        try:
+            cap = self.effective_input_byte_cap(pricing=pricing, max_input_bytes=max_input_bytes)
+        except ValueError as exc:
+            raise BudgetEstimationError("BUDGET_ESTIMATION_INVALID", str(exc)) from exc
         if type(requested_slice_bytes) is not int or requested_slice_bytes <= 0:
             raise BudgetExceededError(
                 "RETRIEVE_EVIDENCE_INVALID_SLICE",

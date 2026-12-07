@@ -212,7 +212,9 @@ SECRET_LEAK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("raw_token_field", re.compile(r'\\?"raw_token\\?"\s*:\s*\\?"(?!\[REDACTED\])[^"\\]+\\?"')),
 )
 
-# --- Standard runtime trace event whitelist + IC01-CF-07 non-M_reg whitelist ---
+# --- Standard runtime trace event whitelist (exact 11 M7 events) + IC01-CF-07 non-M_reg whitelist ---
+# Unapproved event types (e.g., cancellation_requested, cancellation_signal, plan_revision) are
+# strictly rejected; cancellation MUST be carried on legal state_transition events (T06).
 STANDARD_TRACE_EVENT_TYPES: frozenset[str] = frozenset(
     {
         "run_metadata",
@@ -221,14 +223,11 @@ STANDARD_TRACE_EVENT_TYPES: frozenset[str] = frozenset(
         "tool_call_intent",
         "tool_audit",
         "tool_outcome",
-        "approval_request",
         "approval_response",
         "simulated_crash",
         "checkpoint_resumed",
         "verification_result",
         "final_summary",
-        "cancellation_signal",
-        "plan_revision",
     }
 )
 

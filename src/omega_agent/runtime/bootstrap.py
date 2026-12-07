@@ -28,8 +28,6 @@ from omega_agent.runtime.integration.adapters import (
     ConfinedPathGuardBinding,
     IndependentAuditAdapter,
     RetrieveEvidenceSecurityPolicyBridge,
-    RuntimeContextManagerAdapter,
-    RuntimeStateStoreBridge,
 )
 from omega_agent.runtime.integration.dag import (
     InitializationDAGPlan,
@@ -130,7 +128,7 @@ class BootstrappedRuntimeBundle:
     adapter: ModelAdapter
     gateway: ToolGateway
     state_store: StateStoreWAL
-    runtime_state_store_bridge: RuntimeStateStoreBridge
+    runtime_state_store_bridge: Any | None
     security_policy: SecurityPolicy
     budget_controller: TaskBudgetController
     budget_factory: BudgetControllerFactoryAdapter
@@ -138,7 +136,7 @@ class BootstrappedRuntimeBundle:
     path_guard_binding: ConfinedPathGuardBinding
     sandbox: LinuxNamespaceSandbox
     context_manager: ContextManager | None
-    runtime_context_adapter: RuntimeContextManagerAdapter | None
+    runtime_context_adapter: Any | None
     evaluator: IndependentEvaluator
     audit_adapter: IndependentAuditAdapter | None
     planning_engine: PlanningEngine | None
@@ -361,14 +359,13 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         )
     )
     _require_real_instance(state_store, StateStoreWAL, "A04.StateStoreWALContract")
-    runtime_store_bridge = RuntimeStateStoreBridge(state_store)
     _record_step(
         log,
         init_dag,
         interface_id="A04.StateStoreWALContract",
         initialization_kind="REAL_INSTANCE",
         obj=state_store,
-        detail="Constructed real A04 StateStoreWAL (raw store wired to ToolGateway; bridge wired to AgentRuntime)",
+        detail="Constructed real A04 StateStoreWAL wired directly to BOTH ToolGateway and AgentRuntime (zero bridge)",
     )
 
     # 9. A04.ToolGatewayContract (depends on PublicTypes + Approval + Budget + ConfinedPathGuard + StateStoreWAL)
@@ -398,12 +395,11 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         detail="Constructed real A04 ToolGateway (strict_init=True; C03-B path_guard & all A02 security bound)",
     )
 
-    # 10. A04.ContextManagerContract (optional opt-in real A04 ContextManager)
+    # 10. A04.ContextManagerContract (optional opt-in real A04 ContextManager wired directly to AgentRuntime)
     retrieve_policy_bridge = RetrieveEvidenceSecurityPolicyBridge(
         security_policy, active_task_id=config.task.task_id
     )
     context_manager: ContextManager | None = None
-    runtime_context_adapter: RuntimeContextManagerAdapter | None = None
     if config.enable_context_manager:
         ev_root = (
             pathlib.Path(config.evidence_root)
@@ -416,22 +412,15 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
             evidence_root=ev_root,
             budget_max_input_bytes=budget_controller.effective_input_byte_cap(),
             explicit_secrets=config.explicit_secrets,
-            state_store=None,  # RuntimeStateStoreBridge emits single normalized CF-07 evidence_retrieval trace
+            state_store=None,  # AgentRuntime emits single authoritative CF-07 evidence_retrieval trace directly
         )
-        runtime_context_adapter = RuntimeContextManagerAdapter(
-            context_manager=context_manager,
-            budget_factory=budget_factory,
-            security_policy=retrieve_policy_bridge,
-            sandbox_mount_mode=config.task.sandbox_mount_mode,
-        )
-        runtime_store_bridge.attach_context_adapter(runtime_context_adapter)
         _record_step(
             log,
             init_dag,
             interface_id="A04.ContextManagerContract",
             initialization_kind="REAL_INSTANCE",
             obj=context_manager,
-            detail="Constructed real A04 ContextManager and bound RuntimeContextManagerAdapter",
+            detail="Constructed real A04 ContextManager wired directly into AgentRuntime (zero context adapter)",
         )
 
     # 11. A05.EvaluatorContract (depends on PublicTypes + SandboxIsolation + ConfinedPathGuard)
@@ -521,12 +510,12 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
     runtime = AgentRuntime(
         adapter=config.adapter,
         gateway=gateway,
-        state_store=runtime_store_bridge,
+        state_store=state_store,
         evaluator_fn=evaluator.evaluate_task,
         budget_controller_factory=budget_factory,
         approval_handler=config.approval_handler,
         batch_breaker=config.batch_breaker,
-        context_manager=runtime_context_adapter,
+        context_manager=context_manager,
         security_policy=retrieve_policy_bridge,
         audit_verifier=audit_adapter,
     )
@@ -553,7 +542,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         adapter=config.adapter,
         gateway=gateway,
         state_store=state_store,
-        runtime_state_store_bridge=runtime_store_bridge,
+        runtime_state_store_bridge=None,
         security_policy=security_policy,
         budget_controller=budget_controller,
         budget_factory=budget_factory,
@@ -561,7 +550,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         path_guard_binding=path_guard_binding,
         sandbox=sandbox,
         context_manager=context_manager,
-        runtime_context_adapter=runtime_context_adapter,
+        runtime_context_adapter=None,
         evaluator=evaluator,
         audit_adapter=audit_adapter,
         planning_engine=planning_engine,

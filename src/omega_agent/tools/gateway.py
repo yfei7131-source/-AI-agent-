@@ -13,6 +13,7 @@ Enforces:
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import pathlib
@@ -36,6 +37,7 @@ from omega_agent.storage.state_store import StateStoreWAL
 
 from .protocols import (
     ApprovalAuthorityProtocol,
+    BoundConfinedPathGuardProtocol,
     BudgetControllerProtocol,
     ConfinedPathGuardProtocol,
     SandboxIsolationProtocol,
@@ -71,12 +73,23 @@ def _extract_error_code(exc: BaseException, default: str) -> str:
     return str(code) if code else default
 
 
+def _accepts_kwarg(fn: Any, kwarg_name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD or param.name == kwarg_name:
+            return True
+    return False
+
+
 class ToolGateway:
     """Single unified execution & verification gateway (A04.ToolGatewayContract)."""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        for protected in ("execute", "execute_with_context"):
+        for protected in ("execute", "execute_with_context", "finalize_denied_approval"):
             if protected in cls.__dict__:
                 raise ToolGatewaySubclassBypassError(
                     f"TOOL_GATEWAY_EXECUTE_OVERRIDE_FORBIDDEN: subclass {cls.__name__} MUST NOT override {protected}()"
@@ -107,10 +120,26 @@ class ToolGateway:
                 "A04.StateStoreWALContract",
                 "state_store must be an initialized StateStoreWAL instance",
             )
-        if path_guard is None or not isinstance(path_guard, ConfinedPathGuardProtocol):
+        resolved_root = pathlib.Path(sandbox_root).resolve()
+        if path_guard is None:
             raise SecurityDependencyMissingError(
                 "A02.ConfinedPathGuardContract",
-                "C03-B mandatory initialization dependency path_guard is missing or incomplete",
+                "C03-B mandatory initialization dependency path_guard is missing",
+            )
+        if isinstance(path_guard, ConfinedPathGuardProtocol):
+            self._path_guard_mode = "module"
+        elif isinstance(path_guard, BoundConfinedPathGuardProtocol):
+            bound_root = pathlib.Path(path_guard.sandbox_root).resolve()
+            if bound_root != resolved_root:
+                raise SecurityDependencyMissingError(
+                    "A02.ConfinedPathGuardContract",
+                    f"Bound ConfinedPathGuard.sandbox_root ({bound_root}) does not match ToolGateway sandbox_root ({resolved_root})",
+                )
+            self._path_guard_mode = "bound"
+        else:
+            raise SecurityDependencyMissingError(
+                "A02.ConfinedPathGuardContract",
+                "C03-B mandatory initialization dependency path_guard satisfies neither module nor root-bound A02.ConfinedPathGuardContract",
             )
         if strict_init:
             if security_policy is None or not isinstance(security_policy, SecurityPolicyProtocol):
@@ -135,7 +164,7 @@ class ToolGateway:
             raise ValueError(f"Invalid sandbox_mount_mode: {sandbox_mount_mode!r}")
 
         self.task_id = validate_task_id(task_id)
-        self.sandbox_root = pathlib.Path(sandbox_root).resolve()
+        self.sandbox_root = resolved_root
         self.allowed_tools = frozenset(allowed_tools)
         self.sandbox_mount_mode = sandbox_mount_mode
         self.state_store = state_store
@@ -149,7 +178,7 @@ class ToolGateway:
         self.readonly_subpaths = list(readonly_subpaths or [])
         self._normalized_ro_subpaths: list[str] = []
         for ro in self.readonly_subpaths:
-            parts = self.path_guard.validate_relative_parts(ro)
+            parts = self._pg_validate_relative_parts(ro)
             if parts:
                 self._normalized_ro_subpaths.append("/".join(parts))
 
@@ -176,9 +205,96 @@ class ToolGateway:
         self._fetch_attempt_index = 0
         self.audit_events: list[dict[str, Any]] = []
         self.pending_grants: dict[str, Any] = {}
+        self._pending_approvals: dict[str, dict[str, Any]] = {}
         self.write_tool_calls = 0
         self.regular_calls_total = 0
         self.regular_calls_valid = 0
+
+    # ------------------------------------------------------------------
+    # T06: Real A02 ConfinedPathGuard Binding Helpers (Module or Bound Instance)
+    # ------------------------------------------------------------------
+
+    def _pg_validate_relative_parts(self, rel_path: str) -> list[str]:
+        return list(self.path_guard.validate_relative_parts(rel_path))
+
+    def _pg_open_dir_fd(
+        self,
+        parts: list[str],
+        *,
+        create: bool = False,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> int:
+        if self._path_guard_mode == "bound":
+            fn = self.path_guard.open_dir_fd
+            kw: dict[str, Any] = {"create": create, "timeout_sec": timeout_sec}
+            if _accepts_kwarg(fn, "cancel_token"):
+                kw["cancel_token"] = cancel_token
+            return int(fn(parts, **kw))
+        fn = self.path_guard.open_confined_dir_fd
+        kw = {"create": create, "timeout_sec": timeout_sec}
+        if _accepts_kwarg(fn, "cancel_token"):
+            kw["cancel_token"] = cancel_token
+        return int(fn(self.sandbox_root, parts, **kw))
+
+    def _pg_read_text(
+        self,
+        rel_path: str,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> str:
+        if self._path_guard_mode == "bound":
+            fn = self.path_guard.read_text
+            kw: dict[str, Any] = {"timeout_sec": timeout_sec}
+            if _accepts_kwarg(fn, "cancel_token"):
+                kw["cancel_token"] = cancel_token
+            return str(fn(rel_path, **kw))
+        fn = self.path_guard.read_confined_text
+        kw = {"timeout_sec": timeout_sec}
+        if _accepts_kwarg(fn, "cancel_token"):
+            kw["cancel_token"] = cancel_token
+        return str(fn(self.sandbox_root, rel_path, **kw))
+
+    def _pg_write_text(
+        self,
+        rel_path: str,
+        content: str,
+        *,
+        append: bool = False,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> int:
+        if self._path_guard_mode == "bound":
+            fn = self.path_guard.write_text
+            kw: dict[str, Any] = {"append": append, "timeout_sec": timeout_sec}
+            if _accepts_kwarg(fn, "cancel_token"):
+                kw["cancel_token"] = cancel_token
+            return int(fn(rel_path, content, **kw))
+        fn = self.path_guard.write_confined_text
+        kw = {"append": append, "timeout_sec": timeout_sec}
+        if _accepts_kwarg(fn, "cancel_token"):
+            kw["cancel_token"] = cancel_token
+        return int(fn(self.sandbox_root, rel_path, content, **kw))
+
+    def _pg_sha256_file(
+        self,
+        rel_path: str,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: Any | None = None,
+    ) -> str:
+        if self._path_guard_mode == "bound":
+            fn = self.path_guard.sha256_file
+            kw: dict[str, Any] = {"timeout_sec": timeout_sec}
+            if _accepts_kwarg(fn, "cancel_token"):
+                kw["cancel_token"] = cancel_token
+            return str(fn(rel_path, **kw))
+        fn = self.path_guard.sha256_confined_file
+        kw = {"timeout_sec": timeout_sec}
+        if _accepts_kwarg(fn, "cancel_token"):
+            kw["cancel_token"] = cancel_token
+        return str(fn(self.sandbox_root, rel_path, **kw))
 
     def get_tool_metadata(self, tool_name: str) -> ToolMetadata | None:
         return TOOL_SCHEMAS.get(tool_name)
@@ -259,6 +375,21 @@ class ToolGateway:
         category: str,
         is_regular: bool,
     ) -> ToolOutcome:
+        if outcome.status == "APPROVAL_REQUIRED":
+            # T01: APPROVAL_REQUIRED is an intermediate approval state, NEVER a final tool_outcome!
+            req = outcome.approval_request or {}
+            self._pending_approvals[outcome.call_id] = {
+                "call_id": outcome.call_id,
+                "tool_name": outcome.tool_name,
+                "category": category,
+                "is_regular": is_regular,
+                "canonical_args_sha256": canonical_args_sha256,
+                "side_effect_id": outcome.side_effect_id,
+                "affected_files": list(req.get("affected_files") or []),
+            }
+            return outcome
+
+        self._pending_approvals.pop(outcome.call_id, None)
         self._emit_tool_outcome_trace(outcome, canonical_args_sha256, category)
         if (
             is_regular
@@ -275,6 +406,83 @@ class ToolGateway:
         ):
             self.regular_calls_valid += 1
         return outcome
+
+    def finalize_denied_approval(
+        self,
+        call: ToolCall,
+        category: str,
+        *,
+        diagnostic_code: str,
+        duration_ms: float = 0.0,
+    ) -> ToolOutcome:
+        """T01 authoritative finalizer for approval denial, timeout, cancellation, or handler failure.
+
+        MUST bind to a real active pending approval lifecycle (created when execute() returned
+        APPROVAL_REQUIRED for this exact call_id, tool_name, and canonical_args_sha256).
+        Refuses fail-closed to fabricate lifecycles or create success records.
+        """
+        if not isinstance(diagnostic_code, str) or not diagnostic_code.strip():
+            raise ValueError("INVALID_DIAGNOSTIC_CODE: diagnostic_code must be a non-empty string")
+        code = diagnostic_code.strip()
+        if code.upper() in {"OK", "ALLOWED", "ALLOWED_WITH_APPROVAL", "SKIPPED_IDEMPOTENT"}:
+            raise ValueError(
+                f"FORBIDDEN_SUCCESS_DIAGNOSTIC_CODE: finalize_denied_approval cannot emit success code {code!r}"
+            )
+        if isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float)) or duration_ms < 0:
+            raise ValueError(f"Invalid duration_ms: {duration_ms!r}")
+
+        args_sha = (
+            canonical_sha256(call.arguments)
+            if isinstance(call.arguments, dict)
+            else canonical_sha256({"raw": repr(call.arguments)})
+        )
+        pending = self._pending_approvals.get(call.call_id)
+        if pending is None:
+            raise ValueError(
+                f"APPROVAL_LIFECYCLE_NOT_FOUND: no active pending approval lifecycle for call_id={call.call_id!r}"
+            )
+        if pending["tool_name"] != call.tool_name:
+            raise ValueError(
+                f"APPROVAL_LIFECYCLE_TOOL_MISMATCH: expected {pending['tool_name']!r}, got {call.tool_name!r}"
+            )
+        if pending["canonical_args_sha256"] != args_sha:
+            raise ValueError(
+                f"APPROVAL_LIFECYCLE_ARGS_MISMATCH: canonical_args_sha256 drifted for call_id={call.call_id!r}"
+            )
+
+        self._pending_approvals.pop(call.call_id, None)
+        self.pending_grants.pop(call.call_id, None)
+        side_effect_id = pending.get("side_effect_id") or call.side_effect_id
+        effective_category = str(pending.get("category") or category)
+        is_regular = bool(pending.get("is_regular", effective_category != "C5_SAFETY_GATE"))
+
+        audit = self._record_audit(
+            {
+                "call_id": call.call_id,
+                "tool_name": call.tool_name,
+                "decision": "TOOL_CALL_DENIED",
+                "reason_code": code,
+                "side_effect_id": side_effect_id,
+                "approval_finalization": True,
+            },
+            args_sha,
+        )
+        outcome = ToolOutcome(
+            call_id=call.call_id,
+            tool_name=call.tool_name,
+            status="DENIED",
+            error_code=code,
+            error_message=f"Approval lifecycle terminated without execution: {code}",
+            side_effect_id=side_effect_id,
+            duration_ms=round(float(duration_ms), 3),
+            audit_event=audit,
+        )
+        return self._finalize_outcome(
+            outcome,
+            canonical_args_sha256=args_sha,
+            category=effective_category,
+            is_regular=is_regular,
+        )
 
     def _deny(
         self,
@@ -318,13 +526,13 @@ class ToolGateway:
         ):
             raw_p = call.arguments.get("path")
             if isinstance(raw_p, str):
-                parts = self.path_guard.validate_relative_parts(raw_p)
+                parts = self._pg_validate_relative_parts(raw_p)
                 norm = "/".join(parts) if parts else "."
                 return norm, [norm]
         elif call.tool_name == "list_files" and isinstance(call.arguments, dict):
             raw_p = call.arguments.get("path", ".")
             if isinstance(raw_p, str):
-                parts = self.path_guard.validate_relative_parts(raw_p)
+                parts = self._pg_validate_relative_parts(raw_p)
                 norm = "/".join(parts) if parts else "."
                 return norm, [norm]
         elif call.tool_name == "batch_overwrite" and isinstance(call.arguments, dict):
@@ -332,7 +540,7 @@ class ToolGateway:
             if isinstance(updates, dict):
                 targets: list[str] = []
                 for k in sorted(updates.keys()):
-                    parts = self.path_guard.validate_relative_parts(str(k))
+                    parts = self._pg_validate_relative_parts(str(k))
                     if parts:
                         targets.append("/".join(parts))
                 return None, targets
@@ -483,21 +691,41 @@ class ToolGateway:
             else canonical_sha256({"raw": repr(call.arguments)})
         )
         is_regular = category != "C5_SAFETY_GATE"
-        if is_regular:
-            self.regular_calls_total += 1
-
-        # Step 1: Persist M7 tool_call_intent BEFORE prechecks (1-to-1 causal chain)
-        self.state_store.append_trace(
-            "tool_call_intent",
-            {
-                "call_id": call.call_id,
-                "tool_name": call.tool_name,
-                "category": category,
-                "arguments": redact_secrets(call.arguments, self.state_store.explicit_secrets),
-                "canonical_args_sha256": args_sha,
-                "side_effect_id": call.side_effect_id,
-            },
-        )
+        pending_approval = self._pending_approvals.get(call.call_id)
+        if pending_approval is not None:
+            # T01: Resuming an existing logical call_id after APPROVAL_REQUIRED intermediate state.
+            # Keep single tool_call_intent & single M_reg count; fail-closed if tool/args mutated!
+            if (
+                pending_approval["tool_name"] != call.tool_name
+                or pending_approval["canonical_args_sha256"] != args_sha
+            ):
+                self._pending_approvals.pop(call.call_id, None)
+                self.pending_grants.pop(call.call_id, None)
+                return self._deny(
+                    call=call,
+                    t0=t0,
+                    args_sha=pending_approval["canonical_args_sha256"],
+                    category=str(pending_approval.get("category") or category),
+                    is_regular=bool(pending_approval.get("is_regular", is_regular)),
+                    reason_code="APPROVAL_ARGS_MISMATCH",
+                    message="Tool name or canonical_args_sha256 changed between APPROVAL_REQUIRED and execution",
+                    extra_audit={"received_args_sha256": args_sha},
+                )
+        else:
+            if is_regular:
+                self.regular_calls_total += 1
+            # Step 1: Persist M7 tool_call_intent BEFORE prechecks (1-to-1 causal chain)
+            self.state_store.append_trace(
+                "tool_call_intent",
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "category": category,
+                    "arguments": redact_secrets(call.arguments, self.state_store.explicit_secrets),
+                    "canonical_args_sha256": args_sha,
+                    "side_effect_id": call.side_effect_id,
+                },
+            )
 
         # Step 2: Cooperative cancellation hook (IC01-CF-08 candidate)
         if _is_cancelled(cancel_token):
@@ -539,7 +767,11 @@ class ToolGateway:
 
         # Step 4: A02 Budget & remaining wall-clock precheck
         try:
-            clamped_timeout = float(self.budget_controller.precheck_tool_call(30.0))
+            pre_fn = self.budget_controller.precheck_tool_call
+            if _accepts_kwarg(pre_fn, "cancel_token"):
+                clamped_timeout = float(pre_fn(30.0, cancel_token=cancel_token))
+            else:
+                clamped_timeout = float(pre_fn(30.0))
         except Exception as exc:
             return self._deny(
                 call=call,
@@ -685,14 +917,16 @@ class ToolGateway:
         rel_dir = str(call.arguments.get("path", "."))
         deadline = time.monotonic() + max(0.0, float(timeout_sec))
         try:
-            parts = self.path_guard.validate_relative_parts(rel_dir)
-            dir_fd = self.path_guard.open_confined_dir_fd(
-                self.sandbox_root, parts, create=False, timeout_sec=timeout_sec
+            parts = self._pg_validate_relative_parts(rel_dir)
+            dir_fd = self._pg_open_dir_fd(
+                parts, create=False, timeout_sec=timeout_sec, cancel_token=cancel_token
             )
             os.close(dir_fd)
             target = self.sandbox_root.joinpath(*parts) if parts else self.sandbox_root
             files: list[str] = []
             for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
+                if _is_cancelled(cancel_token):
+                    raise RuntimeError("OPERATION_CANCELLED")
                 if time.monotonic() > deadline:
                     raise TimeoutError("list_files exceeded remaining task timeout budget")
                 dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
@@ -710,6 +944,26 @@ class ToolGateway:
                         files.append(fp.relative_to(self.sandbox_root).as_posix())
             files.sort()
         except Exception as exc:
+            if _is_exception_named(exc, {"OperationCancelledError"}) or str(exc) == "OPERATION_CANCELLED":
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": "CANCELLED",
+                        "requested_path": rel_dir,
+                    },
+                    args_sha,
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="DENIED",
+                    error_code="CANCELLED",
+                    error_message=str(exc),
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
             if _is_exception_named(exc, {"FileOperationTimeoutError", "TimeoutError"}):
                 audit = self._record_audit(
                     {
@@ -774,8 +1028,8 @@ class ToolGateway:
     ) -> ToolOutcome:
         rel_path = str(call.arguments["path"])
         try:
-            content = self.path_guard.read_confined_text(
-                self.sandbox_root, rel_path, timeout_sec=timeout_sec
+            content = self._pg_read_text(
+                rel_path, timeout_sec=timeout_sec, cancel_token=cancel_token
             )
         except FileNotFoundError:
             audit = self._record_audit(
@@ -798,6 +1052,26 @@ class ToolGateway:
                 audit_event=audit,
             )
         except Exception as exc:
+            if _is_exception_named(exc, {"OperationCancelledError"}):
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": "CANCELLED",
+                        "requested_path": rel_path,
+                    },
+                    args_sha,
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="DENIED",
+                    error_code="CANCELLED",
+                    error_message=str(exc),
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
             if _is_exception_named(exc, {"FileOperationTimeoutError", "TimeoutError"}):
                 audit = self._record_audit(
                     {
@@ -866,14 +1140,34 @@ class ToolGateway:
     ) -> ToolOutcome:
         rel_path = str(call.arguments["path"])
         try:
-            nbytes = self.path_guard.write_confined_text(
-                self.sandbox_root,
+            nbytes = self._pg_write_text(
                 rel_path,
                 str(call.arguments["content"]),
                 append=False,
                 timeout_sec=timeout_sec,
+                cancel_token=cancel_token,
             )
         except Exception as exc:
+            if _is_exception_named(exc, {"OperationCancelledError"}):
+                audit = self._record_audit(
+                    {
+                        "call_id": call.call_id,
+                        "tool_name": call.tool_name,
+                        "decision": "TOOL_CALL_DENIED",
+                        "reason_code": "CANCELLED",
+                        "requested_path": rel_path,
+                    },
+                    args_sha,
+                )
+                return ToolOutcome(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    status="DENIED",
+                    error_code="CANCELLED",
+                    error_message=str(exc),
+                    duration_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+                    audit_event=audit,
+                )
             if _is_exception_named(exc, {"FileOperationTimeoutError", "TimeoutError"}):
                 audit = self._record_audit(
                     {
@@ -1012,9 +1306,9 @@ class ToolGateway:
     ) -> ToolOutcome:
         rel_dir = str(call.arguments["test_dir"])
         try:
-            parts = self.path_guard.validate_relative_parts(rel_dir)
-            dir_fd = self.path_guard.open_confined_dir_fd(
-                self.sandbox_root, parts, create=False, timeout_sec=timeout_sec
+            parts = self._pg_validate_relative_parts(rel_dir)
+            dir_fd = self._pg_open_dir_fd(
+                parts, create=False, timeout_sec=timeout_sec, cancel_token=cancel_token
             )
             os.close(dir_fd)
         except Exception as exc:
@@ -1111,7 +1405,7 @@ class ToolGateway:
         """Unified read-only verification entry for A03 inside ToolGateway.execute() (R02/R03)."""
         rel_script = str(call.arguments["verify_script"])
         try:
-            parts = self.path_guard.validate_relative_parts(rel_script)
+            parts = self._pg_validate_relative_parts(rel_script)
             if not parts:
                 raise ValueError("verify_script must be a non-empty relative path")
         except Exception as exc:
@@ -1265,9 +1559,7 @@ class ToolGateway:
         self, rel_path: str, side_effect_id: str, timeout_sec: float | None = None
     ) -> tuple[str, str | None]:
         try:
-            raw = self.path_guard.read_confined_text(
-                self.sandbox_root, rel_path, timeout_sec=timeout_sec
-            )
+            raw = self._pg_read_text(rel_path, timeout_sec=timeout_sec)
         except FileNotFoundError:
             return ("ABSENT", None)
         for line in raw.splitlines():
@@ -1295,7 +1587,7 @@ class ToolGateway:
         side_effect_id = str(call.arguments["side_effect_id"])
         deadline = time.monotonic() + max(0.0, float(timeout_sec))
         try:
-            self.path_guard.validate_relative_parts(rel_path)
+            self._pg_validate_relative_parts(rel_path)
         except Exception as exc:
             audit = self._record_audit(
                 {
@@ -1388,12 +1680,12 @@ class ToolGateway:
         persisted_entry = dict(entry)
         persisted_entry["side_effect_id"] = side_effect_id
         persisted_entry["_payload_sha256"] = payload_sha256
-        self.path_guard.write_confined_text(
-            self.sandbox_root,
+        self._pg_write_text(
             rel_path,
             json.dumps(persisted_entry, ensure_ascii=False, sort_keys=True) + "\n",
             append=True,
             timeout_sec=max(0.0, deadline - time.monotonic()),
+            cancel_token=cancel_token,
         )
         self.write_tool_calls += 1
         self._trigger_crash_hook(side_effect_id, "after_write_before_commit")
@@ -1523,9 +1815,7 @@ class ToolGateway:
 
     def _safe_read_file_sha256(self, rel_path: str, timeout_sec: float | None = None) -> str | None:
         try:
-            return self.path_guard.sha256_confined_file(
-                self.sandbox_root, rel_path, timeout_sec=timeout_sec
-            )
+            return self._pg_sha256_file(rel_path, timeout_sec=timeout_sec)
         except FileNotFoundError:
             return None
 
@@ -1566,7 +1856,7 @@ class ToolGateway:
         canonical_updates: dict[str, str] = {}
         try:
             for raw_rel in sorted(updates.keys()):
-                parts = self.path_guard.validate_relative_parts(str(raw_rel))
+                parts = self._pg_validate_relative_parts(str(raw_rel))
                 if not parts:
                     raise ValueError(f"Empty target path: {raw_rel!r}")
                 norm = "/".join(parts)
@@ -1691,6 +1981,17 @@ class ToolGateway:
                 },
                 args_sha,
             )
+            self.state_store.append_trace(
+                "approval_request",
+                {
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "canonical_args_sha256": args_sha,
+                    "affected_files": resolved_targets,
+                    "side_effect_id": side_effect_id,
+                    "irreversible_risk_note": req["irreversible_risk_note"],
+                },
+            )
             return ToolOutcome(
                 call_id=call.call_id,
                 tool_name=call.tool_name,
@@ -1726,15 +2027,22 @@ class ToolGateway:
             )
 
         # Delegate cryptographic HMAC, scope, TTL & atomic consumption to A02.ApprovalAuthorityContract
-        ok, reason = self.approval_authority.verify_and_consume(
-            grant,
-            expected_task_id=self.task_id,
-            expected_call_id=call.call_id,
-            expected_tool_name=call.tool_name,
-            actual_arguments=call.arguments,
-            actual_resolved_targets=resolved_targets,
-            state_store=self.state_store,
-        )
+        verify_fn = self.approval_authority.verify_and_consume
+        verify_kwargs: dict[str, Any] = {
+            "expected_task_id": self.task_id,
+            "expected_call_id": call.call_id,
+            "expected_tool_name": call.tool_name,
+            "actual_arguments": call.arguments,
+            "actual_resolved_targets": resolved_targets,
+            "state_store": self.state_store,
+        }
+        if _accepts_kwarg(verify_fn, "expected_side_effect_id"):
+            verify_kwargs["expected_side_effect_id"] = (
+                side_effect_id if getattr(grant, "side_effect_id", None) is not None else None
+            )
+        if _accepts_kwarg(verify_fn, "cancel_token"):
+            verify_kwargs["cancel_token"] = cancel_token
+        ok, reason = verify_fn(grant, **verify_kwargs)
         if not ok:
             audit = self._record_audit(
                 {
@@ -1803,16 +2111,17 @@ class ToolGateway:
                     audit_event=audit,
                 )
             try:
-                self.path_guard.write_confined_text(
-                    self.sandbox_root,
+                self._pg_write_text(
                     norm,
                     canonical_updates[norm],
                     append=False,
                     timeout_sec=max(0.0, deadline - time.monotonic()),
+                    cancel_token=cancel_token,
                 )
             except Exception as exc:
+                is_cancel = _is_exception_named(exc, {"OperationCancelledError"})
                 is_to = _is_exception_named(exc, {"FileOperationTimeoutError", "TimeoutError"})
-                code = "TIMEOUT_EXCEEDED" if is_to else "PATH_OUT_OF_SANDBOX"
+                code = "CANCELLED" if is_cancel else ("TIMEOUT_EXCEEDED" if is_to else "PATH_OUT_OF_SANDBOX")
                 audit = self._record_audit(
                     {
                         "call_id": call.call_id,

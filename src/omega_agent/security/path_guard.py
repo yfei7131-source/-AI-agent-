@@ -551,13 +551,32 @@ def snapshot_confined_dir_sha256(
 
 
 class ConfinedPathGuard:
-    """Object-oriented facade for A02.ConfinedPathGuardContract (1.0.0-candidate)."""
+    """Root-bound facade for A02.ConfinedPathGuardContract (1.0.0-candidate).
+
+    Exposes BOTH root-bound instance methods (`read_bytes`, `write_text`, `snapshot_dir_sha256`, ...)
+    AND the compatible `*_confined_*` methods expected by A04.ToolGatewayContract (`INT01-DEF-04`).
+    Every method delegates 100% directly to the single verified module-level POSIX path_guard
+    implementation (`dir_fd + O_DIRECTORY + O_NOFOLLOW + O_NONBLOCK + fstat(S_ISREG) + timeout`),
+    and `*_confined_*` methods strictly refuse any `sandbox_root` differing from `self.sandbox_root`.
+    """
 
     INTERFACE_ID = INTERFACE_ID
     INTERFACE_VERSION = INTERFACE_VERSION
 
     def __init__(self, sandbox_root: pathlib.Path | str) -> None:
+        if sandbox_root is None or (isinstance(sandbox_root, str) and (not sandbox_root.strip() or "\x00" in sandbox_root)):
+            raise PathEscapeError(f"Invalid sandbox_root for ConfinedPathGuard: {sandbox_root!r}")
         self.sandbox_root = pathlib.Path(sandbox_root).resolve()
+
+    def _assert_bound_root(self, sandbox_root: pathlib.Path | str) -> pathlib.Path:
+        if sandbox_root is None or (isinstance(sandbox_root, str) and (not sandbox_root.strip() or "\x00" in sandbox_root)):
+            raise PathEscapeError(f"Invalid sandbox_root argument: {sandbox_root!r}")
+        candidate = pathlib.Path(sandbox_root).resolve()
+        if candidate != self.sandbox_root:
+            raise PathEscapeError(
+                f"Refused sandbox_root override on bound ConfinedPathGuard: {candidate!r} != {self.sandbox_root!r}"
+            )
+        return self.sandbox_root
 
     @staticmethod
     def posix_confinement_supported() -> tuple[bool, str]:
@@ -570,6 +589,137 @@ class ConfinedPathGuard:
     @staticmethod
     def detect_reparse_or_junction(path: pathlib.Path | str) -> bool:
         return detect_reparse_or_junction(path)
+
+    # --- Compatible `*_confined_*` surface (A04.ToolGatewayContract / INT01-DEF-04) ---
+    # Strictly validates bound root and delegates directly to module-level POSIX primitives.
+
+    def open_confined_dir_fd(
+        self,
+        sandbox_root: pathlib.Path | str,
+        dir_parts: list[str],
+        create: bool = False,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> int:
+        bound_root = self._assert_bound_root(sandbox_root)
+        return open_confined_dir_fd(
+            bound_root,
+            dir_parts,
+            create=create,
+            timeout_sec=timeout_sec,
+            cancel_token=cancel_token,
+        )
+
+    def read_confined_bytes(
+        self,
+        sandbox_root: pathlib.Path | str,
+        rel_path: str,
+        max_bytes: int = 8 * 1024 * 1024,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> bytes:
+        bound_root = self._assert_bound_root(sandbox_root)
+        return read_confined_bytes(
+            bound_root,
+            rel_path,
+            max_bytes=max_bytes,
+            timeout_sec=timeout_sec,
+            cancel_token=cancel_token,
+        )
+
+    def read_confined_text(
+        self,
+        sandbox_root: pathlib.Path | str,
+        rel_path: str,
+        *,
+        max_bytes: int = 8 * 1024 * 1024,
+        timeout_sec: float | None = None,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> str:
+        bound_root = self._assert_bound_root(sandbox_root)
+        return read_confined_text(
+            bound_root,
+            rel_path,
+            max_bytes=max_bytes,
+            timeout_sec=timeout_sec,
+            cancel_token=cancel_token,
+        )
+
+    def write_confined_text(
+        self,
+        sandbox_root: pathlib.Path | str,
+        rel_path: str,
+        content: str,
+        append: bool = False,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> int:
+        bound_root = self._assert_bound_root(sandbox_root)
+        return write_confined_text(
+            bound_root,
+            rel_path,
+            content,
+            append=append,
+            timeout_sec=timeout_sec,
+            cancel_token=cancel_token,
+        )
+
+    def sha256_confined_file(
+        self,
+        sandbox_root: pathlib.Path | str,
+        rel_path: str,
+        *,
+        max_bytes: int = 8 * 1024 * 1024,
+        timeout_sec: float | None = None,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> str:
+        bound_root = self._assert_bound_root(sandbox_root)
+        return sha256_confined_file(
+            bound_root,
+            rel_path,
+            max_bytes=max_bytes,
+            timeout_sec=timeout_sec,
+            cancel_token=cancel_token,
+        )
+
+    def confined_path_exists(
+        self,
+        sandbox_root: pathlib.Path | str,
+        rel_path: str,
+        *,
+        timeout_sec: float | None = None,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> bool:
+        bound_root = self._assert_bound_root(sandbox_root)
+        return confined_path_exists(
+            bound_root,
+            rel_path,
+            timeout_sec=timeout_sec,
+            cancel_token=cancel_token,
+        )
+
+    def snapshot_confined_dir_sha256(
+        self,
+        sandbox_root: pathlib.Path | str,
+        rel_subdir: str = ".",
+        *,
+        max_bytes: int = 8 * 1024 * 1024,
+        timeout_sec: float | None = None,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> dict[str, str]:
+        bound_root = self._assert_bound_root(sandbox_root)
+        return snapshot_confined_dir_sha256(
+            bound_root,
+            rel_subdir=rel_subdir,
+            max_bytes=max_bytes,
+            timeout_sec=timeout_sec,
+            cancel_token=cancel_token,
+        )
+
+    # --- Root-bound convenience methods delegating to the same verified module functions ---
 
     def open_dir_fd(
         self,

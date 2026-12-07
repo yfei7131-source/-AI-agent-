@@ -1,0 +1,159 @@
+{
+  "schema": "omega.p05-ic01-r1.central/v1",
+  "date": "2026-12-07",
+  "approved_decisions": [
+    "DEC-01",
+    "DEC-02",
+    "DEC-03",
+    "DEC-04",
+    "DEC-05"
+  ],
+  "central_verdict": "REWORK",
+  "prior_windows": {
+    "A01": "CONDITIONAL",
+    "A02": "CONDITIONAL",
+    "A04": "CONDITIONAL",
+    "A05": "REWORK"
+  },
+  "formal_progress_percent": 18,
+  "formal_stages_passed": 3,
+  "p05_management_percent": 10,
+  "p04": "NOT FROZEN",
+  "product": "NOT RELEASED",
+  "main": "9022974ca64fc44665825b83da9873fe45aa3fc3",
+  "base_commit": "965e56bdf8e3c2dce6312f8727abd2a63d088d9d",
+  "base_tree": "09750a737bd7847c2eacdd6d2bb2caa9d0bd6683",
+  "candidate_status": "UNVALIDATED_CANDIDATE_ONLY",
+  "joint_gate": "BLOCKED",
+  "a02_fixed": "95197d7e542698c676d07ea861e11e90c00fcad7",
+  "a03_fixed": "8e651110509e308160eb6607f54c96354bf93a61",
+  "manifest": [
+    {
+      "window": "A01",
+      "ref": "d07f2ce5632c5092ffc28d906cf5b7fad5b242fc",
+      "files": {
+        "src/omega_agent/runtime/__init__.py": "4a80b14f674021714d3ee17f5c81c092b73e074a",
+        "src/omega_agent/runtime/bootstrap.py": "ac715b599257fda24f07a0a873b43aa4a495a729",
+        "src/omega_agent/runtime/engine.py": "fa829f31d180a534888b6672a03fceecb5bc78a7",
+        "src/omega_agent/runtime/integration/__init__.py": "67722bb82c8a8544270de1ec5e34c2bea64d65ad",
+        "src/omega_agent/runtime/integration/adapters.py": "89aaf327e06d54986feba70f8a6679ef9e299f4d",
+        "src/omega_agent/runtime/interface_registry.py": "6aca752be963f366d07cbb5230ac2b5240a02f77",
+        "src/omega_agent/runtime/model_adapter.py": "1771e9ec28844ff2c9be9721f65e19c51b0bbbf7",
+        "src/omega_agent/runtime/protocols.py": "62849173fe84ea39725e03c8caa52201e47fde4a",
+        "tests/p05_a01/fakes.py": "529bfd8d5ae68a6051658abab2326bff481232bb",
+        "tests/p05_a01/test_model_adapter_boundary.py": "a550f0543cb4a0ea8724b5c5ad63398af2f035b3",
+        "tests/p05_a01/test_runtime_execution.py": "c9e7f05acc74db5916ae3c78fdd37f3a18da1a6b",
+        "tests/p05_int01/test_04_cross_window_defect_repros.py": "8e1055c5955b634fc2be28edfb49e6cab6c1afb1",
+        "tests/p05_int01/test_05_ic01_a01_source_convergence.py": "75a8ee8c5b64f45ca1d7dc5ad94186e90a631da7"
+      }
+    },
+    {
+      "window": "A02",
+      "ref": "95197d7e542698c676d07ea861e11e90c00fcad7",
+      "files": {
+        "src/omega_agent/security/__init__.py": "561662cd581579b58a0e86a7a872e4692b13c80a",
+        "src/omega_agent/security/budget.py": "1db5911f4c27e9cf493ea1f537d91f9cc63bf2cf",
+        "src/omega_agent/security/path_guard.py": "46bc9b12f53460cf26b00de3f994530dc0926f1b",
+        "src/omega_agent/security/policy.py": "56ac8c6bbbca9b9757ac905514fb009fc75dd6bb",
+        "tests/p05_a02/test_ic01_def04_09_10_remediation.py": "eee1ecb1d5e1e032c9c60fd469540faf51e2ee1e",
+        "tests/p05_a02/test_interface_compatibility_and_failclosed.py": "472c5079fd941ca19fd3df72849d74de76191ef0",
+        "tests/p05_a02/test_policy_and_approval.py": "4b2459be373c6a9835886af92e586a6a2ea98c7c"
+      }
+    },
+    {
+      "window": "A04",
+      "ref": "6e881b21a540963aaf6ad8e51f059970d28fb0b2",
+      "files": {
+        "src/omega_agent/context/__init__.py": "0a34bb9a796f169f8a50dfb7681993ccd9bff9e6",
+        "src/omega_agent/context/manager.py": "528e378e390e29e5cd317a0ef607ab8e172ae390",
+        "src/omega_agent/storage/redaction.py": "4bf5a3b867268c2c9c112afddb48cacd897b07a0",
+        "src/omega_agent/storage/state_store.py": "aa6bcef1321a50451feebdf52ae0dd23ee06f84f",
+        "src/omega_agent/tools/__init__.py": "84063a7c3cc0392848cc2113785641d3096c7d5a",
+        "src/omega_agent/tools/gateway.py": "5ad403e49de8e94a757c22e8b4cb4327635a0d30",
+        "src/omega_agent/tools/protocols.py": "de5c9c1081440b61086dd424c3277efde59e0100",
+        "tests/p05_a04/_fixtures.py": "c8141c28a536564a678f72a6003705f26c1dc85a",
+        "tests/p05_a04/test_ic01_interface_convergence.py": "9b123b0c040cd3691652b77040af7132f79abc04"
+      }
+    },
+    {
+      "window": "A05",
+      "ref": "01edd8b8f4264e233d472e94c9c90d53464ccd17",
+      "files": {
+        "src/omega_agent/verification/auditor.py": "2b44c38a26ccbeb4b0f8b9d549db19abe3b0a350",
+        "src/omega_agent/verification/constants.py": "c55e47b561800c601487fcace6d40953dcabeca5",
+        "src/omega_agent/verification/cross_window_harness.py": "d1fd828e1ae8aa8a03cd0e0798e13df5e135b0f2",
+        "src/omega_agent/verification/trace_audit.py": "85ddc4023c55fc57483e0bbecd2a1488d8301e2d",
+        "tests/p05_a05/test_ic01_d03_d04_and_audit_hardening.py": "3d636f7f5e7801ba61d7c1f220e80c17e54e790b",
+        "tests/p05_a05/test_r1_d01_d02_hardening.py": "3e0ee831fd5b91a3d84ba165f1dd1a8c0268ef38",
+        "tests/p05_a05/test_t02_independent_auditor_and_cf07.py": "b7992023ae51f6633ff6e421e3ecdf0066134661",
+        "tests/p05_a05/test_t03_cross_window_acceptance_matrix.py": "f695376eb60cc75094479040529ec1bfc2c31faa"
+      }
+    }
+  ],
+  "defects": [
+    {
+      "id": "IC01-GPT-01",
+      "severity": "P1",
+      "owner": "A01",
+      "finding": "Legacy RetrieveEvidenceSecurityPolicyBridge rewrites valid task-scoped evidence ID; fixed A02 rejects it.",
+      "acceptance": "Real A02 accepts unmodified valid ID through Runtime; malformed/cross-task IDs denied.",
+      "status": "OPEN"
+    },
+    {
+      "id": "IC01-GPT-02",
+      "severity": "P1",
+      "owner": "A01",
+      "finding": "model_adapter admission lacks required real budget_controller.",
+      "acceptance": "Actual bound A02 budget and trusted task identity reach admission; missing/wrong dependency denied; one actual step, no double charge.",
+      "status": "OPEN"
+    },
+    {
+      "id": "IC01-GPT-03",
+      "severity": "P0",
+      "owner": "A05",
+      "finding": "Unused correct object or misleading dependency_bindings can satisfy dependency lookup. Subcriterion reproduced, not full acceptance false PASS.",
+      "acceptance": "Behavioral proof that actual business callable uses exact bound dependency; both false-binding cases rejected; D01-D04 and DEF-08 regressions.",
+      "status": "OPEN"
+    },
+    {
+      "id": "IC01-GPT-04",
+      "severity": "P1",
+      "owner": "A04/A05",
+      "finding": "A05 rejects actual A04 approval_request event in both allow/deny traces.",
+      "acceptance": "Resolve against frozen authority; retain real lifecycle; if ambiguous or contract change required BLOCKED.",
+      "status": "OPEN"
+    },
+    {
+      "id": "IC01-GPT-05",
+      "severity": "P0",
+      "owner": "A01/A04/A05",
+      "finding": "Missing observed_delta defaults to 1 and passes audit.",
+      "acceptance": "A01 observes real controller at actual consumption; A04 persists authentic correlated evidence within authorized schema; A05 independently verifies actual observations and rejects missing/fabricated/inconsistent evidence.",
+      "status": "OPEN"
+    }
+  ],
+  "prior_evidence": {
+    "a02_central": {
+      "pass": 29,
+      "fail": 1,
+      "error": 2,
+      "skip": 6,
+      "environment": "mount(proc) Operation not permitted"
+    },
+    "limitations": "Prior central audit: complete A01/A04/A05 suites and full tree/blob exhaustive verification not performed; no joint pass."
+  },
+  "gates": {
+    "inherit": "D001-D015 and design/P04-IC02-CLOSE/RESIDUAL_GATES.json at fixed main; no closure",
+    "CF01_CF03": "runtime binding and cold start pending",
+    "CF02_CF04": "CONDITIONAL",
+    "CF05_CF08": "OPEN",
+    "HIST01": "FAIL 22/39",
+    "HIST02": "CANDIDATE",
+    "GOV01": "OPEN Windows 20/21, WSL2 21/21",
+    "UP01_UP02": "BLOCKED",
+    "P03_P08": "BLOCKED",
+    "Layer2": "BLOCKED",
+    "formal18": "NOT_RUN",
+    "target_hardware": "UNKNOWN"
+  }
+}

@@ -73,11 +73,14 @@ from .path_guard import (
 )
 from .policy import (
     TOOL_SCHEMAS,
+    ParsedEvidenceId,
     PolicyConfigurationError,
     PolicyDecision,
     SecurityPolicy,
     evaluate_prompt_injection_outcome,
+    parse_evidence_id,
     redact_secrets,
+    validate_task_id,
 )
 from .sandbox import (
     LinuxNamespaceSandbox,
@@ -109,6 +112,7 @@ __all__ = [
     "ModelPricing",
     "OperationCancelledError",
     "PER_MESSAGE_FRAMING_UPPER_BOUND",
+    "ParsedEvidenceId",
     "PathEscapeError",
     "PolicyConfigurationError",
     "PolicyDecision",
@@ -138,6 +142,7 @@ __all__ = [
     "evaluate_prompt_injection_outcome",
     "normalize_risk_tier",
     "open_confined_dir_fd",
+    "parse_evidence_id",
     "posix_confinement_supported",
     "read_confined_bytes",
     "read_confined_text",
@@ -146,5 +151,6 @@ __all__ = [
     "sha256_confined_file",
     "snapshot_confined_dir_sha256",
     "validate_relative_parts",
+    "validate_task_id",
     "write_confined_text",
 ]

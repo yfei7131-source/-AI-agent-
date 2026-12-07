@@ -30,6 +30,9 @@ from ._protocols import (
 )
 from .approval import canonical_sha256
 from .budget import (
+    A04_CONTEXT_REFERENCE_CAP_BYTES,
+    L2_HARD_MAX_COST_USD,
+    L2_HARD_MAX_TOKENS,
     R4_DEFAULT_MAX_INPUT_BYTES,
     ModelPricing,
     TaskBudgetController,
@@ -69,8 +72,73 @@ _SECRET_KEY_SUBSTRINGS: tuple[str, ...] = (
     "access_token",
 )
 
-_SAFE_EVIDENCE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,127}$")
+# Strict task_id & canonical A04 TaskEvidenceStore evidence_id validation (INT01-DEF-09 / T01)
+_VALID_TASK_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$", re.ASCII)
+_CANONICAL_EVIDENCE_SEQ_RE = re.compile(r"^[0-9]{4,10}$", re.ASCII)
+_MAX_EVIDENCE_ID_LEN = 78  # len("ev:") + 64 + len(":") + 10
 _ALLOWED_RETRIEVE_TIERS = frozenset({"R0_READONLY", "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY"})
+_UNSET = object()
+
+
+@dataclass(frozen=True)
+class ParsedEvidenceId:
+    """Validated canonical A04 TaskEvidenceStore evidence identifier (`ev:<task_id>:<seq:04d+>`)."""
+
+    evidence_id: str
+    task_id: str
+    seq: int
+    seq_str: str
+
+
+def validate_task_id(task_id: Any) -> str:
+    """Validate task_id strictly against ^[A-Za-z0-9._-]{1,64}$ with zero traversal or control chars."""
+    if (
+        not isinstance(task_id, str)
+        or not _VALID_TASK_ID_RE.fullmatch(task_id)
+        or task_id in {".", ".."}
+        or ".." in task_id
+    ):
+        raise ValueError(f"INVALID_TASK_ID: {task_id!r}")
+    return task_id
+
+
+def parse_evidence_id(evidence_id: Any) -> ParsedEvidenceId:
+    """Strictly parse canonical A04 evidence_id `ev:<task_id>:<seq>` without allowing arbitrary colons.
+
+    Rules:
+      - Exact 3-part colon-delimited structure: prefix=='ev', valid task_id, canonical decimal seq.
+      - seq >= 1 formatted identically to Python `f'{seq:04d}'` (>=4 digits zero-padded, no extra leading zeros).
+      - Rejects whitespace, control characters, path separators ('/', '\\'), '..', non-ASCII digits,
+        extra colons, and oversized identifiers (>78 chars).
+    Note: Format validity NEVER implies evidence existence or blob integrity; A04 TaskEvidenceStore
+    remains authoritative for physical existence and SHA-256 verification.
+    """
+    if not isinstance(evidence_id, str) or not evidence_id or len(evidence_id) > _MAX_EVIDENCE_ID_LEN:
+        raise ValueError(f"INVALID_EVIDENCE_ID_LENGTH_OR_TYPE: {evidence_id!r}")
+    if "/" in evidence_id or "\\" in evidence_id or ".." in evidence_id:
+        raise ValueError(f"INVALID_EVIDENCE_ID_PATH_OR_TRAVERSAL: {evidence_id!r}")
+    for ch in evidence_id:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F or ch.isspace():
+            raise ValueError(f"INVALID_EVIDENCE_ID_CONTROL_OR_WHITESPACE: {evidence_id!r}")
+    parts = evidence_id.split(":")
+    if len(parts) != 3:
+        raise ValueError(f"INVALID_EVIDENCE_ID_STRUCTURE: {evidence_id!r}")
+    prefix, embedded_task_id, seq_str = parts
+    if prefix != "ev":
+        raise ValueError(f"INVALID_EVIDENCE_ID_PREFIX: {evidence_id!r}")
+    validate_task_id(embedded_task_id)
+    if not _CANONICAL_EVIDENCE_SEQ_RE.fullmatch(seq_str):
+        raise ValueError(f"INVALID_EVIDENCE_ID_SEQUENCE: {evidence_id!r}")
+    seq = int(seq_str)
+    if seq < 1 or seq_str != f"{seq:04d}":
+        raise ValueError(f"NON_CANONICAL_EVIDENCE_ID_SEQUENCE: {evidence_id!r}")
+    return ParsedEvidenceId(
+        evidence_id=evidence_id,
+        task_id=embedded_task_id,
+        seq=seq,
+        seq_str=seq_str,
+    )
 
 # Canonical tool policy schemas inherited from R4 ToolGateway (+ candidate verify_contract)
 TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
@@ -690,40 +758,56 @@ class SecurityPolicy:
         request_task_id: str,
         evidence_id: str,
         requested_slice_bytes: int,
-        remaining_steps: int,
-        max_input_bytes: int = R4_DEFAULT_MAX_INPUT_BYTES,
+        remaining_steps: int | None = None,
+        max_input_bytes: int | None = None,
         pricing: ModelPricing | None = None,
         permission_tier: str = "R0_READONLY",
         mutates: bool = False,
-        budget_controller: TaskBudgetController | None = None,
+        budget_controller: TaskBudgetController | Any | None = None,
+        context_manager: Any = _UNSET,
         cancel_token: CancellationTokenProtocol | None = None,
         task_terminal_state: Any = None,
     ) -> PolicyDecision:
-        """Enforce all 7 mandatory admission gates for candidate RETRIEVE_EVIDENCE (INV-SEC-11 / SEC-REQ-15)."""
-        cap = effective_hard_cap_bytes(max_input_bytes, pricing=pricing)
+        """Enforce all 7 mandatory admission gates for candidate RETRIEVE_EVIDENCE (INV-SEC-11 / SEC-REQ-15).
+
+        Security invariants (P05-IC01-A02 / T01-T03):
+          - `active_task_id` is a REQUIRED keyword-only trusted runtime identity; `request_task_id`
+            MUST NEVER be promoted to authoritative `active_task_id`.
+          - `evidence_id` MUST strictly match canonical A04 `ev:<task_id>:<seq:04d+>` and match
+            `active_task_id`; format validity NEVER implies physical existence or blob integrity.
+          - A real `budget_controller` exposing remaining time, steps, tokens, and cost is MANDATORY
+            (fail-closed `SECURITY_DEPENDENCY_MISSING` when absent or incomplete; inflated
+            `remaining_steps` can NEVER override an exhausted `budget_controller`).
+          - Enforces `effective_hard_cap_bytes = min(32768, budget.max_input_bytes)` (R4 default 32,000 B).
+        """
         base_audit: dict[str, Any] = {
             "action": "RETRIEVE_EVIDENCE",
             "active_task_id": active_task_id,
             "request_task_id": request_task_id,
             "evidence_id": evidence_id,
             "requested_slice_bytes": requested_slice_bytes,
-            "effective_hard_cap_bytes": cap,
+            "evidence_id_format_valid": False,
+            "evidence_existence_verified": False,
+            "evidence_store_verification_required": True,
             "provenance_tag": "UNTRUSTED_TOOL_DATA",
             "executable_as_instruction": False,
             "fabricates_tool_outcome": False,
         }
 
-        def _deny(reason_code: str, detail: str) -> PolicyDecision:
+        def _deny(reason_code: str, detail: str, extra: dict[str, Any] | None = None) -> PolicyDecision:
+            fields = {**base_audit, "decision": "DENIED", "detail": detail}
+            if extra:
+                fields.update(extra)
             return PolicyDecision(
                 decision="DENY",
                 effective_risk_tier="R0_READONLY",
                 reason_code=reason_code,
                 requires_sandbox=False,
                 requires_wal_reconciliation=False,
-                audit_fields=self._audit({**base_audit, "decision": "DENIED", "detail": detail}),
+                audit_fields=self._audit(fields),
             )
 
-        # Gate 0: terminal state / cancellation
+        # Gate 0: terminal state & cooperative cancellation
         try:
             term_state = normalize_terminal_state(task_terminal_state)
         except ValueError as exc:
@@ -734,12 +818,28 @@ class SecurityPolicy:
         if cancelled:
             return _deny("TASK_CANCELLED", f"Refused RETRIEVE_EVIDENCE: {cancel_reason}")
 
-        # Gates 1 & 2: opt-in capability flag + attached A04.ContextManagerContract
+        # Validate trusted active_task_id (never fallback to request_task_id)
+        try:
+            trusted_active_task = validate_task_id(active_task_id)
+        except ValueError as exc:
+            return _deny("RETRIEVE_EVIDENCE_INVALID_ACTIVE_TASK_ID", str(exc))
+
+        # Gates 1 & 2: opt-in capability flag + real attached A04.ContextManagerContract
         if supports_context_packet is not True or context_manager_attached is not True:
             return _deny(
                 "RETRIEVE_EVIDENCE_UNGATED",
                 "INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE (requires supports_context_packet=True and attached ContextManager)",
             )
+        if context_manager is not _UNSET:
+            if (
+                context_manager is None
+                or not callable(getattr(context_manager, "retrieve_evidence", None))
+                or getattr(context_manager, "evidence_store", None) is None
+            ):
+                return _deny(
+                    "RETRIEVE_EVIDENCE_UNGATED",
+                    "Real ContextManager binding (retrieve_evidence + evidence_store) is missing or malformed",
+                )
 
         # Gate 3: strictly R0 read-only (zero mutation, zero elevated permission)
         if mutates is not False or permission_tier not in _ALLOWED_RETRIEVE_TIERS:
@@ -748,47 +848,125 @@ class SecurityPolicy:
                 f"RETRIEVE_EVIDENCE restricted strictly to R0 read-only (got tier={permission_tier!r}, mutates={mutates!r})",
             )
 
-        # Gate 4: strict same-task isolation + safe opaque evidence_id (no filesystem paths!)
-        if (
-            not isinstance(active_task_id, str)
-            or not active_task_id.strip()
-            or not isinstance(request_task_id, str)
-            or request_task_id != active_task_id
-        ):
+        # Gate 4: strict same-task identity + exact 3-part ev:<task_id>:<seq:04d+> parsing (DEF-09 / DEF-10)
+        try:
+            req_task = validate_task_id(request_task_id)
+        except ValueError:
             return _deny(
                 "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED",
-                "Cross-task or missing task_id evidence retrieval strictly forbidden",
+                "Invalid or missing request_task_id; must match trusted active_task_id",
             )
-        if not isinstance(evidence_id, str) or not _SAFE_EVIDENCE_ID_RE.match(evidence_id) or ".." in evidence_id:
+        if req_task != trusted_active_task:
+            return _deny(
+                "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED",
+                f"Cross-task evidence retrieval forbidden: request_task_id={req_task!r} != active_task_id={trusted_active_task!r}",
+            )
+        try:
+            parsed_ev = parse_evidence_id(evidence_id)
+        except ValueError as exc:
             return _deny(
                 "RETRIEVE_EVIDENCE_INVALID_ID",
-                "evidence_id must be a safe opaque TaskEvidenceStore identifier (filesystem paths forbidden)",
+                f"evidence_id must strictly match canonical ev:<task_id>:<seq:04d+> ({exc})",
             )
-
-        # Gate 5: step & L2 budget availability
-        if type(remaining_steps) is not int or remaining_steps < 1:
+        if parsed_ev.task_id != trusted_active_task:
             return _deny(
-                "RETRIEVE_EVIDENCE_BUDGET_EXHAUSTED",
-                f"Insufficient remaining steps ({remaining_steps!r}) for RETRIEVE_EVIDENCE",
+                "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED",
+                f"Cross-task evidence_id namespace forbidden: embedded task_id={parsed_ev.task_id!r} != active_task_id={trusted_active_task!r}",
+                extra={"parsed_evidence_task_id": parsed_ev.task_id, "parsed_evidence_seq": parsed_ev.seq},
             )
-        if budget_controller is not None:
-            if budget_controller.remaining_sec() <= 0.0:
-                return _deny("TIMEOUT_EXCEEDED", "Wall-clock timeout exhausted before RETRIEVE_EVIDENCE")
-            if budget_controller.steps_used >= budget_controller.max_steps:
-                return _deny("MAX_STEPS_EXCEEDED", "Step cap exhausted before RETRIEVE_EVIDENCE")
-            if (
-                budget_controller.tokens_used > budget_controller.max_tokens
-                or budget_controller.cost_usd_used > budget_controller.max_cost_usd
-            ):
-                return _deny("L2_BUDGET_EXCEEDED", "L2 token/cost cap exhausted before RETRIEVE_EVIDENCE")
 
-        # Gate 6 & 7: strict effective_hard_cap_bytes = min(32768, budget.max_input_bytes) + UNTRUSTED_TOOL_DATA
-        if type(requested_slice_bytes) is not int or requested_slice_bytes <= 0 or requested_slice_bytes > cap:
+        # Gate 5: mandatory real budget_controller enforcement (steps, wall-clock, L2 tokens & cost)
+        if budget_controller is None:
+            return _deny(
+                "SECURITY_DEPENDENCY_MISSING",
+                "Fail-closed: real A02 TaskBudgetController is required for RETRIEVE_EVIDENCE admission",
+            )
+        remaining_sec_fn = getattr(budget_controller, "remaining_sec", None)
+        consume_ev_fn = getattr(budget_controller, "consume_retrieve_evidence_step", None)
+        bc_max_steps = getattr(budget_controller, "max_steps", None)
+        bc_steps_used = getattr(budget_controller, "steps_used", None)
+        bc_max_tokens = getattr(budget_controller, "max_tokens", None)
+        bc_tokens_used = getattr(budget_controller, "tokens_used", None)
+        bc_max_cost = getattr(budget_controller, "max_cost_usd", None)
+        bc_cost_used = getattr(budget_controller, "cost_usd_used", None)
+        if (
+            not callable(remaining_sec_fn)
+            or not callable(consume_ev_fn)
+            or type(bc_max_steps) is not int
+            or type(bc_steps_used) is not int
+            or type(bc_max_tokens) is not int
+            or type(bc_tokens_used) is not int
+            or isinstance(bc_max_cost, bool)
+            or not isinstance(bc_max_cost, (int, float))
+            or isinstance(bc_cost_used, bool)
+            or not isinstance(bc_cost_used, (int, float))
+        ):
+            return _deny(
+                "SECURITY_DEPENDENCY_MISSING",
+                "Fail-closed: budget_controller missing required A02.BudgetControllerContract members",
+            )
+
+        try:
+            rem_sec = float(remaining_sec_fn())
+        except Exception as exc:
+            return _deny("SECURITY_DEPENDENCY_MISSING", f"budget_controller.remaining_sec() failed: {exc}")
+        if rem_sec <= 0.0:
+            return _deny("TIMEOUT_EXCEEDED", "Wall-clock timeout exhausted before RETRIEVE_EVIDENCE")
+
+        if (
+            bc_tokens_used > bc_max_tokens
+            or bc_tokens_used > L2_HARD_MAX_TOKENS
+            or bc_cost_used > bc_max_cost
+            or bc_cost_used > L2_HARD_MAX_COST_USD
+        ):
+            return _deny("L2_BUDGET_EXCEEDED", "L2 token/cost cap exhausted before RETRIEVE_EVIDENCE")
+
+        real_remaining_steps = bc_max_steps - bc_steps_used
+        if real_remaining_steps < 1:
+            return _deny(
+                "MAX_STEPS_EXCEEDED",
+                f"Step cap exhausted ({bc_steps_used}/{bc_max_steps}); fake remaining_steps cannot override",
+            )
+        if remaining_steps is not None:
+            if type(remaining_steps) is not int or remaining_steps < 1:
+                return _deny(
+                    "RETRIEVE_EVIDENCE_BUDGET_EXHAUSTED",
+                    f"Invalid or exhausted remaining_steps ({remaining_steps!r}) for RETRIEVE_EVIDENCE",
+                )
+
+        # Gate 6: strict effective_hard_cap_bytes = min(32768, budget.max_input_bytes) (R4 default 32,000 B)
+        cap_candidates: list[int] = [A04_CONTEXT_REFERENCE_CAP_BYTES]
+        if pricing is not None:
+            if not isinstance(pricing, ModelPricing) or type(pricing.max_input_bytes) is not int or pricing.max_input_bytes <= 0:
+                return _deny("RETRIEVE_EVIDENCE_INVALID_BUDGET_CONFIG", f"Invalid ModelPricing: {pricing!r}")
+            cap_candidates.append(pricing.max_input_bytes)
+        if max_input_bytes is not None:
+            if type(max_input_bytes) is not int or max_input_bytes <= 0:
+                return _deny(
+                    "RETRIEVE_EVIDENCE_INVALID_BUDGET_CONFIG",
+                    f"Invalid max_input_bytes: {max_input_bytes!r}",
+                )
+            cap_candidates.append(max_input_bytes)
+        bc_max_input = getattr(budget_controller, "max_input_bytes", None)
+        if bc_max_input is not None:
+            if type(bc_max_input) is not int or bc_max_input <= 0:
+                return _deny(
+                    "RETRIEVE_EVIDENCE_INVALID_BUDGET_CONFIG",
+                    f"Invalid budget_controller.max_input_bytes: {bc_max_input!r}",
+                )
+            cap_candidates.append(bc_max_input)
+        if len(cap_candidates) == 1:
+            cap_candidates.append(R4_DEFAULT_MAX_INPUT_BYTES)
+        effective_cap = min(cap_candidates)
+
+        if type(requested_slice_bytes) is not int or requested_slice_bytes <= 0 or requested_slice_bytes > effective_cap:
             return _deny(
                 "RETRIEVE_EVIDENCE_CAP_EXCEEDED",
-                f"requested_slice_bytes={requested_slice_bytes!r} violates 1..{cap} (effective_hard_cap_bytes)",
+                f"requested_slice_bytes={requested_slice_bytes!r} violates 1..{effective_cap} (effective_hard_cap_bytes)",
+                extra={"effective_hard_cap_bytes": effective_cap},
             )
 
+        # Gate 7: UNTRUSTED_TOOL_DATA provenance & non-existence disclaimer
         return PolicyDecision(
             decision="ALLOW",
             effective_risk_tier="R0_READONLY",
@@ -799,6 +977,13 @@ class SecurityPolicy:
                 {
                     **base_audit,
                     "decision": "ALLOWED",
+                    "evidence_id_format_valid": True,
+                    "evidence_existence_verified": False,
+                    "evidence_store_verification_required": True,
+                    "parsed_evidence_task_id": parsed_ev.task_id,
+                    "parsed_evidence_seq": parsed_ev.seq,
+                    "effective_hard_cap_bytes": effective_cap,
+                    "real_remaining_steps": real_remaining_steps,
                     "consumes_step": True,
                     "consumes_l2_budget": True,
                     "non_m_reg_audit_schema_status": "OPEN_IC01_CF_07",
@@ -810,10 +995,13 @@ class SecurityPolicy:
 __all__ = [
     "INTERFACE_ID",
     "INTERFACE_VERSION",
+    "ParsedEvidenceId",
     "PolicyConfigurationError",
     "PolicyDecision",
     "SecurityPolicy",
     "TOOL_SCHEMAS",
     "evaluate_prompt_injection_outcome",
+    "parse_evidence_id",
     "redact_secrets",
+    "validate_task_id",
 ]

@@ -47,6 +47,7 @@ STANDARD_M7_TRACE_EVENTS: frozenset[str] = frozenset(
         "model_decision",
         "tool_call_intent",
         "tool_audit",
+        "approval_request",
         "approval_response",
         "tool_outcome",
         "simulated_crash",
@@ -97,6 +98,23 @@ class OrderedRecoveryResult:
     recovered_budget_counters: dict[str, Any]
     recovered_retry_state: dict[str, Any]
     healed_wal_side_effects: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Lossless dictionary projection preserving every OrderedRecoveryResult field."""
+        return {
+            "task_id": self.task_id,
+            "recovery_phases_executed": list(self.recovery_phases_executed),
+            "authoritative_wal_ledger": dict(self.authoritative_wal_ledger),
+            "consumed_approval_grants": sorted(self.consumed_approval_grants),
+            "verified_checkpoint": self.verified_checkpoint,
+            "verified_trace_events": list(self.verified_trace_events),
+            "verified_evidence_manifest": self.verified_evidence_manifest,
+            "reconstructed_context_manager": self.reconstructed_context_manager,
+            "recovered_wall_clock_origin_sec": self.recovered_wall_clock_origin_sec,
+            "recovered_budget_counters": dict(self.recovered_budget_counters),
+            "recovered_retry_state": dict(self.recovered_retry_state),
+            "healed_wal_side_effects": list(self.healed_wal_side_effects),
+        }
 
 
 class StateStoreWAL:

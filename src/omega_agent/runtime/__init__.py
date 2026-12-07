@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from omega_agent.runtime.cancellation import CancellationToken, CooperativeCancellationToken
-from omega_agent.runtime.engine import AgentRuntime
+from omega_agent.runtime.engine import (
+    AgentRuntime,
+    PreservedRecoveryState,
+    canonical_json_bytes,
+    canonical_sha256,
+)
 from omega_agent.runtime.exceptions import (
     AnomalousBillingError,
     BudgetEstimationError,
@@ -41,6 +46,7 @@ from omega_agent.runtime.protocols import (
     BudgetControllerFactory,
     BudgetControllerProtocol,
     ContextManagerProtocol,
+    DeniedApprovalFinalizerProtocol,
     ExternalEvaluatorFn,
     IndependentAuditProtocol,
     SecurityPolicyProtocol,
@@ -67,6 +73,7 @@ __all__ = [
     "ContextManagerProtocol",
     "CooperativeCancellationToken",
     "CorruptedPersistenceError",
+    "DeniedApprovalFinalizerProtocol",
     "ExternalEvaluatorFn",
     "ExternalModelBlockedError",
     "IndependentAuditProtocol",
@@ -83,6 +90,9 @@ __all__ = [
     "ToolGatewayProtocol",
     "TransitionSpec",
     "AgentRuntime",
+    "PreservedRecoveryState",
+    "canonical_json_bytes",
+    "canonical_sha256",
     "invoke_model_adapter",
     "resolve_effective_hard_cap_bytes",
     "validate_and_execute_retrieve_evidence",

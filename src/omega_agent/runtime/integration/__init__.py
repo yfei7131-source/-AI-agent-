@@ -1,14 +1,13 @@
-"""Controlled five-window integration helpers for P05-INT01-A01."""
+"""Controlled five-window integration helpers for P05-INT01-A01 / P05-IC01-A01."""
 
 from __future__ import annotations
 
 from .adapters import (
+    ADAPTER_DISPOSITION_LEDGER,
     BudgetControllerFactoryAdapter,
     ConfinedPathGuardBinding,
     IndependentAuditAdapter,
     RetrieveEvidenceSecurityPolicyBridge,
-    RuntimeContextManagerAdapter,
-    RuntimeStateStoreBridge,
     TECRVerificationSummary,
 )
 from .dag import (
@@ -23,6 +22,7 @@ from .dag import (
 )
 
 __all__ = [
+    "ADAPTER_DISPOSITION_LEDGER",
     "BudgetControllerFactoryAdapter",
     "ConfinedPathGuardBinding",
     "EXPECTED_APPROVED_INIT_EDGE_COUNT",
@@ -32,8 +32,6 @@ __all__ = [
     "InitializationDAGError",
     "InitializationDAGPlan",
     "RetrieveEvidenceSecurityPolicyBridge",
-    "RuntimeContextManagerAdapter",
-    "RuntimeStateStoreBridge",
     "TECRVerificationSummary",
     "build_initialization_dag",
     "default_repo_root",
