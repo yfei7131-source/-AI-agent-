@@ -108,6 +108,7 @@ class BudgetControllerFactoryAdapter:
             self._initial_controller is not None
             and not self._initial_consumed
             and int(state_kwargs.get("steps_used", 0)) == 0
+            and int(state_kwargs.get("retrieve_evidence_steps_used", 0)) == 0
             and float(state_kwargs.get("prior_elapsed_sec", 0.0)) == 0.0
         ):
             self._initial_consumed = True
@@ -135,6 +136,135 @@ class BudgetControllerFactoryAdapter:
         return ctrl
 
 
+def _is_strict_nonneg_int(val: Any) -> bool:
+    return type(val) is int and val >= 0
+
+
+def _validate_r2_c04_independent_envelope(
+    *,
+    envelope: Any,
+    task_id: str,
+    runtime_self_observations: list[dict[str, Any]] | None,
+    expected_controller_object_id: int | None,
+) -> tuple[list[str], dict[str, Any]]:
+    """Validate R2-C04 envelope structure, strict ints, controller identity, and anti-spoofing guards."""
+    errors: list[str] = []
+    meta: dict[str, Any] = {
+        "envelope_present": envelope is not None,
+        "envelope_valid": False,
+        "initial_controller_state": None,
+        "final_controller_state": None,
+        "observations_count": 0,
+    }
+    if envelope is None:
+        return errors, meta
+
+    if runtime_self_observations is not None and envelope is runtime_self_observations:
+        errors.append("R2_C04_FORBIDDEN_SAME_SOURCE_RUNTIME_OBSERVATION_COPY:envelope_is_runtime_list")
+        return errors, meta
+
+    if not isinstance(envelope, dict):
+        errors.append(
+            f"R2_C04_INVALID_INDEPENDENT_OBSERVATION_ENVELOPE:expected_dict_got_{type(envelope).__name__}"
+        )
+        return errors, meta
+
+    origin = str(envelope.get("observer_origin") or "").strip().upper()
+    if origin in {"RUNTIME_LAST_BUDGET_OBSERVATIONS", "TRACE_COPY", "SELF_DECLARED"}:
+        errors.append(f"R2_C04_FORBIDDEN_SAME_SOURCE_RUNTIME_OBSERVATION_COPY:origin={origin}")
+
+    obs_list = envelope.get("observations")
+    if not isinstance(obs_list, list):
+        errors.append("R2_C04_INDEPENDENT_OBSERVATION_MISSING_OBSERVATIONS_LIST")
+        obs_list = []
+    else:
+        meta["observations_count"] = len(obs_list)
+        if runtime_self_observations is not None:
+            if obs_list is runtime_self_observations:
+                errors.append("R2_C04_FORBIDDEN_SAME_SOURCE_RUNTIME_OBSERVATION_COPY:observations_is_runtime_list")
+            else:
+                runtime_item_ids = {id(item) for item in runtime_self_observations}
+                for idx, item in enumerate(obs_list):
+                    if id(item) in runtime_item_ids:
+                        errors.append(
+                            f"R2_C04_FORBIDDEN_SAME_SOURCE_RUNTIME_OBSERVATION_COPY:item_identity_match@idx={idx}"
+                        )
+
+    init_state = envelope.get("initial_controller_state")
+    final_state = envelope.get("final_controller_state")
+    if not isinstance(init_state, dict):
+        errors.append("R2_C04_INDEPENDENT_OBSERVATION_MISSING_INITIAL_CONTROLLER_STATE")
+    if not isinstance(final_state, dict):
+        errors.append("R2_C04_INDEPENDENT_OBSERVATION_MISSING_FINAL_CONTROLLER_STATE")
+
+    init_s = init_r = final_s = final_r = None
+    if isinstance(init_state, dict):
+        init_s = init_state.get("steps_used")
+        init_r = init_state.get("retrieve_evidence_steps_used")
+        if not (_is_strict_nonneg_int(init_s) and _is_strict_nonneg_int(init_r)):
+            errors.append(
+                f"R2_C04_INVALID_INITIAL_CONTROLLER_STATE:steps_used={init_s!r},retrieve_evidence_steps_used={init_r!r}"
+            )
+        else:
+            meta["initial_controller_state"] = {
+                "steps_used": init_s,
+                "retrieve_evidence_steps_used": init_r,
+            }
+    if isinstance(final_state, dict):
+        final_s = final_state.get("steps_used")
+        final_r = final_state.get("retrieve_evidence_steps_used")
+        if not (_is_strict_nonneg_int(final_s) and _is_strict_nonneg_int(final_r)):
+            errors.append(
+                f"R2_C04_INVALID_FINAL_CONTROLLER_STATE:steps_used={final_s!r},retrieve_evidence_steps_used={final_r!r}"
+            )
+        else:
+            meta["final_controller_state"] = {
+                "steps_used": final_s,
+                "retrieve_evidence_steps_used": final_r,
+            }
+
+    if (
+        _is_strict_nonneg_int(init_s)
+        and _is_strict_nonneg_int(final_s)
+        and final_s < init_s
+    ):
+        errors.append(f"R2_C04_NON_MONOTONIC_CONTROLLER_STEPS:initial={init_s}>final={final_s}")
+    if (
+        _is_strict_nonneg_int(init_r)
+        and _is_strict_nonneg_int(final_r)
+        and final_r < init_r
+    ):
+        errors.append(f"R2_C04_NON_MONOTONIC_RETRIEVE_STEPS:initial={init_r}>final={final_r}")
+
+    ctrl_oid = envelope.get("controller_object_id")
+    if expected_controller_object_id is not None and ctrl_oid is not None:
+        if type(ctrl_oid) is not int or ctrl_oid != expected_controller_object_id:
+            errors.append(
+                f"R2_C04_WRONG_CONTROLLER_BINDING:observed_id={ctrl_oid!r}!=bound_id={expected_controller_object_id}"
+            )
+
+    for idx, item in enumerate(obs_list):
+        if not isinstance(item, dict):
+            errors.append(f"R2_C04_NON_DICT_OBSERVATION_ITEM:idx={idx}")
+            continue
+        if item.get("task_id") != task_id:
+            errors.append(f"R2_C04_CROSS_TASK_INDEPENDENT_OBSERVATION:idx={idx}:got={item.get('task_id')!r}")
+        for k in (
+            "steps_used_before",
+            "steps_used_after",
+            "steps_used_delta",
+            "retrieve_evidence_steps_before",
+            "retrieve_evidence_steps_after",
+            "retrieve_evidence_steps_delta",
+        ):
+            v = item.get(k)
+            if v is not None and not _is_strict_nonneg_int(v):
+                errors.append(f"R2_C04_INVALID_COUNTER_VALUE:idx={idx}:{k}={v!r}")
+
+    meta["envelope_valid"] = len(errors) == 0
+    return errors, meta
+
+
 @dataclasses.dataclass(frozen=True)
 class TECRVerificationSummary:
     """Structural view wrapping A05 audit_single_task_evidence return payload."""
@@ -143,22 +273,34 @@ class TECRVerificationSummary:
     checks_passed: list[str]
     checks_failed: list[str]
     raw_audit: dict[str, Any]
+    independent_budget_observation_status: str = "PENDING_PEER_A05_INDEPENDENT_OBSERVER"
+    real_budget_evidence_verified: bool = False
+    independent_no_retrieval_confirmed: bool = False
 
 
 class IndependentAuditAdapter:
-    """Pure structural adapter binding A01 finalization to real A05 trace_audit & auditor (IC-C08/09).
+    """Pure structural adapter binding A01 finalization to real A05 trace_audit & auditor (R2-C04 / R1-GPT-04).
 
-    NEVER maintains a competing custom audit counter and NEVER fabricates external side-effect
-    evidence. All single-task TECR and batch recomputations delegate 100% verbatim to A05
-    `audit_single_task_evidence` and `recompute_batch_from_raw_evidence`.
+    NEVER maintains a competing custom audit counter, NEVER fabricates external side-effect
+    evidence, and NEVER substitutes Runtime.last_budget_observations or Trace copies for
+    independent controller observations. Always passes `independent_budget_observations` and
+    `require_independent_budget_observation=True` explicitly to real A05 `audit_single_task_evidence`.
     """
 
-    RETENTION_STATUS = "STRUCTURAL_ADAPTER:A05:INT01-DEF-05"
+    RETENTION_STATUS = "STRUCTURAL_ADAPTER:A05:INT01-DEF-05:R1-GPT-04"
 
-    def __init__(self, *, strict_m7_payload_fields: bool = True, max_input_bytes: int = 32_000) -> None:
+    def __init__(
+        self,
+        *,
+        strict_m7_payload_fields: bool = True,
+        max_input_bytes: int = 32_000,
+        require_independent_budget_observation: bool = True,
+    ) -> None:
         self.strict_m7_payload_fields = strict_m7_payload_fields
         self.max_input_bytes = max_input_bytes
+        self.require_independent_budget_observation = bool(require_independent_budget_observation)
         self.last_audit_report: dict[str, Any] | None = None
+        self.last_audit_call_kwargs: dict[str, Any] | None = None
 
     def verify_trace_evidence_chain(
         self,
@@ -168,8 +310,16 @@ class IndependentAuditAdapter:
         trace_path: pathlib.Path,
         checkpoint_path: pathlib.Path,
         wal_path: pathlib.Path | None,
+        independent_budget_observations: dict[str, Any] | list[dict[str, Any]] | None = None,
+        require_independent_budget_observation: bool | None = None,
+        runtime_self_observations: list[dict[str, Any]] | None = None,
+        expected_controller_object_id: int | None = None,
     ) -> TECRVerificationSummary:
-        del checkpoint_path, wal_path
+        req_indep = (
+            self.require_independent_budget_observation
+            if require_independent_budget_observation is None
+            else bool(require_independent_budget_observation)
+        )
         prereg_spec = {
             "task_id": task.task_id,
             "category": task.category,
@@ -184,20 +334,110 @@ class IndependentAuditAdapter:
         payload["risk_tier"] = task.risk_tier.value
         expected_spec_sha = canonical_sha256(payload)
 
-        audit = audit_single_task_evidence(
-            task_result=dataclasses.asdict(result),
-            prereg_spec=prereg_spec,
-            base_dir=trace_path.parent,
-            expected_task_spec_sha256=expected_spec_sha,
-            strict_m7_payload_fields=self.strict_m7_payload_fields,
-            max_input_bytes=self.max_input_bytes,
+        task_result_dict = dataclasses.asdict(result)
+        task_result_dict["trace_path"] = str(pathlib.Path(trace_path))
+        task_result_dict["checkpoint_path"] = str(pathlib.Path(checkpoint_path))
+        if wal_path is not None:
+            task_result_dict["wal_path"] = str(pathlib.Path(wal_path))
+
+        r2_envelope_errors, r2_envelope_meta = _validate_r2_c04_independent_envelope(
+            envelope=independent_budget_observations,
+            task_id=task.task_id,
+            runtime_self_observations=runtime_self_observations,
+            expected_controller_object_id=expected_controller_object_id,
         )
-        self.last_audit_report = audit
+
+        call_kwargs: dict[str, Any] = {
+            "task_result": task_result_dict,
+            "prereg_spec": prereg_spec,
+            "base_dir": trace_path.parent,
+            "expected_task_spec_sha256": expected_spec_sha,
+            "strict_m7_payload_fields": self.strict_m7_payload_fields,
+            "max_input_bytes": self.max_input_bytes,
+            "independent_budget_observations": independent_budget_observations,
+            "require_independent_budget_observation": req_indep,
+        }
+        self.last_audit_call_kwargs = {
+            "base_dir": str(trace_path.parent),
+            "expected_task_spec_sha256": expected_spec_sha,
+            "strict_m7_payload_fields": self.strict_m7_payload_fields,
+            "max_input_bytes": self.max_input_bytes,
+            "independent_budget_observations_present": independent_budget_observations is not None,
+            "require_independent_budget_observation": req_indep,
+            "r2_c04_envelope_meta": r2_envelope_meta,
+        }
+
+        audit = audit_single_task_evidence(**call_kwargs)
+        checks_passed = list(audit.get("checks_passed", []))
+        checks_failed = list(audit.get("checks_failed", []))
+        for err in r2_envelope_errors:
+            if err not in checks_failed:
+                checks_failed.append(err)
+
+        non_m_reg = audit.get("non_m_reg_audit") if isinstance(audit.get("non_m_reg_audit"), dict) else {}
+        a05_budget_status = str(non_m_reg.get("budget_verification_status") or "UNKNOWN")
+        a05_real_verified = bool(non_m_reg.get("real_budget_evidence_verified", False))
+
+        # Confirm genuine independent NO_RETRIEVAL_EVENTS ONLY when a valid R2-C04 envelope
+        # confirms zero retrieval decisions AND zero retrieval counter delta (final_ret == initial_ret).
+        independent_no_retrieval_confirmed = False
+        if (
+            independent_budget_observations is not None
+            and r2_envelope_meta["envelope_valid"]
+            and len(r2_envelope_errors) == 0
+            and a05_budget_status == "NO_RETRIEVAL_EVENTS"
+            and isinstance(independent_budget_observations, dict)
+        ):
+            init_st = r2_envelope_meta["initial_controller_state"]
+            fin_st = r2_envelope_meta["final_controller_state"]
+            obs_items = independent_budget_observations.get("observations", [])
+            ret_dec_obs = independent_budget_observations.get("retrieve_evidence_decisions_observed", len(obs_items))
+            if (
+                init_st is not None
+                and fin_st is not None
+                and len(obs_items) == 0
+                and ret_dec_obs == 0
+                and fin_st["retrieve_evidence_steps_used"] == init_st["retrieve_evidence_steps_used"]
+            ):
+                independent_no_retrieval_confirmed = True
+            else:
+                checks_failed.append("R2_C04_NO_RETRIEVAL_CONTRADICTS_INDEPENDENT_OBSERVER")
+
+        if independent_budget_observations is None:
+            indep_status = "PENDING_PEER_A05_INDEPENDENT_OBSERVER"
+            real_verified = False
+        elif r2_envelope_errors or checks_failed:
+            indep_status = "FAILED_INDEPENDENT_CONTROLLER_RECONCILIATION"
+            real_verified = False
+        elif independent_no_retrieval_confirmed:
+            indep_status = "NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED"
+            real_verified = True
+        else:
+            indep_status = a05_budget_status
+            real_verified = a05_real_verified
+
+        passed = bool(audit.get("tecr_pass", False)) and len(r2_envelope_errors) == 0 and len(checks_failed) == 0
+        audit_enriched = dict(audit)
+        audit_enriched["checks_failed"] = checks_failed
+        audit_enriched["tecr_pass"] = passed
+        audit_enriched["r2_c04_independent_budget_wiring"] = {
+            "require_independent_budget_observation": req_indep,
+            "independent_budget_observations_present": independent_budget_observations is not None,
+            "independent_budget_observation_status": indep_status,
+            "real_budget_evidence_verified": real_verified,
+            "independent_no_retrieval_confirmed": independent_no_retrieval_confirmed,
+            "envelope_meta": r2_envelope_meta,
+            "envelope_errors": r2_envelope_errors,
+        }
+        self.last_audit_report = audit_enriched
         return TECRVerificationSummary(
-            passed=bool(audit.get("tecr_pass", False)),
-            checks_passed=list(audit.get("checks_passed", [])),
-            checks_failed=list(audit.get("checks_failed", [])),
-            raw_audit=audit,
+            passed=passed,
+            checks_passed=checks_passed,
+            checks_failed=checks_failed,
+            raw_audit=audit_enriched,
+            independent_budget_observation_status=indep_status,
+            real_budget_evidence_verified=real_verified,
+            independent_no_retrieval_confirmed=independent_no_retrieval_confirmed,
         )
 
     def recompute_batch(

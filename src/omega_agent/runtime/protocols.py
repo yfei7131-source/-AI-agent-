@@ -172,8 +172,53 @@ class ContextManagerProtocol(Protocol):
         budget_max_input_bytes: int | None = None,
         require_budget_controller: bool = True,
         max_bytes: int = 2048,
+        budget_observation: dict[str, Any] | None = None,
+        decision_id: str | None = None,
+        emit_trace: bool = True,
         **kwargs: Any,
     ) -> Any: ...
+
+
+@runtime_checkable
+class IndependentBudgetObserverProtocol(Protocol):
+    """Trusted A01->A05 behavioral budget observation channel (R2-C04 / R1-GPT-04).
+
+    A05 owns the independent observer implementation and audit criteria.
+    A01 owns lifecycle wiring ONLY: binding the live A02 TaskBudgetController instance,
+    notifying decision boundaries (WITHOUT passing Runtime.last_budget_observations or
+    counters), and delivering the finalized R2-C04 envelope (`observations`,
+    `initial_controller_state`, `final_controller_state`) to A05 strict audit.
+    """
+
+    def attach_controller(
+        self,
+        *,
+        task_id: str,
+        controller: Any,
+        resumed: bool = False,
+    ) -> None: ...
+
+    def on_model_decision(
+        self,
+        *,
+        task_id: str,
+        decision_id: str,
+        action: str,
+        evidence_id: str | None = None,
+        operation: str | None = None,
+    ) -> None: ...
+
+    def on_retrieve_evidence_finished(
+        self,
+        *,
+        task_id: str,
+        decision_id: str,
+        read_succeeded: bool,
+        cancelled: bool = False,
+        diagnostic_code: str | None = None,
+    ) -> None: ...
+
+    def finalize_observations(self, *, task_id: str) -> dict[str, Any]: ...
 
 
 @runtime_checkable
@@ -210,6 +255,8 @@ class IndependentAuditProtocol(Protocol):
         trace_path: pathlib.Path,
         checkpoint_path: pathlib.Path,
         wal_path: pathlib.Path | None,
+        independent_budget_observations: dict[str, Any] | list[dict[str, Any]] | None = None,
+        require_independent_budget_observation: bool = True,
     ) -> Any: ...
 
 
@@ -223,6 +270,7 @@ __all__ = [
     "DeniedApprovalFinalizerProtocol",
     "ExternalEvaluatorFn",
     "IndependentAuditProtocol",
+    "IndependentBudgetObserverProtocol",
     "SecurityPolicyProtocol",
     "StateStoreProtocol",
     "ToolGatewayProtocol",

@@ -265,6 +265,74 @@ RETRIEVE_EVIDENCE_VALID_OUTCOME_PHASES: frozenset[str] = frozenset(
     }
 )
 
+# R2-C02/C03: Canonical event type required for each retrieval outcome phase
+RETRIEVE_EVIDENCE_CANONICAL_EVENT_BY_PHASE: dict[str, str] = {
+    "SUCCESS": "evidence_retrieval",
+    "POST_CONSUMPTION_READ_FAILURE": "state_transition",
+    "ADMISSION_DENIED": "state_transition",
+    "UNCONSUMED": "state_transition",
+}
+
+# R2-C02/C03: Forbidden self-declared or laundered budget observation sources/channels
+FORBIDDEN_BUDGET_OBSERVATION_SOURCES: frozenset[str] = frozenset(
+    {
+        "SELF_DECLARED",
+        "UNKNOWN",
+        "NONE",
+        "ASSUMED",
+        "MODEL_DECLARED",
+        "MODEL_PROVIDED",
+        "TRACE_COPY",
+        "TRACE_EXTRACTED",
+        "RUNTIME_LAST_BUDGET_OBSERVATIONS",
+    }
+)
+
+FORBIDDEN_INDEPENDENT_OBSERVATION_CHANNELS: frozenset[str] = frozenset(
+    {
+        "RUNTIME_LAST_BUDGET_OBSERVATIONS",
+        "RUNTIME_LAST_BUDGET_OBSERVATIONS_COPY",
+        "TRACE_EXTRACTED",
+        "TRACE_EXTRACTED_COPY",
+        "SELF_DECLARED",
+        "MODEL_PROVIDED",
+    }
+)
+
+# R2-C02/C03: Expected consumption_outcome values consistent with each retrieval outcome phase
+CONSUMPTION_OUTCOME_BY_PHASE: dict[str, frozenset[str]] = {
+    "SUCCESS": frozenset({"CONSUMED_AND_READ_OK", "CONSUMED", "SUCCESS"}),
+    "POST_CONSUMPTION_READ_FAILURE": frozenset(
+        {
+            "CONSUMED_BUT_READ_FAILED",
+            "CONSUMED_THEN_READ_FAILED",
+            "CONSUMED_THEN_CANCELLED",
+            "CONSUMED_BUT_CANCELLED",
+            "POST_CONSUMPTION_READ_FAILURE",
+            "POST_CONSUMPTION_CANCELLED",
+            "CONSUMED_AND_FAILED",
+        }
+    ),
+    "ADMISSION_DENIED": frozenset(
+        {
+            "DENIED_BEFORE_CONSUMPTION",
+            "ADMISSION_DENIED",
+            "REJECTED_BEFORE_CONSUMPTION",
+            "BUDGET_EXHAUSTED_BEFORE_CONSUMPTION",
+            "NOT_CONSUMED",
+        }
+    ),
+    "UNCONSUMED": frozenset(
+        {
+            "CANCELLED_BEFORE_CONSUMPTION",
+            "UNCONSUMED",
+            "ABORTED_BEFORE_CONSUMPTION",
+            "NOT_CONSUMED",
+            "DENIED_BEFORE_CONSUMPTION",
+        }
+    ),
+}
+
 RETRIEVE_EVIDENCE_REQUIRED_PERMISSION_TIER: str = "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY"
 
 # --- Authoritative 18 Canonical P04/P05 Interfaces (A01.InterfaceCompatibilityRules@73951866) ---
