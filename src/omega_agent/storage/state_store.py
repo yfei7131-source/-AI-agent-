@@ -40,6 +40,10 @@ RECOVERY_PHASE_ORDER: tuple[str, ...] = (
     "PHASE_4_CONTEXT_RECONSTRUCTION_AND_CACHE_RESET",
 )
 
+# Exact 11 authoritative M7 standard trace events matching design/P04-PRE-A04/CONTRACT.json (L638),
+# design/P04-PRE-A05/CONTRACT.json (L389), and G-R1 A05 STANDARD_TRACE_EVENT_TYPES.
+# Approval pause semantics are carried on tool_audit(decision="APPROVAL_REQUIRED") and
+# state_transition(state="WAITING_APPROVAL"); cancellation is carried on state_transition.
 STANDARD_M7_TRACE_EVENTS: frozenset[str] = frozenset(
     {
         "run_metadata",
@@ -47,7 +51,6 @@ STANDARD_M7_TRACE_EVENTS: frozenset[str] = frozenset(
         "model_decision",
         "tool_call_intent",
         "tool_audit",
-        "approval_request",
         "approval_response",
         "tool_outcome",
         "simulated_crash",

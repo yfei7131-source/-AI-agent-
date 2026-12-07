@@ -397,8 +397,9 @@ class TestIC01PurePythonConvergence(unittest.TestCase):
 
     def test_t05_cancellation_requested_still_rejected_and_wal_methods_preserved(self) -> None:
         self.assertNotIn("cancellation_requested", ALLOWED_TRACE_EVENTS)
+        self.assertNotIn("approval_request", ALLOWED_TRACE_EVENTS)
         self.assertIn("state_transition", ALLOWED_TRACE_EVENTS)
-        self.assertIn("approval_request", ALLOWED_TRACE_EVENTS)
+        self.assertIn("tool_audit", ALLOWED_TRACE_EVENTS)
         store = StateStoreWAL(self.artifacts, "IC01_T05")
         self.assertTrue(callable(getattr(store, "record_wal_intent", None)))
         self.assertTrue(callable(getattr(store, "record_wal_committed", None)))
@@ -448,8 +449,10 @@ class TestIC01LifecycleEventsAndBoundGuardPOSIX(unittest.TestCase):
         mid_events = store.verify_trace_chain()
         self.assertEqual(
             [e["event_type"] for e in mid_events],
-            ["tool_call_intent", "tool_audit", "approval_request"],
+            ["tool_call_intent", "tool_audit"],
         )
+        self.assertEqual(mid_events[1]["data"]["decision"], "APPROVAL_REQUIRED")
+        self.assertEqual(mid_events[1]["data"]["approval_phase"], "APPROVAL_REQUESTED")
         self.assertEqual([e for e in mid_events if e["event_type"] == "tool_outcome"], [])
 
         # A01 emits state_transition(WAITING_APPROVAL) + approval_response(APPROVE)
@@ -546,8 +549,11 @@ class TestIC01LifecycleEventsAndBoundGuardPOSIX(unittest.TestCase):
                 events = store.verify_trace_chain()
                 self.assertEqual(
                     [e["event_type"] for e in events],
-                    ["tool_call_intent", "tool_audit", "approval_request", "tool_audit", "tool_outcome"],
+                    ["tool_call_intent", "tool_audit", "tool_audit", "tool_outcome"],
                 )
+                self.assertEqual(events[1]["data"]["decision"], "APPROVAL_REQUIRED")
+                self.assertEqual(events[1]["data"]["approval_phase"], "APPROVAL_REQUESTED")
+                self.assertEqual(events[2]["data"]["decision"], "TOOL_CALL_DENIED")
                 for ev in events:
                     self.assertEqual(ev["data"]["call_id"], "c_fin_1")
                     self.assertEqual(ev["data"]["canonical_args_sha256"], expected_sha)
