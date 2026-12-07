@@ -27,6 +27,7 @@ from omega_agent.verification import (
     TaskSpec,
     audit_non_m_reg_context_events,
     audit_single_task_evidence,
+    create_production_budget_observer,
     verify_real_dependency_usage,
 )
 from omega_agent.verification.trace_audit import canonical_sha256
@@ -202,15 +203,28 @@ class TestIC01R2BudgetAuthenticityAndObserver(unittest.TestCase):
             _md_ret(5, "T-R2-4P", "d4_ok", bo4),
             _success_ev(6, bo4),
         ]
-        rep = audit_non_m_reg_context_events(
+        # R2-GPT-02 hardened: plain serialized envelope / TEST_ONLY direct observe() is SCOPED_OFFLINE, never OFFICIAL_LIVE!
+        rep_strict_plain = audit_non_m_reg_context_events(
             events=events,
             task_id="T-R2-4P",
             tool_outcomes=[],
             independent_budget_observations=env,
             require_independent_budget_observation=True,
         )
+        self.assertFalse(rep_strict_plain["valid"])
+        self.assertFalse(rep_strict_plain["official_real_runtime_budget_verified"])
+        self.assertIn("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION", rep_strict_plain["errors"])
+
+        rep = audit_non_m_reg_context_events(
+            events=events,
+            task_id="T-R2-4P",
+            tool_outcomes=[],
+            independent_budget_observations=env,
+            require_independent_budget_observation=False,
+        )
         self.assertTrue(rep["valid"], msg=f"Unexpected errors: {rep['errors']}")
-        self.assertTrue(rep["real_budget_evidence_verified"])
+        self.assertEqual(rep["verification_tier"], "SCOPED_OFFLINE")
+        self.assertFalse(rep["official_real_runtime_budget_verified"])
         self.assertEqual(rep["evidence_retrieval_success_count"], 1)
         self.assertEqual(rep["state_transition_retrieval_count"], 3)
         self.assertEqual(rep["retrieval_decisions_count"], 4)
@@ -282,10 +296,11 @@ class TestIC01R2BudgetAuthenticityAndObserver(unittest.TestCase):
             task_id="T-R2-REC",
             tool_outcomes=[],
             independent_budget_observations=env,
-            require_independent_budget_observation=True,
+            require_independent_budget_observation=False,
         )
         self.assertTrue(rep["valid"], msg=f"WAL non-zero recovery baseline failed: {rep['errors']}")
-        self.assertTrue(rep["real_budget_evidence_verified"])
+        self.assertEqual(rep["verification_tier"], "SCOPED_OFFLINE")
+        self.assertFalse(rep["official_real_runtime_budget_verified"])
 
     # =========================================================================
     # Scenario 6: Genuine No-Retrieval Task Independent Zero-Consumption Proof
@@ -325,20 +340,43 @@ class TestIC01R2BudgetAuthenticityAndObserver(unittest.TestCase):
         self.assertFalse(r_hidden["valid"])
         self.assertTrue(any("CF07_BUDGET_HIDDEN_RETRIEVAL_IN_CONTROLLER_MISSING_FROM_TRACE" in e for e in r_hidden["errors"]))
 
-        # 6c. Genuine ordinary-only run observed by independent controller -> NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED!
+        # 6c. Genuine ordinary-only run observed by production A05 4-method lifecycle -> NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED!
         ctrl_clean = _TestOnlyBudgetController(max_steps=5, steps_used=1, retrieve_evidence_steps_used=0)
-        obs_clean = IndependentBudgetControllerObserver(task_id="T-R2-NORET", controller=ctrl_clean, is_test_only_probe=True)
-        with obs_clean.observe():
-            ctrl_clean.consume_ordinary_step()
-        r_ok = audit_non_m_reg_context_events(
-            events=ordinary_events,
+        obs_clean = create_production_budget_observer()
+        obs_clean.attach_controller(task_id="T-R2-NORET", controller=ctrl_clean, resumed=False)
+        obs_clean.on_model_decision(task_id="T-R2-NORET", decision_id="dec:T-R2-NORET:1", action="TOOL_CALL")
+        ctrl_clean.consume_ordinary_step()
+        env_clean = obs_clean.finalize_observations(task_id="T-R2-NORET")
+        ordinary_events_with_md = [
+            {"seq": 0, "task_id": "T-R2-NORET", "event_type": "state_transition", "data": {"state": "RECEIVED"}},
+            {"seq": 1, "task_id": "T-R2-NORET", "event_type": "model_decision", "data": {"action": "TOOL_CALL", "decision_id": "dec:T-R2-NORET:1"}},
+            {"seq": 2, "task_id": "T-R2-NORET", "event_type": "state_transition", "data": {"state": "SUCCEEDED"}},
+        ]
+        # Passing plain env_clean alone (no live session) MUST NOT earn OFFICIAL_LIVE or NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED!
+        r_plain_only = audit_non_m_reg_context_events(
+            events=ordinary_events_with_md,
             task_id="T-R2-NORET",
             tool_outcomes=[],
-            independent_budget_observations=obs_clean.export_envelope(),
+            independent_budget_observations=env_clean,
             require_independent_budget_observation=True,
         )
+        self.assertFalse(r_plain_only["valid"])
+        self.assertFalse(r_plain_only["official_real_runtime_budget_verified"])
+
+        # Passing live A05 session + bound controller object earns OFFICIAL_LIVE & NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED!
+        r_ok = audit_non_m_reg_context_events(
+            events=ordinary_events_with_md,
+            task_id="T-R2-NORET",
+            tool_outcomes=[],
+            independent_budget_observations=env_clean,
+            require_independent_budget_observation=True,
+            budget_observation_session=obs_clean,
+            expected_controller=ctrl_clean,
+        )
         self.assertTrue(r_ok["valid"], msg=f"Genuine zero-retrieval failed: {r_ok['errors']}")
+        self.assertEqual(r_ok["verification_tier"], "OFFICIAL_LIVE")
         self.assertTrue(r_ok["real_budget_evidence_verified"])
+        self.assertTrue(r_ok["official_real_runtime_budget_verified"])
         self.assertEqual(r_ok["budget_verification_status"], "NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED")
 
     # =========================================================================
@@ -539,8 +577,8 @@ class TestIC01R2BudgetAuthenticityAndObserver(unittest.TestCase):
                 any("CF07_BUDGET_MISSING_INDEPENDENT_CONTROLLER_OBSERVATION" in e for e in tecr_unwired.checks_failed)
             )
 
-            # Calling with genuine independent zero-retrieval controller observation -> PASSES!
-            tecr_wired = auditor.verify_trace_evidence_chain(
+            # Plain dict without A05 live session MUST FAIL CLOSED (R2-GPT-02)!
+            tecr_plain_dict = auditor.verify_trace_evidence_chain(
                 task=spec_obj,
                 result=result,
                 trace_path=trace_p,
@@ -554,7 +592,33 @@ class TestIC01R2BudgetAuthenticityAndObserver(unittest.TestCase):
                     "observations": [],
                 },
             )
+            self.assertFalse(tecr_plain_dict.passed)
+            self.assertFalse(tecr_plain_dict.official_real_runtime_budget_verified)
+            self.assertIn("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION", tecr_plain_dict.checks_failed)
+
+            # Calling with genuine completed A05 production live session + bound controller -> OFFICIAL_LIVE PASS!
+            ctrl_live = _TestOnlyBudgetController(max_steps=10, steps_used=0, retrieve_evidence_steps_used=0)
+            obs_live = create_production_budget_observer()
+            obs_live.attach_controller(task_id="C1-01", controller=ctrl_live, resumed=False)
+            obs_live.on_model_decision(task_id="C1-01", decision_id="dec:C1-01:turn-1", action="TOOL_CALL")
+            ctrl_live.consume_ordinary_step()
+            obs_live.on_model_decision(task_id="C1-01", decision_id="dec:C1-01:turn-2", action="FINISH")
+            ctrl_live.consume_ordinary_step()
+            env_live = obs_live.finalize_observations(task_id="C1-01")
+            tecr_wired = auditor.verify_trace_evidence_chain(
+                task=spec_obj,
+                result=result,
+                trace_path=trace_p,
+                checkpoint_path=ckpt_p,
+                wal_path=None,
+                independent_budget_observations=env_live,
+                budget_observation_session=obs_live,
+                expected_controller=ctrl_live,
+            )
             self.assertTrue(tecr_wired.passed, msg=f"Wired strict audit failed: {tecr_wired.checks_failed}")
+            self.assertEqual(tecr_wired.verification_tier, "OFFICIAL_LIVE")
+            self.assertTrue(tecr_wired.official_real_runtime_budget_verified)
+            self.assertTrue(tecr_wired.independent_no_retrieval_confirmed)
             self.assertEqual(
                 tecr_wired.raw_audit["non_m_reg_audit"]["budget_verification_status"],
                 "NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED",

@@ -715,32 +715,50 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                 sandbox_root=str(base),
                 budget=Budget(max_steps=10, timeout_sec=60),
             )
+            scoped_dict = {
+                "is_test_only_probe": True,
+                "initial_controller_state": {"steps_used": 0, "retrieve_evidence_steps_used": 0},
+                "final_controller_state": {"steps_used": 3, "retrieve_evidence_steps_used": 1},
+                "observations": [
+                    {
+                        "task_id": "C1-01",
+                        "decision_id": "ret_dec_valid",
+                        "evidence_id": "ev_doc",
+                        "steps_used_before": 1,
+                        "steps_used_after": 2,
+                        "retrieve_evidence_steps_before": 0,
+                        "retrieve_evidence_steps_after": 1,
+                        "retrieval_outcome": "SUCCESS",
+                    }
+                ],
+            }
+            # R2-GPT-02 hardened: plain dict WITHOUT A05 live session MUST fail strict OFFICIAL_LIVE check!
+            tecr_strict_plain = auditor.verify_trace_evidence_chain(
+                task=spec_obj,
+                result=r,
+                trace_path=trace_p,
+                checkpoint_path=ckpt_p,
+                wal_path=None,
+                independent_budget_observations=scoped_dict,
+                require_independent_budget_observation=True,
+            )
+            self.assertFalse(tecr_strict_plain.passed)
+            self.assertFalse(tecr_strict_plain.official_real_runtime_budget_verified)
+            self.assertIn("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION", tecr_strict_plain.checks_failed)
+
+            # Explicit SCOPED_OFFLINE reconciliation (require_independent_budget_observation=False) still verifies multi-fragment math
             tecr = auditor.verify_trace_evidence_chain(
                 task=spec_obj,
                 result=r,
                 trace_path=trace_p,
                 checkpoint_path=ckpt_p,
                 wal_path=None,
-                independent_budget_observations={
-                    "is_test_only_probe": True,
-                    "initial_controller_state": {"steps_used": 0, "retrieve_evidence_steps_used": 0},
-                    "final_controller_state": {"steps_used": 3, "retrieve_evidence_steps_used": 1},
-                    "observations": [
-                        {
-                            "task_id": "C1-01",
-                            "decision_id": "ret_dec_valid",
-                            "evidence_id": "ev_doc",
-                            "steps_used_before": 1,
-                            "steps_used_after": 2,
-                            "retrieve_evidence_steps_before": 0,
-                            "retrieve_evidence_steps_after": 1,
-                            "retrieval_outcome": "SUCCESS",
-                        }
-                    ],
-                },
-                require_independent_budget_observation=True,
+                independent_budget_observations=scoped_dict,
+                require_independent_budget_observation=False,
             )
             self.assertTrue(tecr.passed, msg=f"TECR unexpected failures: {tecr.checks_failed}")
+            self.assertEqual(tecr.verification_tier, "SCOPED_OFFLINE")
+            self.assertFalse(tecr.official_real_runtime_budget_verified)
             self.assertEqual(tecr.raw_audit["non_m_reg_audit"]["evidence_retrieval_count"], 2)
             self.assertEqual(tecr.raw_audit["non_m_reg_audit"]["retrieval_decisions_count"], 1)
             self.assertEqual(tecr.raw_audit["recomputed"]["regular_tool_calls_outcomes"], 1)

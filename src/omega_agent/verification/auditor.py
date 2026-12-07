@@ -701,13 +701,20 @@ def audit_artifact_consistency(
 
 @dataclasses.dataclass(frozen=True)
 class TECRChainVerificationResult:
-    """Lossless structured return matching A01 IndependentAuditProtocol.verify_trace_evidence_chain."""
+    """Lossless structured return matching A01 IndependentAuditProtocol.verify_trace_evidence_chain (R3-C02)."""
 
     passed: bool
     checks_passed: list[str]
     checks_failed: list[str]
     contradictions: list[str]
     raw_audit: dict[str, Any]
+    verification_tier: str = "STRUCTURAL"
+    independent_budget_observation_status: str = "PENDING_INDEPENDENT_CONTROLLER_OBSERVATION"
+    real_budget_evidence_verified: bool = False
+    official_real_runtime_budget_verified: bool = False
+    independent_no_retrieval_confirmed: bool = False
+    observation_blocked: bool = False
+    blocked_reason: str | None = None
 
 
 class IndependentAuditor:
@@ -748,12 +755,16 @@ class IndependentAuditor:
         max_input_bytes: int = DEFAULT_EFFECTIVE_HARD_CAP_BYTES,
         independent_budget_observations: list[dict[str, Any]] | dict[str, Any] | None = None,
         require_independent_budget_observation: bool = True,
+        budget_observation_session: Any | None = None,
+        expected_controller: Any | None = None,
+        consume_observation_session: bool = True,
+        session_now_monotonic: float | None = None,
     ) -> TECRChainVerificationResult:
-        """Lossless A01 IndependentAuditProtocol finalization hook delegating directly to audit_single_task_evidence (T06/R2-C04).
+        """Lossless A01 IndependentAuditProtocol finalization hook delegating directly to audit_single_task_evidence (R3-C02).
 
         Preserves exact `trace_path`, `checkpoint_path`, and `wal_path` (never silently dropping WAL/checkpoint),
-        computes canonical task_spec_sha256 with `allow_nan=False` compact JSON, and enforces
-        `require_independent_budget_observation=True` by default on the formal Runtime finalization path (R1-GPT-04).
+        enforces `require_independent_budget_observation=True` by default on the formal Runtime finalization path,
+        and requires an A05-owned live `budget_observation_session` bound to `expected_controller` for `OFFICIAL_LIVE`.
         """
         risk_val = task.risk_tier.value if hasattr(task.risk_tier, "value") else str(task.risk_tier)
         prereg_spec = {
@@ -780,13 +791,29 @@ class IndependentAuditor:
             max_input_bytes=max_input_bytes,
             independent_budget_observations=independent_budget_observations,
             require_independent_budget_observation=require_independent_budget_observation,
+            budget_observation_session=budget_observation_session,
+            expected_controller=expected_controller,
+            consume_observation_session=consume_observation_session,
+            session_now_monotonic=session_now_monotonic,
         )
+        non_m_reg = audit.get("non_m_reg_audit") if isinstance(audit.get("non_m_reg_audit"), dict) else {}
+        bstatus = str(non_m_reg.get("budget_verification_status") or "PENDING_INDEPENDENT_CONTROLLER_OBSERVATION")
+        official_live = bool(non_m_reg.get("official_real_runtime_budget_verified", False))
         return TECRChainVerificationResult(
             passed=bool(audit.get("tecr_pass", False)),
             checks_passed=list(audit.get("checks_passed", [])),
             checks_failed=list(audit.get("checks_failed", [])),
             contradictions=list(audit.get("contradictions", [])),
             raw_audit=audit,
+            verification_tier=str(non_m_reg.get("verification_tier") or "STRUCTURAL"),
+            independent_budget_observation_status=bstatus,
+            real_budget_evidence_verified=bool(non_m_reg.get("real_budget_evidence_verified", False)),
+            official_real_runtime_budget_verified=official_live,
+            independent_no_retrieval_confirmed=(
+                official_live and bstatus == "NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED"
+            ),
+            observation_blocked=bool(non_m_reg.get("observation_blocked", False)),
+            blocked_reason=non_m_reg.get("blocked_reason"),
         )
 
     def verify_isolation(self, package_dir: pathlib.Path | None = None) -> dict[str, Any]:
