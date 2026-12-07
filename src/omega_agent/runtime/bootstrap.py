@@ -37,7 +37,7 @@ from omega_agent.runtime.interface_registry import (
     build_runtime_interface_registry,
 )
 from omega_agent.runtime.model_adapter import ModelAdapter
-from omega_agent.runtime.protocols import ApprovalHandler
+from omega_agent.runtime.protocols import ApprovalHandler, IndependentBudgetObserverProtocol
 from omega_agent.security.approval import ApprovalAuthority
 from omega_agent.security.budget import BatchCircuitBreaker, TaskBudgetController
 from omega_agent.security.path_guard import ConfinedPathGuard
@@ -109,6 +109,7 @@ class BootstrapConfig:
     sandbox: LinuxNamespaceSandbox | None = None
     state_store: StateStoreWAL | None = None
     evaluator: IndependentEvaluator | None = None
+    budget_observer: IndependentBudgetObserverProtocol | None = None
     pricing: Any | None = None
     # Negative-control fail-closed switches (MUST NEVER bypass when set False; always refuse startup!)
     require_security_policy: bool = True
@@ -139,6 +140,7 @@ class BootstrappedRuntimeBundle:
     runtime_context_adapter: Any | None
     evaluator: IndependentEvaluator
     audit_adapter: IndependentAuditAdapter | None
+    budget_observer: IndependentBudgetObserverProtocol | None
     planning_engine: PlanningEngine | None
     interface_registry: RuntimeInterfaceRegistry
     init_dag: InitializationDAGPlan
@@ -409,7 +411,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
             evidence_root=ev_root,
             budget_max_input_bytes=budget_controller.effective_input_byte_cap(pricing=config.pricing),
             explicit_secrets=config.explicit_secrets,
-            state_store=None,  # AgentRuntime emits single authoritative CF-07 evidence_retrieval trace directly
+            state_store=state_store,  # R2-C01: Runtime passes emit_trace=False so only 1 canonical evidence_retrieval is persisted
         )
         _record_step(
             log,
@@ -446,6 +448,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         audit_adapter = IndependentAuditAdapter(
             strict_m7_payload_fields=True,
             max_input_bytes=budget_controller.effective_input_byte_cap(),
+            require_independent_budget_observation=True,
         )
         _record_step(
             log,
@@ -516,6 +519,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         context_manager=context_manager,
         security_policy=security_policy,
         audit_verifier=audit_adapter,
+        budget_observer=config.budget_observer,
         pricing=config.pricing,
     )
     _record_step(
@@ -552,6 +556,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         runtime_context_adapter=None,
         evaluator=evaluator,
         audit_adapter=audit_adapter,
+        budget_observer=config.budget_observer,
         planning_engine=planning_engine,
         interface_registry=registry,
         init_dag=init_dag,

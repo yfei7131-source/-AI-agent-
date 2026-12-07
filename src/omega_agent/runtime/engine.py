@@ -64,6 +64,7 @@ from omega_agent.runtime.fsm import RuntimeStateMachine
 from omega_agent.runtime.model_adapter import (
     BudgetStepObservation,
     ModelAdapter,
+    _make_unchanged_observation,
     invoke_model_adapter,
     validate_and_execute_retrieve_evidence,
 )
@@ -74,6 +75,7 @@ from omega_agent.runtime.protocols import (
     ContextManagerProtocol,
     ExternalEvaluatorFn,
     IndependentAuditProtocol,
+    IndependentBudgetObserverProtocol,
     SecurityPolicyProtocol,
     StateStoreProtocol,
     ToolGatewayProtocol,
@@ -404,6 +406,35 @@ def _extract_call_targets(call: ToolCall) -> tuple[str | None, list[str] | None]
     return None, None
 
 
+def _flat_budget_observation_event_fields(obs: BudgetStepObservation) -> dict[str, Any]:
+    """Build consistent flat + structured budget observation fields for whitelisted trace events (R2-C02/C03)."""
+    obs_dict = obs.to_dict()
+    return {
+        "decision_id": obs.decision_id,
+        "retrieval_decision_id": obs.decision_id,
+        "evidence_id": obs.evidence_id,
+        "operation": obs.operation,
+        "budget_observation_source": obs.budget_observation_source,
+        "retrieval_outcome": obs.retrieval_outcome,
+        "consumption_outcome": obs.consumption_outcome,
+        "consumption_attempted": obs.consumption_attempted,
+        "step_before": obs.steps_used_before,
+        "step_after": obs.steps_used_after,
+        "step_delta": obs.steps_used_delta,
+        "steps_deducted": obs.steps_used_delta,
+        "steps_used_before": obs.steps_used_before,
+        "steps_used_after": obs.steps_used_after,
+        "steps_used_delta": obs.steps_used_delta,
+        "retrieve_evidence_steps_before": obs.retrieve_evidence_steps_before,
+        "retrieve_evidence_steps_after": obs.retrieve_evidence_steps_after,
+        "retrieve_evidence_steps_delta": obs.retrieve_evidence_steps_delta,
+        "retrieve_evidence_steps_used_before": obs.retrieve_evidence_steps_before,
+        "retrieve_evidence_steps_used_after": obs.retrieve_evidence_steps_after,
+        "retrieve_evidence_steps_used_delta": obs.retrieve_evidence_steps_delta,
+        "budget_observation": obs_dict,
+    }
+
+
 class AgentRuntime:
     """Bounded single-Agent execution engine implementing A01.AgentRuntime contract.
 
@@ -423,6 +454,7 @@ class AgentRuntime:
         context_manager: ContextManagerProtocol | None = None,
         security_policy: SecurityPolicyProtocol | None = None,
         audit_verifier: IndependentAuditProtocol | None = None,
+        budget_observer: IndependentBudgetObserverProtocol | None = None,
         pricing: Any | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -445,6 +477,12 @@ class AgentRuntime:
                 "context_manager",
                 ("build_context_packet", "retrieve_evidence"),
             )
+        if budget_observer is not None:
+            _validate_required_methods(
+                budget_observer,
+                "budget_observer",
+                ("attach_controller", "on_model_decision", "on_retrieve_evidence_finished", "finalize_observations"),
+            )
 
         self.adapter = adapter
         self.gateway = gateway
@@ -456,10 +494,12 @@ class AgentRuntime:
         self.context_manager = context_manager
         self.security_policy = security_policy
         self.audit_verifier = audit_verifier
+        self.budget_observer = budget_observer
         self.pricing = pricing
         self._clock = clock
         self.last_recovery_result: PreservedRecoveryState | None = None
         self.last_budget_observations: list[dict[str, Any]] = []
+        self.last_independent_budget_envelope: dict[str, Any] | None = None
 
     def _gateway_accepts_cancel_token(self) -> bool:
         sig = inspect.signature(self.gateway.execute)
@@ -602,6 +642,7 @@ class AgentRuntime:
         initial_history: list[str] = []
         self.last_recovery_result = None
         self.last_budget_observations = []
+        self.last_independent_budget_envelope = None
         decision_turn_seq = 0
 
         def _on_transition(new_state: RuntimeState, detail: dict[str, Any]) -> None:
@@ -627,6 +668,10 @@ class AgentRuntime:
                 "budget": budget_ctrl.to_checkpoint(),
                 "observations": observations,
             }
+            ev_store = getattr(self.context_manager, "evidence_store", None)
+            export_mf = getattr(ev_store, "export_manifest", None)
+            if callable(export_mf):
+                payload["evidence_manifest"] = export_mf()
             if extra:
                 payload.update(extra)
             self.state_store.save_checkpoint(payload)
@@ -662,6 +707,8 @@ class AgentRuntime:
                 safe_task,
                 {"started_epoch_sec": started_epoch, "batch_breaker": self.batch_breaker},
             )
+            if self.budget_observer is not None:
+                self.budget_observer.attach_controller(task_id=task.task_id, controller=fallback_budget, resumed=False)
             _persist(terminal_state, fallback_budget, fsm.history, {"diagnostic_code": diagnostic_code})
             return self._finalize(
                 task=task,
@@ -716,6 +763,16 @@ class AgentRuntime:
                     _ = self.state_store.load_wal()
                     ckpt = self.state_store.load_checkpoint()
                     existing_trace = self.state_store.read_trace()
+                if (
+                    ckpt is not None
+                    and (recovery_state is None or recovery_state.reconstructed_context_manager is None)
+                    and self.context_manager is not None
+                    and isinstance(ckpt.get("evidence_manifest"), dict)
+                ):
+                    ev_store = getattr(self.context_manager, "evidence_store", None)
+                    restore_mf = getattr(ev_store, "restore_from_manifest", None)
+                    if callable(restore_mf):
+                        restore_mf(ckpt["evidence_manifest"])
             except Exception as exc:
                 if _is_side_effect_reconciliation_error(exc):
                     ckpt = None
@@ -756,6 +813,8 @@ class AgentRuntime:
                     task,
                     {"started_epoch_sec": started_epoch, "batch_breaker": self.batch_breaker},
                 )
+                if self.budget_observer is not None:
+                    self.budget_observer.attach_controller(task_id=task.task_id, controller=budget, resumed=True)
                 _persist(terminal_state, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                 return self._finalize(
                     task=task,
@@ -785,6 +844,8 @@ class AgentRuntime:
                     task,
                     {"started_epoch_sec": started_epoch, "batch_breaker": self.batch_breaker},
                 )
+                if self.budget_observer is not None:
+                    self.budget_observer.attach_controller(task_id=task.task_id, controller=budget, resumed=False)
                 _persist(terminal_state, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                 return self._finalize(
                     task=task,
@@ -863,8 +924,24 @@ class AgentRuntime:
                         rec_budget.get("pending_error_retry", b_ck.get("pending_error_retry", False)),
                     )
                 )
-                prior_retrieve_evidence_steps = int(
-                    rec_budget.get("retrieve_evidence_steps_used", b_ck.get("retrieve_evidence_steps_used", 0))
+                trace_consumed_ret_count = sum(
+                    1
+                    for e in existing_trace
+                    if (
+                        e.get("event_type") == "evidence_retrieval"
+                        and isinstance(e.get("data"), dict)
+                        and e["data"].get("step_consumed") is True
+                    )
+                    or (
+                        e.get("event_type") == "state_transition"
+                        and isinstance(e.get("data"), dict)
+                        and e["data"].get("retrieval_outcome") == "POST_CONSUMPTION_READ_FAILURE"
+                        and e["data"].get("step_consumed") is True
+                    )
+                )
+                prior_retrieve_evidence_steps = max(
+                    int(rec_budget.get("retrieve_evidence_steps_used", b_ck.get("retrieve_evidence_steps_used", 0))),
+                    trace_consumed_ret_count,
                 )
 
         if not resumed_valid_checkpoint:
@@ -886,6 +963,12 @@ class AgentRuntime:
             },
         )
         self.gateway.budget_controller = budget
+        if self.budget_observer is not None:
+            self.budget_observer.attach_controller(
+                task_id=task.task_id,
+                controller=budget,
+                resumed=resumed_valid_checkpoint,
+            )
 
         fsm = RuntimeStateMachine(initial_history=initial_history, on_transition=_on_transition)
         provisional_terminal: RuntimeState | None = None
@@ -894,6 +977,7 @@ class AgentRuntime:
             wall_since_origin = round(max(0.0, self._clock() - (started_epoch or self._clock())), 4)
             resume_trace_payload: dict[str, Any] = {
                 "resumed_at_step": prior_steps,
+                "prior_retrieve_evidence_steps_used": prior_retrieve_evidence_steps,
                 "prior_elapsed_sec": prior_elapsed,
                 "wall_elapsed_since_origin_sec": wall_since_origin,
                 "started_epoch_sec": round(started_epoch or self._clock(), 6),
@@ -1029,6 +1113,30 @@ class AgentRuntime:
             decision_turn_seq += 1
             turn_decision_id = f"dec:{task.task_id}:turn-{decision_turn_seq}:{decision.action.lower()}"
 
+            if self.budget_observer is not None:
+                _obs_req = (
+                    decision.evidence_request
+                    if isinstance(decision.evidence_request, dict)
+                    else (decision.structured_output if isinstance(decision.structured_output, dict) else None)
+                )
+                _obs_eid = (
+                    _obs_req.get("evidence_id")
+                    if isinstance(_obs_req, dict) and isinstance(_obs_req.get("evidence_id"), str)
+                    else None
+                )
+                _obs_op = (
+                    str(_obs_req.get("operation", "fetch_lines"))
+                    if isinstance(_obs_req, dict) and decision.action == "RETRIEVE_EVIDENCE"
+                    else None
+                )
+                self.budget_observer.on_model_decision(
+                    task_id=task.task_id,
+                    decision_id=turn_decision_id,
+                    action=decision.action,
+                    evidence_id=_obs_eid,
+                    operation=_obs_op,
+                )
+
             def _emit_model_decision(extra_fields: dict[str, Any] | None = None) -> None:
                 payload: dict[str, Any] = {
                     "step": budget.steps_used,
@@ -1047,50 +1155,52 @@ class AgentRuntime:
                     payload.update(extra_fields)
                 self.state_store.append_trace("model_decision", payload)
 
-            # IC-C04 / IC01-GPT-01/02/05: RETRIEVE_EVIDENCE uses real A02 SecurityPolicy admission
+            # IC-C04 / R2-C01..C03: RETRIEVE_EVIDENCE uses real A02 SecurityPolicy admission
             # with bound budget_controller + single authoritative A02 consume_retrieve_evidence_step(...)
             # BEFORE the read, observing real before/after counters without ever mutating steps_used directly.
             if decision.action == "RETRIEVE_EVIDENCE":
+                _req_ev_id = (
+                    decision.evidence_request.get("evidence_id")
+                    if isinstance(decision.evidence_request, dict)
+                    and isinstance(decision.evidence_request.get("evidence_id"), str)
+                    else None
+                )
+                _req_op = (
+                    str(decision.evidence_request.get("operation", "fetch_lines"))
+                    if isinstance(decision.evidence_request, dict)
+                    else None
+                )
                 if budget.tokens_used > L2_HARD_MAX_TOKENS or budget.tokens_used > task.budget.max_tokens:
                     diagnostic_code = "MAX_TOKENS_EXCEEDED"
                     claimed_success = False
-                    sb_now = getattr(budget, "steps_used", None)
-                    rb_now = getattr(budget, "retrieve_evidence_steps_used", None)
-                    pre_obs = BudgetStepObservation(
+                    pre_obs = _make_unchanged_observation(
                         task_id=task.task_id,
                         decision_id=turn_decision_id,
-                        evidence_id=(
-                            decision.evidence_request.get("evidence_id")
-                            if isinstance(decision.evidence_request, dict)
-                            and isinstance(decision.evidence_request.get("evidence_id"), str)
-                            else None
-                        ),
-                        operation=(
-                            str(decision.evidence_request.get("operation", "fetch_lines"))
-                            if isinstance(decision.evidence_request, dict)
-                            else None
-                        ),
-                        controller_class=f"{type(budget).__module__}.{type(budget).__name__}",
-                        steps_used_before=sb_now if type(sb_now) is int else None,
-                        steps_used_after=sb_now if type(sb_now) is int else None,
-                        steps_used_delta=0 if type(sb_now) is int else None,
-                        retrieve_evidence_steps_before=rb_now if type(rb_now) is int else None,
-                        retrieve_evidence_steps_after=rb_now if type(rb_now) is int else None,
-                        retrieve_evidence_steps_delta=0 if type(rb_now) is int else None,
+                        evidence_id=_req_ev_id,
+                        operation=_req_op,
+                        budget_controller=budget,
                         requested_slice_bytes=None,
                         effective_hard_cap_bytes=dispatch_meta.get("effective_hard_cap_bytes"),
-                        consumption_attempted=False,
                         consumption_outcome="DENIED_BEFORE_CONSUMPTION",
+                        retrieval_outcome="ADMISSION_DENIED",
                         diagnostic_code=diagnostic_code,
                     )
                     self.last_budget_observations.append(pre_obs.to_dict())
+                    if self.budget_observer is not None:
+                        self.budget_observer.on_retrieve_evidence_finished(
+                            task_id=task.task_id,
+                            decision_id=turn_decision_id,
+                            read_succeeded=False,
+                            cancelled=False,
+                            diagnostic_code=diagnostic_code,
+                        )
                     provisional_terminal = fsm.transition(
                         RuntimeState.FAILED,
                         {
                             "diagnostic_code": diagnostic_code,
-                            "decision_id": turn_decision_id,
                             "tokens_used": budget.tokens_used,
-                            "budget_observation": pre_obs.to_dict(),
+                            "step_consumed": False,
+                            **_flat_budget_observation_event_fields(pre_obs),
                         },
                     )
                     _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
@@ -1098,43 +1208,34 @@ class AgentRuntime:
                 if budget.cost_usd_used > L2_HARD_MAX_COST_USD + 1e-9 or budget.cost_usd_used > task.budget.max_cost_usd + 1e-9:
                     diagnostic_code = "MAX_COST_EXCEEDED"
                     claimed_success = False
-                    sb_now = getattr(budget, "steps_used", None)
-                    rb_now = getattr(budget, "retrieve_evidence_steps_used", None)
-                    pre_obs = BudgetStepObservation(
+                    pre_obs = _make_unchanged_observation(
                         task_id=task.task_id,
                         decision_id=turn_decision_id,
-                        evidence_id=(
-                            decision.evidence_request.get("evidence_id")
-                            if isinstance(decision.evidence_request, dict)
-                            and isinstance(decision.evidence_request.get("evidence_id"), str)
-                            else None
-                        ),
-                        operation=(
-                            str(decision.evidence_request.get("operation", "fetch_lines"))
-                            if isinstance(decision.evidence_request, dict)
-                            else None
-                        ),
-                        controller_class=f"{type(budget).__module__}.{type(budget).__name__}",
-                        steps_used_before=sb_now if type(sb_now) is int else None,
-                        steps_used_after=sb_now if type(sb_now) is int else None,
-                        steps_used_delta=0 if type(sb_now) is int else None,
-                        retrieve_evidence_steps_before=rb_now if type(rb_now) is int else None,
-                        retrieve_evidence_steps_after=rb_now if type(rb_now) is int else None,
-                        retrieve_evidence_steps_delta=0 if type(rb_now) is int else None,
+                        evidence_id=_req_ev_id,
+                        operation=_req_op,
+                        budget_controller=budget,
                         requested_slice_bytes=None,
                         effective_hard_cap_bytes=dispatch_meta.get("effective_hard_cap_bytes"),
-                        consumption_attempted=False,
                         consumption_outcome="DENIED_BEFORE_CONSUMPTION",
+                        retrieval_outcome="ADMISSION_DENIED",
                         diagnostic_code=diagnostic_code,
                     )
                     self.last_budget_observations.append(pre_obs.to_dict())
+                    if self.budget_observer is not None:
+                        self.budget_observer.on_retrieve_evidence_finished(
+                            task_id=task.task_id,
+                            decision_id=turn_decision_id,
+                            read_succeeded=False,
+                            cancelled=False,
+                            diagnostic_code=diagnostic_code,
+                        )
                     provisional_terminal = fsm.transition(
                         RuntimeState.FAILED,
                         {
                             "diagnostic_code": diagnostic_code,
-                            "decision_id": turn_decision_id,
                             "cost_usd_used": budget.cost_usd_used,
-                            "budget_observation": pre_obs.to_dict(),
+                            "step_consumed": False,
+                            **_flat_budget_observation_event_fields(pre_obs),
                         },
                     )
                     _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
@@ -1155,6 +1256,22 @@ class AgentRuntime:
                 )
                 obs_dict = budget_obs.to_dict()
                 self.last_budget_observations.append(obs_dict)
+                read_succeeded = bool(ev_err is None and ev_record is not None)
+                was_cancelled = bool(
+                    (cancel_token is not None and cancel_token.is_cancelled())
+                    or ev_err == "TASK_CANCELLED"
+                    or budget_obs.consumption_outcome
+                    in {"CANCELLED_BEFORE_CONSUMPTION", "CONSUMED_BUT_CANCELLED_DURING_READ"}
+                )
+                if self.budget_observer is not None:
+                    self.budget_observer.on_retrieve_evidence_finished(
+                        task_id=task.task_id,
+                        decision_id=turn_decision_id,
+                        read_succeeded=read_succeeded,
+                        cancelled=was_cancelled,
+                        diagnostic_code=ev_err,
+                    )
+                flat_budget_fields = _flat_budget_observation_event_fields(budget_obs)
 
                 if step_consumed:
                     _emit_model_decision(
@@ -1164,9 +1281,10 @@ class AgentRuntime:
                         }
                     )
                 else:
-                    # Step was NOT consumed (denied, cancelled, or rejected before/at A02 consumption):
-                    # NEVER mutate budget.steps_used; persist authentic zero-delta observation on state_transition.
-                    if (cancel_token is not None and cancel_token.is_cancelled()) or ev_err == "TASK_CANCELLED":
+                    # Step was NOT consumed (ADMISSION_DENIED, UNCONSUMED/cancel, or anomaly with 0 delta):
+                    # NEVER mutate budget.steps_used; persist authentic zero-delta observation on state_transition
+                    # with zero fabricated evidence hashes or bytes.
+                    if was_cancelled:
                         diagnostic_code = (
                             (cancel_token.reason() if cancel_token is not None else None)
                             or ev_err
@@ -1178,11 +1296,11 @@ class AgentRuntime:
                             {
                                 "reason": diagnostic_code,
                                 "cancellation_reason": diagnostic_code,
+                                "diagnostic_code": diagnostic_code,
                                 "phase": "RETRIEVE_EVIDENCE",
                                 "step": budget.steps_used,
-                                "decision_id": turn_decision_id,
-                                "evidence_id": budget_obs.evidence_id,
-                                "budget_observation": obs_dict,
+                                "step_consumed": False,
+                                **flat_budget_fields,
                             },
                         )
                         _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
@@ -1193,24 +1311,49 @@ class AgentRuntime:
                         RuntimeState.FAILED,
                         {
                             "diagnostic_code": diagnostic_code,
-                            "decision_id": turn_decision_id,
-                            "evidence_id": budget_obs.evidence_id,
-                            "budget_observation": obs_dict,
+                            "step_consumed": False,
+                            **flat_budget_fields,
                         },
                     )
                     _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                     break
 
+                real_step_consumed = bool(
+                    budget_obs.steps_used_delta == 1 and budget_obs.retrieve_evidence_steps_delta == 1
+                )
                 if ev_err is not None or ev_record is None:
+                    # Post-consumption read failure or post-consumption cancellation (R2-C03):
+                    # NEVER classify post-consumption cancellation as UNCONSUMED, NEVER emit evidence_retrieval,
+                    # NEVER fabricate source/excerpt hashes; persist canonical record on state_transition.
+                    if was_cancelled:
+                        diagnostic_code = (
+                            (cancel_token.reason() if cancel_token is not None else None)
+                            or ev_err
+                            or "TASK_CANCELLED"
+                        )
+                        claimed_success = False
+                        provisional_terminal = fsm.transition(
+                            RuntimeState.CANCELLED,
+                            {
+                                "reason": diagnostic_code,
+                                "cancellation_reason": diagnostic_code,
+                                "diagnostic_code": diagnostic_code,
+                                "phase": "RETRIEVE_EVIDENCE_POST_CONSUMPTION",
+                                "step": budget.steps_used,
+                                "step_consumed": real_step_consumed,
+                                **flat_budget_fields,
+                            },
+                        )
+                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                        break
                     diagnostic_code = ev_err or "RETRIEVE_EVIDENCE_DENIED"
                     claimed_success = False
                     provisional_terminal = fsm.transition(
                         RuntimeState.FAILED,
                         {
                             "diagnostic_code": diagnostic_code,
-                            "decision_id": turn_decision_id,
-                            "evidence_id": budget_obs.evidence_id,
-                            "budget_observation": obs_dict,
+                            "step_consumed": real_step_consumed,
+                            **flat_budget_fields,
                         },
                     )
                     _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
@@ -1219,16 +1362,9 @@ class AgentRuntime:
                 red_ev, ev_sha, ev_trunc = _prepare_m7_tool_output(
                     ev_record["payload"], self.state_store.explicit_secrets
                 )
-                real_step_consumed = bool(
-                    budget_obs.steps_used_delta == 1 and budget_obs.retrieve_evidence_steps_delta == 1
-                )
                 ev_trace_payload: dict[str, Any] = {
                     "step": budget.steps_used,
-                    "decision_id": turn_decision_id,
-                    "retrieval_decision_id": turn_decision_id,
                     "task_id": ev_record["task_id"],
-                    "evidence_id": ev_record["evidence_id"],
-                    "operation": ev_record["operation"],
                     "source_sha256": ev_record["source_sha256"],
                     "excerpt_sha256": ev_record["excerpt_sha256"],
                     "locator": ev_record["locator"],
@@ -1239,17 +1375,7 @@ class AgentRuntime:
                     "output_truncated": ev_trunc,
                     "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                     "step_consumed": real_step_consumed,
-                    "step_before": budget_obs.steps_used_before,
-                    "step_after": budget_obs.steps_used_after,
-                    "step_delta": budget_obs.steps_used_delta,
-                    "steps_deducted": budget_obs.steps_used_delta,
-                    "steps_used_before": budget_obs.steps_used_before,
-                    "steps_used_after": budget_obs.steps_used_after,
-                    "steps_used_delta": budget_obs.steps_used_delta,
-                    "retrieve_evidence_steps_before": budget_obs.retrieve_evidence_steps_before,
-                    "retrieve_evidence_steps_after": budget_obs.retrieve_evidence_steps_after,
-                    "retrieve_evidence_steps_delta": budget_obs.retrieve_evidence_steps_delta,
-                    "budget_observation": obs_dict,
+                    **flat_budget_fields,
                     "untrusted_data_tagged": True,
                     "counts_toward_m_reg": False,
                     "forged_external_tool_outcome": False,
@@ -1938,15 +2064,52 @@ class AgentRuntime:
             },
         )
 
-        if self.audit_verifier is not None:
-            tecr = self.audit_verifier.verify_trace_evidence_chain(
-                task=task,
-                result=result,
-                trace_path=self.state_store.trace_path,
-                checkpoint_path=self.state_store.checkpoint_path,
-                wal_path=wal_file,
+        if self.budget_observer is not None:
+            indep_budget_envelope: dict[str, Any] | None = self.budget_observer.finalize_observations(
+                task_id=task.task_id
             )
+            self.last_independent_budget_envelope = indep_budget_envelope
+        else:
+            indep_budget_envelope = None
+            self.last_independent_budget_envelope = None
+
+        if self.audit_verifier is not None:
+            verify_fn = self.audit_verifier.verify_trace_evidence_chain
+            ver_sig = inspect.signature(verify_fn)
+            ver_has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in ver_sig.parameters.values())
+            ver_kwargs: dict[str, Any] = {
+                "task": task,
+                "result": result,
+                "trace_path": self.state_store.trace_path,
+                "checkpoint_path": self.state_store.checkpoint_path,
+                "wal_path": wal_file,
+            }
+            if ver_has_var_kw or "independent_budget_observations" in ver_sig.parameters:
+                ver_kwargs["independent_budget_observations"] = indep_budget_envelope
+            if ver_has_var_kw or "require_independent_budget_observation" in ver_sig.parameters:
+                ver_kwargs["require_independent_budget_observation"] = True
+            if ver_has_var_kw or "runtime_self_observations" in ver_sig.parameters:
+                ver_kwargs["runtime_self_observations"] = self.last_budget_observations
+            if ver_has_var_kw or "expected_controller_object_id" in ver_sig.parameters:
+                ver_kwargs["expected_controller_object_id"] = id(budget)
+
+            tecr = verify_fn(**ver_kwargs)
             result.trace_complete = bool(tecr.passed)
+            result.verification_details["independent_audit_executed"] = True
+            result.verification_details["independent_budget_observer_attached"] = self.budget_observer is not None
+            result.verification_details["independent_budget_observation_status"] = getattr(
+                tecr,
+                "independent_budget_observation_status",
+                "PENDING_PEER_A05_INDEPENDENT_OBSERVER" if indep_budget_envelope is None else "UNKNOWN",
+            )
+            result.verification_details["real_budget_evidence_verified"] = (
+                bool(getattr(tecr, "real_budget_evidence_verified", False))
+                if indep_budget_envelope is not None
+                else False
+            )
+            result.verification_details["independent_no_retrieval_confirmed"] = bool(
+                getattr(tecr, "independent_no_retrieval_confirmed", False)
+            )
             result.verification_details["tecr_checks_passed"] = list(getattr(tecr, "checks_passed", []))
             result.verification_details["tecr_checks_failed"] = list(getattr(tecr, "checks_failed", []))
         else:
@@ -1956,6 +2119,11 @@ class AgentRuntime:
             required_structural = {"run_metadata", "state_transition", "verification_result", "final_summary"}
             result.trace_complete = required_structural.issubset(etypes)
             result.verification_details["structural_trace_only_no_a05_audit"] = True
+            result.verification_details["independent_audit_executed"] = False
+            result.verification_details["independent_budget_observer_attached"] = self.budget_observer is not None
+            result.verification_details["independent_budget_observation_status"] = "NO_INDEPENDENT_AUDIT_VERIFIER"
+            result.verification_details["real_budget_evidence_verified"] = False
+            result.verification_details["independent_no_retrieval_confirmed"] = False
         return result
 
 

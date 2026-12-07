@@ -37,6 +37,7 @@ from omega_agent.security.path_guard import PathEscapeError, posix_confinement_s
 from omega_agent.security.sandbox import LinuxNamespaceSandbox, SandboxLimits
 from omega_agent.storage.exceptions import PersistenceLockError
 from omega_agent.tools.protocols import SimulatedCrashInterrupt
+from tests.p05_int01._test_only_budget_observer import TestOnlyControllerBudgetObserver
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 IS_POSIX = sys.platform != "win32" and os.name == "posix"
@@ -317,6 +318,7 @@ class TestLiveCrossModuleAndE2E(unittest.TestCase):
                 )
 
             driver = _ContextPacketLayer1TestDriver()
+            observer = TestOnlyControllerBudgetObserver()
             bundle = bootstrap_runtime(
                 BootstrapConfig(
                     task=task,
@@ -325,6 +327,7 @@ class TestLiveCrossModuleAndE2E(unittest.TestCase):
                     repo_root=REPO_ROOT,
                     enable_context_manager=True,
                     enable_independent_audit=True,
+                    budget_observer=observer,
                     custom_evaluators={"INT01-CTX-01": _eval_ctx},
                 )
             )
@@ -335,6 +338,7 @@ class TestLiveCrossModuleAndE2E(unittest.TestCase):
             self.assertEqual(res.steps_executed, 3)  # 1 read_file + 1 RETRIEVE_EVIDENCE + 1 FINISH (zero double count!)
             self.assertEqual(res.regular_tool_calls_total, 1)  # RETRIEVE_EVIDENCE does NOT inflate M_reg!
             self.assertTrue(res.trace_complete, res.verification_details)
+            self.assertTrue(res.verification_details["real_budget_evidence_verified"])
 
             # Verify real context_packet received with UNTRUSTED_TOOL_DATA & effective_hard_cap_bytes == 32000
             self.assertEqual(len(driver.received_packets), 3)
