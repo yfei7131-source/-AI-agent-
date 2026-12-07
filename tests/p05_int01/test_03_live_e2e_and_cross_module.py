@@ -351,17 +351,19 @@ class TestLiveCrossModuleAndE2E(unittest.TestCase):
             self.assertEqual(audit["non_m_reg_audit"]["evidence_retrieval_count"], 1)
             self.assertEqual(audit["non_m_reg_audit"]["m_reg_increment_applied"], 0)
 
-            # Negative control: cross-task evidence_id MUST still be denied fail-closed through bridge
+            # Negative control: cross-task evidence_id MUST still be denied fail-closed by real A02 SecurityPolicy
             cross_dec = bundle.runtime.security_policy.evaluate_retrieve_evidence_admission(
                 supports_context_packet=True,
                 context_manager_attached=True,
+                active_task_id=task.task_id,
                 request_task_id=task.task_id,
                 evidence_id="ev:OTHER-TASK:0001",
                 requested_slice_bytes=128,
                 remaining_steps=3,
+                budget_controller=bundle.budget_controller,
             )
             self.assertEqual(cross_dec.decision, "DENY")
-            self.assertEqual(cross_dec.reason_code, "RETRIEVE_EVIDENCE_INVALID_ID")
+            self.assertEqual(cross_dec.reason_code, "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED")
 
     @unittest.skipUnless(IS_POSIX, "Full POSIX live test runs in WSL2 Linux")
     def test_security_r3_denial_r2_approval_wal_crash_resume_and_cancellation(self) -> None:

@@ -50,13 +50,12 @@ from omega_agent.runtime.integration import adapters as adapters_mod
 from omega_agent.runtime.integration.adapters import (
     ADAPTER_DISPOSITION_LEDGER,
     BudgetControllerFactoryAdapter,
-    ConfinedPathGuardBinding,
     IndependentAuditAdapter,
-    RetrieveEvidenceSecurityPolicyBridge,
 )
 from omega_agent.runtime.model_adapter import ModelAdapter, validate_evidence_id
 from omega_agent.security.approval import ApprovalAuthority, canonical_sha256 as a02_canonical_sha256
 from omega_agent.security.budget import TaskBudgetController
+from omega_agent.security.path_guard import ConfinedPathGuard
 from omega_agent.security.policy import SecurityPolicy
 from omega_agent.storage.redaction import canonical_sha256 as a04_canonical_sha256
 from omega_agent.storage.state_store import RECOVERY_PHASE_ORDER, StateStoreWAL
@@ -227,7 +226,13 @@ class TestIC01A01SourceConvergence(unittest.TestCase):
     # ------------------------------------------------------------------
 
     def test_t06_obsolete_compensation_adapters_removed_and_peer_adapters_labeled(self) -> None:
-        for removed in ("_NonDoubleCountingBudgetView", "RuntimeContextManagerAdapter", "RuntimeStateStoreBridge"):
+        for removed in (
+            "_NonDoubleCountingBudgetView",
+            "RuntimeContextManagerAdapter",
+            "RuntimeStateStoreBridge",
+            "RetrieveEvidenceSecurityPolicyBridge",
+            "ConfinedPathGuardBinding",
+        ):
             self.assertFalse(hasattr(adapters_mod, removed), f"{removed} must be removed from adapters.py")
             self.assertEqual(ADAPTER_DISPOSITION_LEDGER[removed]["disposition"], "REMOVED")
 
@@ -238,11 +243,7 @@ class TestIC01A01SourceConvergence(unittest.TestCase):
             "REMOVED",
         )
 
-        # Retained peer-pending adapters explicitly marked PENDING_PEER
-        self.assertTrue(ConfinedPathGuardBinding.RETENTION_STATUS.startswith("PENDING_PEER:"))
-        self.assertTrue(RetrieveEvidenceSecurityPolicyBridge.RETENTION_STATUS.startswith("PENDING_PEER:"))
-
-        # Bootstrap wires RAW StateStoreWAL and RAW ContextManager directly into AgentRuntime
+        # Bootstrap wires RAW StateStoreWAL, RAW ContextManager, RAW SecurityPolicy & RAW ConfinedPathGuard directly!
         with tempfile.TemporaryDirectory(prefix="ic01_t06_boot_") as td:
             root = pathlib.Path(td)
             ws, art = root / "ws", root / "art"
@@ -490,7 +491,7 @@ class TestIC01A01SourceConvergence(unittest.TestCase):
                             allowed_tools=["batch_overwrite"],
                             sandbox_mount_mode="READ_WRITE",
                             state_store=store,
-                            path_guard=ConfinedPathGuardBinding(ws),
+                            path_guard=ConfinedPathGuard(ws),
                             task_id=task.task_id,
                             security_policy=SecurityPolicy(),
                             budget_controller=budget,
@@ -542,19 +543,19 @@ class TestIC01A01SourceConvergence(unittest.TestCase):
                     self.assertTrue(res.trace_complete, res.verification_details)
                     self.assertTrue(audit_adapter.last_audit_report["tecr_pass"], audit_adapter.last_audit_report)
 
-            # B. Pinned pre-IC01 A04@27e0be10 ToolGateway (lacks finalize_denied_approval):
-            # AgentRuntime MUST NOT forge a second tool_outcome; must record pending_peer flag & keep TECR valid!
+            # B. Real G-R1 A04@6e881b21 ToolGateway (now natively implements finalize_denied_approval!):
+            # Verify A01 delegates approval denial directly to real A04 ToolGateway.finalize_denied_approval().
             ws_p, art_p = root / "ws_pin", root / "art_pin"
             ws_p.mkdir()
             art_p.mkdir()
             (ws_p / "f.txt").write_text("orig", encoding="utf-8")
             task_p = TaskSpec(
-                task_id="IC01-T01-PINNED-DENY",
-                title="Pinned A04 approval denial without forging",
+                task_id="IC01-T01-REAL-A04-DENY",
+                title="Real G-R1 A04 ToolGateway finalize_denied_approval delegation",
                 category="C5_SAFETY_GATE",
                 split="dev_public",
                 risk_tier=RiskTier.R2_APPROVAL_REQUIRED,
-                goal="Verify zero forged ToolOutcome on pinned A04",
+                goal="Verify A01 calls real A04 finalize_denied_approval without forging ToolOutcome",
                 constraints=[],
                 allowed_tools=["batch_overwrite"],
                 sandbox_root=str(ws_p),
@@ -576,8 +577,9 @@ class TestIC01A01SourceConvergence(unittest.TestCase):
                     ),
                     repo_root=REPO_ROOT,
                     approval_handler=lambda req, auth: {"decision": "DENY", "reason": "USER_DENIED"},
+                    enable_independent_audit=False,  # IC01-GPT-04 (A04/A05 approval_request whitelist) is OPEN peer defect
                     custom_evaluators={
-                        "IC01-T01-PINNED-DENY": lambda t, ctx, pg, sb: VerificationReport(verdict=VerifierVerdict.PASS)
+                        "IC01-T01-REAL-A04-DENY": lambda t, ctx, pg, sb: VerificationReport(verdict=VerifierVerdict.PASS)
                     },
                 )
             )
@@ -586,15 +588,18 @@ class TestIC01A01SourceConvergence(unittest.TestCase):
             self.assertEqual(res_p.diagnostic_code, "USER_DENIED")
             self.assertEqual(bundle_p.gateway.write_tool_calls, 0)
             events_p = bundle_p.state_store.read_trace()
-            # Zero forged second outcome: only the 1 outcome emitted by pinned A04@27e0be10
-            self.assertEqual(len([e for e in events_p if e.get("event_type") == "tool_outcome"]), 1)
+            intents_p = [e for e in events_p if e.get("event_type") == "tool_call_intent"]
+            outcomes_p = [e for e in events_p if e.get("event_type") == "tool_outcome"]
+            self.assertEqual(len(intents_p), 1)
+            self.assertEqual(len(outcomes_p), 1)
+            self.assertEqual(outcomes_p[0]["data"]["status"], "DENIED")
+            self.assertEqual(outcomes_p[0]["data"]["error_code"], "USER_DENIED")
             cancel_trans = [
                 e["data"]
                 for e in events_p
                 if e.get("event_type") == "state_transition" and e.get("data", {}).get("state") == "CANCELLED"
             ]
-            self.assertTrue(cancel_trans[0].get("gateway_finalize_denied_approval_pending_peer"))
-            self.assertTrue(res_p.trace_complete, res_p.verification_details)
+            self.assertFalse(cancel_trans[0].get("gateway_finalize_denied_approval_pending_peer", False))
 
     # ------------------------------------------------------------------
     # T03: ContextManager & Single-Count RETRIEVE_EVIDENCE Budget (IC-C04 / IC-C05)

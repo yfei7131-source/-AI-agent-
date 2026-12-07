@@ -25,9 +25,7 @@ from omega_agent.runtime.engine import AgentRuntime
 from omega_agent.runtime.exceptions import MissingDependencyError
 from omega_agent.runtime.integration.adapters import (
     BudgetControllerFactoryAdapter,
-    ConfinedPathGuardBinding,
     IndependentAuditAdapter,
-    RetrieveEvidenceSecurityPolicyBridge,
 )
 from omega_agent.runtime.integration.dag import (
     InitializationDAGPlan,
@@ -42,6 +40,7 @@ from omega_agent.runtime.model_adapter import ModelAdapter
 from omega_agent.runtime.protocols import ApprovalHandler
 from omega_agent.security.approval import ApprovalAuthority
 from omega_agent.security.budget import BatchCircuitBreaker, TaskBudgetController
+from omega_agent.security.path_guard import ConfinedPathGuard
 from omega_agent.security.policy import SecurityPolicy
 from omega_agent.security.sandbox import LinuxNamespaceSandbox
 from omega_agent.storage.state_store import StateStoreWAL
@@ -106,10 +105,11 @@ class BootstrapConfig:
     security_policy: SecurityPolicy | None = None
     budget_controller: TaskBudgetController | None = None
     approval_authority: ApprovalAuthority | None = None
-    path_guard: ConfinedPathGuardBinding | None = None
+    path_guard: ConfinedPathGuard | None = None
     sandbox: LinuxNamespaceSandbox | None = None
     state_store: StateStoreWAL | None = None
     evaluator: IndependentEvaluator | None = None
+    pricing: Any | None = None
     # Negative-control fail-closed switches (MUST NEVER bypass when set False; always refuse startup!)
     require_security_policy: bool = True
     require_path_guard: bool = True
@@ -133,7 +133,7 @@ class BootstrappedRuntimeBundle:
     budget_controller: TaskBudgetController
     budget_factory: BudgetControllerFactoryAdapter
     approval_authority: ApprovalAuthority
-    path_guard_binding: ConfinedPathGuardBinding
+    path_guard_binding: ConfinedPathGuard
     sandbox: LinuxNamespaceSandbox
     context_manager: ContextManager | None
     runtime_context_adapter: Any | None
@@ -264,20 +264,20 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         detail="Derived 18-interface runtime registry from design/P04-PRE-A01/CONTRACT.json",
     )
 
-    # 3. A02.ConfinedPathGuardContract (in-degree 0; dual module + bound instance)
+    # 3. A02.ConfinedPathGuardContract (in-degree 0; raw fixed A02 ConfinedPathGuard supports both surfaces directly)
     path_guard_binding = (
         config.path_guard
         if config.path_guard is not None
-        else ConfinedPathGuardBinding(config.task.sandbox_root)
+        else ConfinedPathGuard(config.task.sandbox_root)
     )
-    _require_real_instance(path_guard_binding, ConfinedPathGuardBinding, "A02.ConfinedPathGuardContract")
+    _require_real_instance(path_guard_binding, ConfinedPathGuard, "A02.ConfinedPathGuardContract")
     _record_step(
         log,
         init_dag,
         interface_id="A02.ConfinedPathGuardContract",
-        initialization_kind="DUAL_SURFACE_BINDING",
+        initialization_kind="REAL_INSTANCE",
         obj=path_guard_binding,
-        detail="Bound A02 path_guard module *_confined_* functions and ConfinedPathGuard(sandbox_root)",
+        detail="Constructed raw A02 ConfinedPathGuard(sandbox_root) natively exposing both instance and *_confined_* surfaces",
     )
 
     # 4. A02.ApprovalAuthorityContract (in-degree 0; DEP-A02-02 no state_store at __init__)
@@ -396,9 +396,6 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
     )
 
     # 10. A04.ContextManagerContract (optional opt-in real A04 ContextManager wired directly to AgentRuntime)
-    retrieve_policy_bridge = RetrieveEvidenceSecurityPolicyBridge(
-        security_policy, active_task_id=config.task.task_id
-    )
     context_manager: ContextManager | None = None
     if config.enable_context_manager:
         ev_root = (
@@ -410,7 +407,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         context_manager = ContextManager(
             task_contract=task_contract,
             evidence_root=ev_root,
-            budget_max_input_bytes=budget_controller.effective_input_byte_cap(),
+            budget_max_input_bytes=budget_controller.effective_input_byte_cap(pricing=config.pricing),
             explicit_secrets=config.explicit_secrets,
             state_store=None,  # AgentRuntime emits single authoritative CF-07 evidence_retrieval trace directly
         )
@@ -507,6 +504,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         )
 
     # 17. A01.AgentRuntime (depends on PublicTypes + ModelAdapter + Approval + Budget + ToolGateway + StateStoreWAL + Evaluator)
+    # IC01-GPT-01/02: Wire RAW A02 SecurityPolicy directly (zero legacy RetrieveEvidenceSecurityPolicyBridge)
     runtime = AgentRuntime(
         adapter=config.adapter,
         gateway=gateway,
@@ -516,8 +514,9 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         approval_handler=config.approval_handler,
         batch_breaker=config.batch_breaker,
         context_manager=context_manager,
-        security_policy=retrieve_policy_bridge,
+        security_policy=security_policy,
         audit_verifier=audit_adapter,
+        pricing=config.pricing,
     )
     _record_step(
         log,

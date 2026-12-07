@@ -34,10 +34,12 @@ from omega_agent.runtime.model_adapter import (
     BLOCKED_ADAPTER_LAYERS,
     BlockedExternalModelAdapter,
     BlockedUpstreamOmegaAdapter,
+    BudgetStepObservation,
     ModelAdapter,
     invoke_model_adapter,
     resolve_effective_hard_cap_bytes,
     validate_and_execute_retrieve_evidence,
+    validate_evidence_id,
 )
 from omega_agent.runtime.protocols import (
     ApprovalAuthorityProtocol,
@@ -68,6 +70,7 @@ __all__ = [
     "BudgetControllerProtocol",
     "BudgetEstimationError",
     "BudgetExceededError",
+    "BudgetStepObservation",
     "CANONICAL_FSM_TRANSITIONS",
     "CancellationToken",
     "ContextManagerProtocol",
@@ -96,5 +99,6 @@ __all__ = [
     "invoke_model_adapter",
     "resolve_effective_hard_cap_bytes",
     "validate_and_execute_retrieve_evidence",
+    "validate_evidence_id",
     "validate_transition",
 ]

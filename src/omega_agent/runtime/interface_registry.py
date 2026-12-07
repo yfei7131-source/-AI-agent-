@@ -252,8 +252,8 @@ _INTERFACE_REALIZATION_TARGETS: dict[str, _BindingTargetSpec] = {
         compatibility_notes=(
             "Explicitly distinguishes module-level *_confined_* functions (read_confined_bytes, write_confined_text, "
             "snapshot_confined_dir_sha256, ...) from root-bound ConfinedPathGuard instance methods "
-            "(read_bytes, write_text, snapshot_dir_sha256, ...). ConfinedPathGuardBinding exposes both surfaces "
-            "delegating 100% verbatim to A02 dir_fd+O_NOFOLLOW+O_NONBLOCK+fstat+timeout primitives (INT01-DEF-04)."
+            "(read_bytes, write_text, snapshot_dir_sha256, ...). Fixed A02@95197d7e ConfinedPathGuard natively "
+            "exposes both surfaces directly without a wrapper."
         ),
     ),
     "A03.PlannerContract": _BindingTargetSpec(

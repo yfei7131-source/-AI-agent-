@@ -7,7 +7,6 @@ import pathlib
 import unittest
 
 from omega_agent import contracts as a01_contracts
-from omega_agent.runtime.integration.adapters import ConfinedPathGuardBinding
 from omega_agent.runtime.integration.dag import build_initialization_dag
 from omega_agent.runtime.interface_registry import (
     FIXED_PUBLIC_TYPES_CHECKPOINT_COMMIT,
@@ -74,10 +73,10 @@ class TestRegistryDagAndTypeIdentity(unittest.TestCase):
         ):
             self.assertIn(cls_m, pg_rec.inspected_signatures)
 
-        # ConfinedPathGuardBinding exposes both surfaces & satisfies A04 ConfinedPathGuardProtocol
-        binding = ConfinedPathGuardBinding(REPO_ROOT)
-        self.assertIsInstance(binding.instance, ConfinedPathGuard)
-        self.assertIsInstance(binding, ConfinedPathGuardProtocol)
+        # Raw fixed A02 ConfinedPathGuard natively exposes both surfaces & satisfies A04 ConfinedPathGuardProtocol
+        guard = ConfinedPathGuard(REPO_ROOT)
+        self.assertIsInstance(guard, ConfinedPathGuard)
+        self.assertIsInstance(guard, ConfinedPathGuardProtocol)
 
         # A04.StateStoreWALContract exposes authoritative P04 methods (NOT old A05 misnamed probes)
         wal_rec = reg.get("A04.StateStoreWALContract")
