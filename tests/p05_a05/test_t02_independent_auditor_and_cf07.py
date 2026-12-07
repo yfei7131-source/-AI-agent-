@@ -179,9 +179,18 @@ class TestT02IndependentAuditorAndCF07(unittest.TestCase):
                     },
                 ),
                 (
+                    "model_decision",
+                    {
+                        "step": 1,
+                        "action": "RETRIEVE_EVIDENCE",
+                        "decision_id": "ret_dec_t02_1",
+                    },
+                ),
+                (
                     "evidence_retrieval",
                     {
                         "task_id": "C1-01",
+                        "decision_id": "ret_dec_t02_1",
                         "evidence_id": "ev_0001",
                         "operation": "fetch_lines",
                         "source_sha256": src_sha,
@@ -190,6 +199,11 @@ class TestT02IndependentAuditorAndCF07(unittest.TestCase):
                         "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                         "step_consumed": True,
                         "step_delta": 1,
+                        "steps_used_before": 1,
+                        "steps_used_after": 2,
+                        "retrieve_evidence_steps_before": 0,
+                        "retrieve_evidence_steps_after": 1,
+                        "budget_observation_source": "TEST_ONLY:A02.TaskBudgetController.consume_retrieve_evidence_step",
                         "untrusted_data_tagged": True,
                         "counts_toward_m_reg": False,
                         "forged_external_tool_outcome": False,
@@ -201,6 +215,7 @@ class TestT02IndependentAuditorAndCF07(unittest.TestCase):
             prereg, result, _, _, _ = build_clean_task_artifacts(
                 base,
                 task_id="C1-01",
+                steps_executed=3,
                 extra_events_before_ver=extra,
             )
             audit = audit_single_task_evidence(

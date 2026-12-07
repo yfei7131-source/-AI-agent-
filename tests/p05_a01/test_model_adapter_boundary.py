@@ -69,6 +69,7 @@ class TestModelAdapterBoundary(unittest.TestCase):
             evaluator_fn=pass_evaluator,
             budget_controller_factory=make_fake_budget_factory(clock=clock),
             context_manager=cm,
+            security_policy=FakeSecurityPolicy(allow=True),
             clock=clock,
         )
         res = rt.run(make_sample_task())
@@ -153,6 +154,7 @@ class TestModelAdapterBoundary(unittest.TestCase):
             evaluator_fn=pass_evaluator,
             budget_controller_factory=make_fake_budget_factory(clock=clock),
             context_manager=cm,
+            security_policy=FakeSecurityPolicy(allow=True),
             clock=clock,
         )
         res = rt.run(make_sample_task())
@@ -399,6 +401,7 @@ class TestModelAdapterBoundary(unittest.TestCase):
             evaluator_fn=pass_evaluator,
             budget_controller_factory=make_fake_budget_factory(clock=clock),
             context_manager=cm,
+            security_policy=FakeSecurityPolicy(allow=True),
             clock=clock,
         )
         res = rt.run(make_sample_task(budget=Budget(max_steps=2, timeout_sec=60, max_tokens=100_000, max_cost_usd=0.50, max_retries=1)))
@@ -472,6 +475,7 @@ class TestModelAdapterBoundary(unittest.TestCase):
             evaluator_fn=pass_evaluator,
             budget_controller_factory=make_fake_budget_factory(),
             context_manager=_FailingEvidenceCM(),
+            security_policy=FakeSecurityPolicy(allow=True),
         )
         res_err = rt_err.run(make_sample_task())
         self.assertEqual(res_err.terminal_state, "FAILED")
@@ -496,6 +500,7 @@ class TestModelAdapterBoundary(unittest.TestCase):
             evaluator_fn=pass_evaluator,
             budget_controller_factory=make_fake_budget_factory(),
             context_manager=cm_no_sha,
+            security_policy=FakeSecurityPolicy(allow=True),
         )
         res_no_sha = rt_no_sha.run(make_sample_task())
         self.assertEqual(res_no_sha.terminal_state, "FAILED")

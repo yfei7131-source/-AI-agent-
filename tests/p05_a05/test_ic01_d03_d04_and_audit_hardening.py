@@ -413,6 +413,10 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                 task_id="C1-01",
                 extra_events_before_ver=[
                     (
+                        "model_decision",
+                        {"step": 1, "action": "RETRIEVE_EVIDENCE", "decision_id": "ret_dec_multi"},
+                    ),
+                    (
                         "evidence_retrieval",
                         {
                             "task_id": "C1-01",
@@ -424,6 +428,13 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
                             "step_delta": 1,
+                            "steps_used_before": 1,
+                            "steps_used_after": 2,
+                            "retrieve_evidence_steps_before": 0,
+                            "retrieve_evidence_steps_after": 1,
+                            "budget_observation_source": "TEST_ONLY:A02.TaskBudgetController.consume_retrieve_evidence_step",
+                            "multi_fragment": True,
+                            "fragment_index": 0,
                             "untrusted_data_tagged": True,
                             "counts_toward_m_reg": False,
                             "forged_external_tool_outcome": False,
@@ -443,6 +454,13 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
                             "step_delta": 1,  # Double-charged second fragment!
+                            "steps_used_before": 2,
+                            "steps_used_after": 3,
+                            "retrieve_evidence_steps_before": 1,
+                            "retrieve_evidence_steps_after": 2,
+                            "budget_observation_source": "TEST_ONLY:A02.TaskBudgetController.consume_retrieve_evidence_step",
+                            "multi_fragment": True,
+                            "fragment_index": 1,
                             "untrusted_data_tagged": True,
                             "counts_toward_m_reg": False,
                             "forged_external_tool_outcome": False,
@@ -617,7 +635,12 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
             p, r, trace_p, ckpt_p, _ = build_clean_task_artifacts(
                 base,
                 task_id="C1-01",
+                steps_executed=3,
                 extra_events_before_ver=[
+                    (
+                        "model_decision",
+                        {"step": 1, "action": "RETRIEVE_EVIDENCE", "decision_id": "ret_dec_valid"},
+                    ),
                     (
                         "evidence_retrieval",
                         {
@@ -631,6 +654,13 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
                             "step_delta": 1,
+                            "steps_used_before": 1,
+                            "steps_used_after": 2,
+                            "retrieve_evidence_steps_before": 0,
+                            "retrieve_evidence_steps_after": 1,
+                            "budget_observation_source": "TEST_ONLY:A02.TaskBudgetController.consume_retrieve_evidence_step",
+                            "multi_fragment": True,
+                            "fragment_index": 0,
                             "untrusted_data_tagged": True,
                             "counts_toward_m_reg": False,
                             "forged_external_tool_outcome": False,
@@ -651,6 +681,13 @@ class TestIC01D03D04AndAuditHardening(unittest.TestCase):
                             "permission_tier": "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY",
                             "step_consumed": True,
                             "step_delta": 0,  # Multi-fragment does NOT double-charge budget!
+                            "steps_used_before": 2,
+                            "steps_used_after": 2,
+                            "retrieve_evidence_steps_before": 1,
+                            "retrieve_evidence_steps_after": 1,
+                            "budget_observation_source": "TEST_ONLY:A02.TaskBudgetController.consume_retrieve_evidence_step",
+                            "multi_fragment": True,
+                            "fragment_index": 1,
                             "untrusted_data_tagged": True,
                             "counts_toward_m_reg": False,
                             "forged_external_tool_outcome": False,

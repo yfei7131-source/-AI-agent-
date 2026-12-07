@@ -746,11 +746,14 @@ class IndependentAuditor:
         wal_path: pathlib.Path | None = None,
         strict_m7_payload_fields: bool = True,
         max_input_bytes: int = DEFAULT_EFFECTIVE_HARD_CAP_BYTES,
+        independent_budget_observations: list[dict[str, Any]] | dict[str, Any] | None = None,
+        require_independent_budget_observation: bool = False,
     ) -> TECRChainVerificationResult:
-        """Lossless A01 IndependentAuditProtocol finalization hook delegating directly to audit_single_task_evidence (T06).
+        """Lossless A01 IndependentAuditProtocol finalization hook delegating directly to audit_single_task_evidence (T06/GPT-05).
 
-        Preserves exact `trace_path`, `checkpoint_path`, and `wal_path` (never silently dropping WAL/checkpoint)
-        and computes canonical task_spec_sha256 with `allow_nan=False` compact JSON.
+        Preserves exact `trace_path`, `checkpoint_path`, and `wal_path` (never silently dropping WAL/checkpoint),
+        computes canonical task_spec_sha256 with `allow_nan=False` compact JSON, and supports independent
+        controller budget observation reconciliation.
         """
         risk_val = task.risk_tier.value if hasattr(task.risk_tier, "value") else str(task.risk_tier)
         prereg_spec = {
@@ -775,6 +778,8 @@ class IndependentAuditor:
             base_dir=pathlib.Path(trace_path).parent,
             strict_m7_payload_fields=strict_m7_payload_fields,
             max_input_bytes=max_input_bytes,
+            independent_budget_observations=independent_budget_observations,
+            require_independent_budget_observation=require_independent_budget_observation,
         )
         return TECRChainVerificationResult(
             passed=bool(audit.get("tecr_pass", False)),

@@ -13,7 +13,6 @@ from omega_agent.runtime.bootstrap import (
     bootstrap_runtime,
 )
 from omega_agent.runtime.engine import AgentRuntime
-from omega_agent.runtime.integration.adapters import ConfinedPathGuardBinding
 from omega_agent.runtime.model_adapter import (
     BlockedExternalModelAdapter,
     BlockedUpstreamOmegaAdapter,
@@ -89,7 +88,8 @@ class TestBootstrapAndFailClosed(unittest.TestCase):
             self.assertIsInstance(bundle.security_policy, SecurityPolicy)
             self.assertIsInstance(bundle.budget_controller, TaskBudgetController)
             self.assertIsInstance(bundle.approval_authority, ApprovalAuthority)
-            self.assertIsInstance(bundle.path_guard_binding, ConfinedPathGuardBinding)
+            self.assertIsInstance(bundle.path_guard_binding, ConfinedPathGuard)
+            self.assertIs(bundle.runtime.security_policy, bundle.security_policy)
             self.assertIsInstance(bundle.sandbox, LinuxNamespaceSandbox)
             self.assertIsInstance(bundle.evaluator, IndependentEvaluator)
             self.assertIsNotNone(bundle.context_manager)
@@ -163,21 +163,36 @@ class TestBootstrapAndFailClosed(unittest.TestCase):
                     allowed_tools=["read_file"],
                     sandbox_mount_mode="READ_ONLY",
                     state_store=store,
-                    path_guard=ConfinedPathGuardBinding(ws),
+                    path_guard=ConfinedPathGuard(ws),
                     task_id=task.task_id,
                     security_policy=None,
                     strict_init=True,
                 )
             self.assertEqual(ctx.exception.dependency_id, "A02.SecurityPolicy")
 
-            # 4. Raw ConfinedPathGuard instance (missing *_confined_* methods) is rejected by ToolGateway
+            # 4. Raw fixed A02 ConfinedPathGuard bound to a mismatched root is rejected fail-closed by ToolGateway
+            other_ws = root / "other_workspace"
+            other_ws.mkdir()
+            gw_ok = ToolGateway(
+                sandbox_root=ws,
+                allowed_tools=["read_file"],
+                sandbox_mount_mode="READ_ONLY",
+                state_store=store,
+                path_guard=ConfinedPathGuard(ws),
+                task_id=task.task_id,
+                security_policy=SecurityPolicy(),
+                budget_controller=TaskBudgetController.from_budget(task.budget),
+                approval_authority=ApprovalAuthority(),
+                strict_init=True,
+            )
+            self.assertIsInstance(gw_ok, ToolGateway)
             with self.assertRaises(SecurityDependencyMissingError) as ctx:
                 ToolGateway(
                     sandbox_root=ws,
                     allowed_tools=["read_file"],
                     sandbox_mount_mode="READ_ONLY",
                     state_store=store,
-                    path_guard=ConfinedPathGuard(ws),  # type: ignore[arg-type]
+                    path_guard=object(),  # type: ignore[arg-type]
                     task_id=task.task_id,
                     security_policy=SecurityPolicy(),
                     budget_controller=TaskBudgetController.from_budget(task.budget),

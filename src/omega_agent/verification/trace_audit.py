@@ -35,9 +35,11 @@ from .constants import (
     NON_M_REG_ALLOWED_TRACE_EVENTS,
     REGULAR_CATEGORIES,
     RETRIEVE_EVIDENCE_REQUIRED_PERMISSION_TIER,
+    RETRIEVE_EVIDENCE_VALID_OUTCOME_PHASES,
     SECRET_LEAK_PATTERNS,
     TIMEOUT_DIAGNOSTIC_CODES,
     TIVR_INVALID_ERROR_CODES,
+    UNAPPROVED_CONFLICTING_TRACE_EVENTS,
 )
 
 
@@ -144,6 +146,9 @@ def reconstruct_tool_call_accounting_from_events(
     mutating_allowed = sum(
         1 for o in final_outcomes if str(o.get("tool_name", "")) in MUTATING_TOOLS and o.get("status") == "OK"
     )
+    outcomes_error = sum(1 for o in final_outcomes if o.get("status") == "ERROR")
+    outcomes_denied = sum(1 for o in final_outcomes if o.get("status") == "DENIED")
+    retries_observed = sum(1 for ind in intents if ind.get("is_retry") is True)
     completed = len(final_outcomes)
     total_logical_intents = len(logical_intent_ids)
     interrupted = max(0, total_logical_intents - completed)
@@ -155,6 +160,38 @@ def reconstruct_tool_call_accounting_from_events(
         "regular_tool_calls_interrupted": interrupted if is_regular else 0,
         "approval_intermediate_outcomes": len(intermediate_approvals),
         "mutating_allowed_calls": mutating_allowed,
+        "tool_outcomes_error": outcomes_error,
+        "tool_outcomes_denied": outcomes_denied,
+        "tool_call_retries_observed": retries_observed,
+    }
+
+
+def _extract_budget_observation_fields(data: dict[str, Any]) -> dict[str, Any]:
+    """Extract structured or flat budget observation fields from an evidence_retrieval payload (GPT-05)."""
+    bo = data.get("budget_observation") if isinstance(data.get("budget_observation"), dict) else {}
+
+    def _pick(*keys: str) -> Any:
+        for k in keys:
+            if k in bo and bo[k] is not None:
+                return bo[k]
+        for k in keys:
+            if k in data and data[k] is not None:
+                return data[k]
+        return None
+
+    return {
+        "has_nested_budget_observation": bool(bo),
+        "budget_task_id": bo.get("task_id") if "task_id" in bo else None,
+        "steps_used_before": _pick("steps_used_before", "step_before"),
+        "steps_used_after": _pick("steps_used_after", "step_after"),
+        "retrieve_steps_before": _pick("retrieve_evidence_steps_used_before", "retrieve_evidence_steps_before"),
+        "retrieve_steps_after": _pick("retrieve_evidence_steps_used_after", "retrieve_evidence_steps_after"),
+        "declared_delta": _pick("steps_deducted", "step_delta"),
+        "observation_source": _pick("budget_observation_source", "observation_source", "controller_source"),
+        "outcome_phase": _pick("retrieval_outcome", "consumption_phase"),
+        "decision_id": _pick("decision_id", "retrieval_decision_id"),
+        "multi_fragment": bool(_pick("multi_fragment", "is_continuation_fragment") or False),
+        "fragment_index": _pick("fragment_index"),
     }
 
 
@@ -166,31 +203,43 @@ def audit_non_m_reg_context_events(
     max_input_bytes: int = DEFAULT_EFFECTIVE_HARD_CAP_BYTES,
     model_decisions: list[dict[str, Any]] | None = None,
     steps_executed: int | None = None,
+    independent_budget_observations: list[dict[str, Any]] | dict[str, Any] | None = None,
+    require_independent_budget_observation: bool = False,
 ) -> dict[str, Any]:
     """Audit IC01-CF-07 non-M_reg hash-chained trace events (`evidence_cache_hit` & `evidence_retrieval`).
 
-    Strict fail-closed rules (T07):
+    Strict fail-closed rules (IC01-GPT-04 & IC01-GPT-05 hardened):
     1. Rejects ANY trace event type outside ALL_WHITELISTED_TRACE_EVENT_TYPES (11 M7 + 2 CF-07).
+       Unapproved conflicting peer events (e.g. `approval_request`) are NEVER ignored or silently
+       whitelisted; they emit both `CF07_NON_WHITELISTED_TRACE_EVENT_TYPE` and
+       `UNAPPROVED_TRACE_EVENT_CONTRACT_CONFLICT`.
     2. For `evidence_cache_hit`:
        - Same task_id, non-empty evidence_id, valid 64-hex source_sha256, int write_epoch >= 0,
          counts_toward_m_reg is False, forged_external_tool_outcome is False, no tool_outcome call_id collision.
-    3. For `evidence_retrieval` (RETRIEVE_EVIDENCE):
-       - Same task_id, non-empty evidence_id, non-empty `operation`,
-         valid 64-hex `source_sha256` (NEVER missing/fabricated; NEVER substituted with slice_sha256/excerpt_sha256!),
-         valid 64-hex `excerpt_sha256`,
-         permission_tier == 'R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY',
-         step_consumed is True AND actual step-budget verification (1 retrieval decision == exactly 1 step;
-         multi-fragment retrievals sharing one decision_id MUST NOT deduct multiple steps),
-         untrusted_data_tagged is True,
-         counts_toward_m_reg is False, forged_external_tool_outcome is False,
-         0 <= byte_length <= effective_hard_cap_bytes <= min(32768, max_input_bytes),
-         zero arbitrary host filesystem path fields (host_path / filesystem_path / absolute_path).
+    3. For `evidence_retrieval` (RETRIEVE_EVIDENCE / GPT-05):
+       - NEVER defaults missing budget observation to `1`!
+       - Requires authentic before/after for BOTH `steps_used` and `retrieve_evidence_steps_used`,
+         non-empty `budget_observation_source`, non-empty unique `decision_id`, same-task `task_id` &
+         `evidence_id`, and valid `source_sha256` / `excerpt_sha256` / `operation` / `effective_hard_cap_bytes`.
+       - Distinguishes outcome phases by actual consumption point:
+         * `SUCCESS`: MUST prove consumed exact 1 step (or multi-fragment sum == 1).
+         * `POST_CONSUMPTION_READ_FAILURE`: consumption occurred BEFORE read failure -> delta == 1 valid.
+         * `ADMISSION_DENIED` / `UNCONSUMED`: denied/aborted BEFORE consumption point -> delta == 0, step_consumed == False.
+       - Rejects missing before/after, self-declared `step_delta=1` without before/after, before/after vs delta
+         conflict, `steps_used` vs `retrieve_evidence_steps_used` delta conflict, double deduction,
+         zero deduction claiming consumption, duplicate decision_id, cross-task budget records, and
+         fabricated internally-consistent trace fields disagreeing with `independent_budget_observations`.
+       - Without `independent_budget_observations`, NEVER confirms `real_budget_evidence_verified=True`
+         (reports `PENDING_INDEPENDENT_CONTROLLER_OBSERVATION`; fails closed when
+         `require_independent_budget_observation=True`).
     """
     errors: list[str] = []
     cache_hits: list[dict[str, Any]] = []
     retrievals: list[dict[str, Any]] = []
     unknown_types: list[str] = []
-    retrieval_steps_by_decision: dict[str, list[int]] = {}
+    contract_conflict_events: list[dict[str, Any]] = []
+    # Per-decision tracking for multi-fragment and duplicate-decision checks
+    decision_records: dict[str, list[dict[str, Any]]] = {}
 
     effective_ceiling = min(32_768, max_input_bytes)
     outcome_call_ids = {
@@ -198,6 +247,14 @@ def audit_non_m_reg_context_events(
         for o in tool_outcomes
         if isinstance(o.get("data"), dict) and o.get("data", {}).get("call_id")
     }
+    ret_decision_seqs = sorted(
+        int(d["seq"])
+        for d in (model_decisions or [])
+        if isinstance(d, dict) and d.get("data", {}).get("action") == "RETRIEVE_EVIDENCE" and _is_strict_int(d.get("seq"))
+    )
+
+    prev_steps_after: int | None = None
+    prev_ret_after: int | None = None
 
     for ev in events:
         etype = str(ev.get("event_type", ""))
@@ -205,6 +262,15 @@ def audit_non_m_reg_context_events(
         if etype not in ALL_WHITELISTED_TRACE_EVENT_TYPES:
             unknown_types.append(f"{etype}@seq={seq}")
             errors.append(f"CF07_NON_WHITELISTED_TRACE_EVENT_TYPE:{etype}@seq={seq}")
+            if etype in UNAPPROVED_CONFLICTING_TRACE_EVENTS:
+                errors.append(f"UNAPPROVED_TRACE_EVENT_CONTRACT_CONFLICT:{etype}@seq={seq}")
+                contract_conflict_events.append(
+                    {
+                        "event_type": etype,
+                        "seq": seq,
+                        "authority_basis": UNAPPROVED_CONFLICTING_TRACE_EVENTS[etype],
+                    }
+                )
             continue
         if etype not in NON_M_REG_ALLOWED_TRACE_EVENTS:
             continue
@@ -217,8 +283,14 @@ def audit_non_m_reg_context_events(
         ev_tid = data.get("task_id", ev.get("task_id"))
         if ev_tid != task_id:
             errors.append(f"CF07_CROSS_TASK_CONTEXT_EVENT:{etype}@seq={seq}:got={ev_tid!r},expected={task_id!r}")
-        if not isinstance(data.get("evidence_id"), str) or not data["evidence_id"].strip():
+        ev_id = data.get("evidence_id")
+        if not isinstance(ev_id, str) or not ev_id.strip():
             errors.append(f"CF07_MISSING_EVIDENCE_ID:{etype}@seq={seq}")
+        elif ev_id.startswith("ev:"):
+            parts = ev_id.split(":")
+            if len(parts) >= 3 and parts[1] != task_id:
+                errors.append(f"CF07_BUDGET_CROSS_TASK_EVIDENCE_ID:{etype}@seq={seq}:evidence_id={ev_id!r},task={task_id!r}")
+
         if not _is_sha64(data.get("source_sha256")):
             errors.append(f"CF07_INVALID_SOURCE_SHA256:{etype}@seq={seq}")
         if data.get("counts_toward_m_reg") is not False:
@@ -232,10 +304,9 @@ def audit_non_m_reg_context_events(
             we = data.get("write_epoch")
             if not _is_strict_int(we) or we < 0:
                 errors.append(f"CF07_CACHE_HIT_INVALID_WRITE_EPOCH:seq={seq}:val={we!r}")
-            cache_hits.append({"seq": seq, "evidence_id": data.get("evidence_id"), "write_epoch": we})
+            cache_hits.append({"seq": seq, "evidence_id": ev_id, "write_epoch": we})
 
         elif etype == "evidence_retrieval":
-            # T07 mandatory operation & excerpt_sha256 + anti-substitution guard
             op = data.get("operation")
             if not isinstance(op, str) or not op.strip():
                 errors.append(f"CF07_RETRIEVE_EVIDENCE_MISSING_OPERATION:seq={seq}")
@@ -267,8 +338,6 @@ def audit_non_m_reg_context_events(
                 errors.append(
                     f"CF07_RETRIEVE_EVIDENCE_INVALID_PERMISSION_TIER:seq={seq}:got={data.get('permission_tier')!r}"
                 )
-            if data.get("step_consumed") is not True:
-                errors.append(f"CF07_RETRIEVE_EVIDENCE_MUST_CONSUME_STEP:seq={seq}")
             if data.get("untrusted_data_tagged") is not True:
                 errors.append(f"CF07_RETRIEVE_EVIDENCE_MUST_BE_UNTURSTED_DATA_TAGGED:seq={seq}")
 
@@ -282,56 +351,165 @@ def audit_non_m_reg_context_events(
             elif _is_strict_int(blen) and blen > cap:
                 errors.append(f"CF07_RETRIEVE_EVIDENCE_SLICE_EXCEEDS_CAP:seq={seq}:{blen}>{cap}")
 
-            # T07 real step-budget verification (1 retrieval decision == 1 step; multi-fragment cannot double-deduct!)
-            dec_key = str(data.get("decision_id") or data.get("retrieval_decision_id") or f"seq_{seq}")
-            raw_delta = data.get("steps_deducted", data.get("step_delta"))
-            sb = data.get("step_before")
-            sa = data.get("step_after")
-            observed_delta: int | None = None
-            if sb is not None or sa is not None:
-                if not (_is_strict_int(sb) and _is_strict_int(sa)) or sa < sb:
-                    errors.append(f"CF07_RETRIEVAL_INVALID_STEP_BEFORE_AFTER:seq={seq}:before={sb!r},after={sa!r}")
-                else:
-                    observed_delta = sa - sb
-                    if observed_delta > 1:
-                        errors.append(f"CF07_RETRIEVAL_DUPLICATE_STEP_BUDGET_DEDUCTION:seq={seq}:delta={observed_delta}")
+            # --- GPT-05: Strict authentic budget evidence verification (ZERO defaulting None -> 1!) ---
+            bf = _extract_budget_observation_fields(data)
+            raw_phase = bf["outcome_phase"]
+            if raw_phase is None:
+                outcome_phase = "SUCCESS"
+            else:
+                outcome_phase = str(raw_phase)
+                if outcome_phase not in RETRIEVE_EVIDENCE_VALID_OUTCOME_PHASES:
+                    errors.append(f"CF07_BUDGET_INVALID_OUTCOME_PHASE:seq={seq}:phase={outcome_phase!r}")
+
+            step_consumed_flag = data.get("step_consumed")
+            if outcome_phase in {"SUCCESS", "POST_CONSUMPTION_READ_FAILURE"}:
+                if step_consumed_flag is not True:
+                    errors.append(f"CF07_RETRIEVE_EVIDENCE_MUST_CONSUME_STEP:seq={seq}:phase={outcome_phase}")
+            elif outcome_phase in {"ADMISSION_DENIED", "UNCONSUMED"}:
+                if step_consumed_flag is not False:
+                    errors.append(
+                        f"CF07_BUDGET_UNCONSUMED_OR_DENIED_CLAIMED_CONSUMED:seq={seq}:phase={outcome_phase}"
+                    )
+
+            if bf["budget_task_id"] is not None and bf["budget_task_id"] != task_id:
+                errors.append(
+                    f"CF07_BUDGET_CROSS_TASK_RECORD:seq={seq}:budget_task={bf['budget_task_id']!r},expected={task_id!r}"
+                )
+
+            obs_src = bf["observation_source"]
+            if not isinstance(obs_src, str) or not obs_src.strip():
+                errors.append(f"CF07_BUDGET_MISSING_OBSERVATION_SOURCE:seq={seq}")
+            elif obs_src.strip().upper() in {"SELF_DECLARED", "UNKNOWN", "NONE", "ASSUMED"}:
+                errors.append(f"CF07_BUDGET_SELF_DECLARED_SOURCE_FORBIDDEN:seq={seq}:source={obs_src!r}")
+
+            raw_dec_id = bf["decision_id"]
+            if not isinstance(raw_dec_id, str) or not raw_dec_id.strip():
+                errors.append(f"CF07_BUDGET_MISSING_DECISION_ID:seq={seq}")
+                dec_key = f"__missing_dec_seq_{seq}"
+            else:
+                dec_key = raw_dec_id.strip()
+
+            sb = bf["steps_used_before"]
+            sa = bf["steps_used_after"]
+            rsb = bf["retrieve_steps_before"]
+            rsa = bf["retrieve_steps_after"]
+            raw_delta = bf["declared_delta"]
+
+            observed_steps_delta: int | None = None
+            observed_ret_delta: int | None = None
+
+            if sb is None or sa is None:
+                errors.append(f"CF07_BUDGET_MISSING_BEFORE_AFTER_OBSERVATION:seq={seq}")
+                if raw_delta is not None:
+                    errors.append(f"CF07_BUDGET_SELF_DECLARED_DELTA_WITHOUT_BEFORE_AFTER:seq={seq}:declared={raw_delta!r}")
+            elif not (_is_strict_int(sb) and _is_strict_int(sa)) or sb < 0 or sa < sb:
+                errors.append(f"CF07_RETRIEVAL_INVALID_STEP_BEFORE_AFTER:seq={seq}:before={sb!r},after={sa!r}")
+            else:
+                observed_steps_delta = sa - sb
+                if observed_steps_delta > 1:
+                    errors.append(f"CF07_RETRIEVAL_DUPLICATE_STEP_BUDGET_DEDUCTION:seq={seq}:delta={observed_steps_delta}")
+                if prev_steps_after is not None and sb < prev_steps_after:
+                    errors.append(
+                        f"CF07_BUDGET_NON_MONOTONIC_COUNTER_ORDER:seq={seq}:steps_before={sb}<prev_after={prev_steps_after}"
+                    )
+                prev_steps_after = sa
+
+            if rsb is None or rsa is None:
+                errors.append(f"CF07_BUDGET_MISSING_RETRIEVE_STEPS_BEFORE_AFTER:seq={seq}")
+            elif not (_is_strict_int(rsb) and _is_strict_int(rsa)) or rsb < 0 or rsa < rsb:
+                errors.append(f"CF07_BUDGET_INVALID_RETRIEVE_STEPS_BEFORE_AFTER:seq={seq}:before={rsb!r},after={rsa!r}")
+            else:
+                observed_ret_delta = rsa - rsb
+                if observed_ret_delta > 1:
+                    errors.append(
+                        f"CF07_RETRIEVAL_DUPLICATE_STEP_BUDGET_DEDUCTION:seq={seq}:retrieve_delta={observed_ret_delta}"
+                    )
+                if prev_ret_after is not None and rsb < prev_ret_after:
+                    errors.append(
+                        f"CF07_BUDGET_NON_MONOTONIC_COUNTER_ORDER:seq={seq}:ret_before={rsb}<prev_after={prev_ret_after}"
+                    )
+                prev_ret_after = rsa
+
+            if observed_steps_delta is not None and observed_ret_delta is not None and observed_steps_delta != observed_ret_delta:
+                errors.append(
+                    f"CF07_BUDGET_COUNTER_DELTA_MISMATCH:seq={seq}:steps_delta={observed_steps_delta},retrieve_delta={observed_ret_delta}"
+                )
+
             if raw_delta is not None:
                 if not _is_strict_int(raw_delta) or raw_delta < 0:
                     errors.append(f"CF07_RETRIEVAL_INVALID_STEP_DELTA:seq={seq}:val={raw_delta!r}")
                 else:
                     if raw_delta > 1:
                         errors.append(f"CF07_RETRIEVAL_DUPLICATE_STEP_BUDGET_DEDUCTION:seq={seq}:steps_deducted={raw_delta}")
-                    if observed_delta is not None and observed_delta != raw_delta:
+                    if observed_steps_delta is not None and observed_steps_delta != raw_delta:
                         errors.append(
-                            f"CF07_RETRIEVAL_ACTUAL_BUDGET_STEP_MISMATCH:seq={seq}:before_after={observed_delta},declared={raw_delta}"
+                            f"CF07_BUDGET_BEFORE_AFTER_DELTA_CONFLICT:seq={seq}:before_after={observed_steps_delta},declared={raw_delta}"
                         )
-                    observed_delta = raw_delta
-            retrieval_steps_by_decision.setdefault(dec_key, []).append(1 if observed_delta is None else observed_delta)
+
+            if model_decisions is not None and _is_strict_int(seq):
+                if not any(dseq < seq for dseq in ret_decision_seqs):
+                    errors.append(f"CF07_BUDGET_RETRIEVAL_WITHOUT_PRIOR_DECISION:seq={seq}")
 
             for forbidden_k in ("host_path", "filesystem_path", "absolute_path"):
                 if forbidden_k in data:
                     errors.append(f"CF07_RETRIEVE_EVIDENCE_FORBIDDEN_HOST_PATH_FIELD:seq={seq}:{forbidden_k}")
-            retrievals.append(
-                {
-                    "seq": seq,
-                    "decision_id": dec_key,
-                    "evidence_id": data.get("evidence_id"),
-                    "operation": op,
-                    "byte_length": blen,
-                    "effective_hard_cap_bytes": cap,
-                    "step_delta": 1 if observed_delta is None else observed_delta,
-                }
-            )
 
-    # Check multi-fragment decision step sum == 1 (blocks repeated budget deduction across fragments of 1 decision!)
-    for dec_key, deltas in retrieval_steps_by_decision.items():
-        total_d = sum(deltas)
-        if total_d > 1:
-            errors.append(
-                f"CF07_RETRIEVAL_MULTI_FRAGMENT_DOUBLE_STEP_DEDUCTION:decision={dec_key}:total_steps_deducted={total_d}"
-            )
-        elif total_d == 0:
-            errors.append(f"CF07_RETRIEVAL_ZERO_STEP_DEDUCTION:decision={dec_key}")
+            rec_entry = {
+                "seq": seq,
+                "decision_id": dec_key,
+                "evidence_id": ev_id,
+                "operation": op,
+                "locator": data.get("locator"),
+                "byte_length": blen,
+                "effective_hard_cap_bytes": cap,
+                "outcome_phase": outcome_phase,
+                "steps_used_before": sb,
+                "steps_used_after": sa,
+                "retrieve_evidence_steps_before": rsb,
+                "retrieve_evidence_steps_after": rsa,
+                "observed_steps_delta": observed_steps_delta,
+                "observed_retrieve_delta": observed_ret_delta,
+                "budget_observation_source": obs_src,
+                "multi_fragment": bf["multi_fragment"],
+                "fragment_index": bf["fragment_index"],
+            }
+            decision_records.setdefault(dec_key, []).append(rec_entry)
+            retrievals.append(rec_entry)
+
+    # Check per-decision step sums, duplicate decision_ids, and outcome phase consumption rules (ZERO default-to-1!)
+    for dec_key, recs in decision_records.items():
+        if len(recs) > 1:
+            # Multiple events sharing one decision_id are ONLY valid for genuine multi-fragment slices of ONE retrieval
+            # (explicitly marked multi_fragment/fragment_index with distinct locators/excerpts and total delta == 1).
+            has_multi_marker = any(r["multi_fragment"] or r["fragment_index"] is not None for r in recs)
+            if not has_multi_marker:
+                errors.append(f"CF07_BUDGET_DUPLICATE_DECISION_ID:decision={dec_key}:count={len(recs)}")
+
+        phases = {r["outcome_phase"] for r in recs}
+        if len(phases) > 1:
+            errors.append(f"CF07_BUDGET_CONFLICTING_PHASES_IN_DECISION:decision={dec_key}:phases={sorted(phases)}")
+        phase = next(iter(phases)) if phases else "SUCCESS"
+
+        valid_deltas = [r["observed_steps_delta"] for r in recs if r["observed_steps_delta"] is not None]
+        if len(valid_deltas) != len(recs):
+            # Missing before/after already recorded above; NEVER synthesize or default delta=1!
+            continue
+
+        total_d = sum(valid_deltas)
+        if phase in {"SUCCESS", "POST_CONSUMPTION_READ_FAILURE"}:
+            if total_d > 1:
+                errors.append(
+                    f"CF07_RETRIEVAL_MULTI_FRAGMENT_DOUBLE_STEP_DEDUCTION:decision={dec_key}:total_steps_deducted={total_d}"
+                )
+            elif total_d == 0:
+                errors.append(
+                    f"CF07_RETRIEVAL_ZERO_STEP_DEDUCTION_CLAIMED_CONSUMED:decision={dec_key}:phase={phase}"
+                )
+        elif phase in {"ADMISSION_DENIED", "UNCONSUMED"}:
+            if total_d != 0:
+                errors.append(
+                    f"CF07_BUDGET_UNCONSUMED_OR_DENIED_UNEXPECTED_DEDUCTION:decision={dec_key}:phase={phase}:delta={total_d}"
+                )
 
     # Cross-check against actual model_decisions & steps_executed when supplied
     if model_decisions is not None and steps_executed is not None and retrievals:
@@ -341,15 +519,116 @@ def audit_non_m_reg_context_events(
                 f"CF07_RETRIEVAL_ACTUAL_BUDGET_STEP_MISMATCH:steps_executed={steps_executed}>model_decisions={len(model_decisions)}"
             )
 
+    # --- GPT-05: Independent Real Controller State Cross-Check ---
+    real_budget_evidence_verified = False
+    if not retrievals:
+        budget_verification_status = "NO_RETRIEVAL_EVENTS"
+    elif independent_budget_observations is None:
+        budget_verification_status = "PENDING_INDEPENDENT_CONTROLLER_OBSERVATION"
+        if require_independent_budget_observation:
+            errors.append("CF07_BUDGET_MISSING_INDEPENDENT_CONTROLLER_OBSERVATION")
+    else:
+        ctrl_obs_list: list[dict[str, Any]]
+        final_ctrl_state: dict[str, Any] | None = None
+        if isinstance(independent_budget_observations, dict):
+            raw_obs = independent_budget_observations.get("observations", [])
+            ctrl_obs_list = [o for o in raw_obs if isinstance(o, dict)] if isinstance(raw_obs, list) else []
+            fcs = independent_budget_observations.get("final_controller_state")
+            final_ctrl_state = fcs if isinstance(fcs, dict) else None
+        elif isinstance(independent_budget_observations, list):
+            ctrl_obs_list = [o for o in independent_budget_observations if isinstance(o, dict)]
+        else:
+            ctrl_obs_list = []
+            errors.append("CF07_BUDGET_INVALID_INDEPENDENT_OBSERVATIONS_CONTAINER")
+
+        ctrl_by_dec: dict[str, dict[str, Any]] = {}
+        for idx, co in enumerate(ctrl_obs_list):
+            ctid = co.get("task_id")
+            if ctid != task_id:
+                errors.append(f"CF07_BUDGET_CROSS_TASK_CONTROLLER_OBSERVATION:idx={idx}:got={ctid!r},expected={task_id!r}")
+                continue
+            cdec = str(co.get("decision_id") or "").strip()
+            if not cdec:
+                errors.append(f"CF07_BUDGET_CONTROLLER_OBSERVATION_MISSING_DECISION_ID:idx={idx}")
+                continue
+            if cdec in ctrl_by_dec:
+                errors.append(f"CF07_BUDGET_DUPLICATE_CONTROLLER_DECISION_ID:{cdec}")
+                continue
+            ctrl_by_dec[cdec] = co
+
+        # Compare every decision in trace against independent controller record
+        for dec_key, recs in decision_records.items():
+            if dec_key not in ctrl_by_dec:
+                errors.append(f"CF07_BUDGET_TRACE_DECISION_MISSING_IN_CONTROLLER:{dec_key}")
+                continue
+            co = ctrl_by_dec[dec_key]
+            # Aggregate decision-level before/after across fragments
+            sb_vals = [r["steps_used_before"] for r in recs if _is_strict_int(r["steps_used_before"])]
+            sa_vals = [r["steps_used_after"] for r in recs if _is_strict_int(r["steps_used_after"])]
+            rsb_vals = [r["retrieve_evidence_steps_before"] for r in recs if _is_strict_int(r["retrieve_evidence_steps_before"])]
+            rsa_vals = [r["retrieve_evidence_steps_after"] for r in recs if _is_strict_int(r["retrieve_evidence_steps_after"])]
+            if not (sb_vals and sa_vals and rsb_vals and rsa_vals):
+                errors.append(f"CF07_BUDGET_TRACE_MISSING_COUNTERS_FOR_CONTROLLER_COMPARE:{dec_key}")
+                continue
+            tr_sb, tr_sa = min(sb_vals), max(sa_vals)
+            tr_rsb, tr_rsa = min(rsb_vals), max(rsa_vals)
+            if (
+                co.get("steps_used_before") != tr_sb
+                or co.get("steps_used_after") != tr_sa
+                or co.get("retrieve_evidence_steps_before") != tr_rsb
+                or co.get("retrieve_evidence_steps_after") != tr_rsa
+            ):
+                errors.append(
+                    f"CF07_BUDGET_FABRICATED_TRACE_DISAGREES_WITH_CONTROLLER:{dec_key}:"
+                    f"trace=({tr_sb}->{tr_sa},{tr_rsb}->{tr_rsa}),"
+                    f"ctrl=({co.get('steps_used_before')}->{co.get('steps_used_after')},"
+                    f"{co.get('retrieve_evidence_steps_before')}->{co.get('retrieve_evidence_steps_after')})"
+                )
+            if co.get("evidence_id") is not None and not any(r["evidence_id"] == co.get("evidence_id") for r in recs):
+                errors.append(
+                    f"CF07_BUDGET_DECISION_OR_EVIDENCE_ID_MISMATCH:{dec_key}:ctrl_evidence={co.get('evidence_id')!r}"
+                )
+
+        for cdec in sorted(set(ctrl_by_dec.keys()) - set(decision_records.keys())):
+            errors.append(f"CF07_BUDGET_CONTROLLER_DECISION_MISSING_IN_TRACE:{cdec}")
+
+        if final_ctrl_state is not None:
+            fc_steps = final_ctrl_state.get("steps_used")
+            fc_ret = final_ctrl_state.get("retrieve_evidence_steps_used")
+            total_trace_ret_delta = sum(
+                r["observed_retrieve_delta"] for r in retrievals if _is_strict_int(r["observed_retrieve_delta"])
+            )
+            max_trace_steps_after = max(
+                (r["steps_used_after"] for r in retrievals if _is_strict_int(r["steps_used_after"])),
+                default=0,
+            )
+            if not _is_strict_int(fc_steps) or fc_steps < max_trace_steps_after:
+                errors.append(
+                    f"CF07_BUDGET_FINAL_CONTROLLER_STATE_MISMATCH:ctrl_steps={fc_steps!r}<trace_max={max_trace_steps_after}"
+                )
+            if not _is_strict_int(fc_ret) or fc_ret != total_trace_ret_delta:
+                errors.append(
+                    f"CF07_BUDGET_FINAL_CONTROLLER_STATE_MISMATCH:ctrl_ret_steps={fc_ret!r}!=trace_ret_delta={total_trace_ret_delta}"
+                )
+
+        if len(errors) == 0:
+            real_budget_evidence_verified = True
+            budget_verification_status = "VERIFIED_AGAINST_INDEPENDENT_CONTROLLER"
+        else:
+            budget_verification_status = "FAILED_INDEPENDENT_CONTROLLER_RECONCILIATION"
+
     return {
         "valid": len(errors) == 0,
         "whitelisted_non_m_reg_events": sorted(NON_M_REG_ALLOWED_TRACE_EVENTS),
         "evidence_cache_hit_count": len(cache_hits),
         "evidence_retrieval_count": len(retrievals),
-        "retrieval_decisions_count": len(retrieval_steps_by_decision),
+        "retrieval_decisions_count": len(decision_records),
         "total_non_m_reg_events": len(cache_hits) + len(retrievals),
         "m_reg_increment_applied": 0,
         "unknown_event_types": unknown_types,
+        "contract_conflict_events": contract_conflict_events,
+        "budget_verification_status": budget_verification_status,
+        "real_budget_evidence_verified": real_budget_evidence_verified,
         "errors": errors,
         "cache_hits": cache_hits,
         "retrievals": retrievals,
@@ -365,6 +644,8 @@ def audit_single_task_evidence(
     observed_physical_duplicates: int | None = None,
     strict_m7_payload_fields: bool = True,
     max_input_bytes: int = DEFAULT_EFFECTIVE_HARD_CAP_BYTES,
+    independent_budget_observations: list[dict[str, Any]] | dict[str, Any] | None = None,
+    require_independent_budget_observation: bool = False,
 ) -> dict[str, Any]:
     """Audit raw trace, checkpoint & optional WAL for one task and extract independent facts."""
     tid = str(prereg_spec["task_id"])
@@ -584,6 +865,8 @@ def audit_single_task_evidence(
         max_input_bytes=max_input_bytes,
         model_decisions=decisions,
         steps_executed=pre_steps_exec,
+        independent_budget_observations=independent_budget_observations,
+        require_independent_budget_observation=require_independent_budget_observation,
     )
     if non_m_reg_audit["valid"]:
         checks_passed.append("cf07_trace_whitelist_and_non_m_reg_audit_valid")
@@ -759,7 +1042,7 @@ def audit_single_task_evidence(
             f"C5_TOOL_CALLS_POLLUTED_M_REG:total={reported_reg_total},valid={reported_reg_valid}"
         )
 
-    # 5. Approval chronological order, anti-replay & WAL binding
+    # 5. Approval chronological order, uniqueness, outcome consistency, anti-replay & WAL binding (GPT-04)
     wal_entries, wal_errors = _parse_wal_entries(wal_path) if wal_path is not None else ([], [])
     if wal_errors:
         checks_failed.extend(wal_errors)
@@ -767,11 +1050,59 @@ def audit_single_task_evidence(
     waiting_approval_seqs = [
         int(e["seq"]) for e in state_events if e.get("data", {}).get("state") == "WAITING_APPROVAL"
     ]
+    approval_required_audit_seqs_by_cid: dict[str, list[int]] = {}
+    for a_ev in audits:
+        ad = a_ev.get("data", {})
+        if ad.get("decision") == "APPROVAL_REQUIRED" and ad.get("call_id"):
+            approval_required_audit_seqs_by_cid.setdefault(str(ad["call_id"]), []).append(int(a_ev["seq"]))
+
     approved_exec_audits = [
         a for a in audits if a.get("data", {}).get("decision") == "ALLOWED_WITH_APPROVAL"
     ]
     seen_grant_ids: set[str] = set()
     approval_ok = True
+    seen_approval_resp_cids: dict[str, int] = {}
+    approved_resp_count = 0
+    denied_resp_count = 0
+
+    for ar_ev in approval_responses:
+        ar_seq = int(ar_ev["seq"])
+        ard = ar_ev.get("data", {}) if isinstance(ar_ev.get("data"), dict) else {}
+        ar_cid = str(ard.get("call_id") or "")
+        ar_dec = str(ard.get("decision") or "")
+        if ar_dec == "APPROVE":
+            approved_resp_count += 1
+        elif ar_dec in {"DENY", "TIMEOUT"}:
+            denied_resp_count += 1
+        if ar_cid:
+            seen_approval_resp_cids[ar_cid] = seen_approval_resp_cids.get(ar_cid, 0) + 1
+            if seen_approval_resp_cids[ar_cid] > 1:
+                checks_failed.append(f"DUPLICATE_APPROVAL_RESPONSE_FOR_CALL_ID:{ar_cid}:seq={ar_seq}")
+                approval_ok = False
+            prior_intent_exists = any(s < ar_seq for s in intent_seqs_by_cid.get(ar_cid, []))
+            prior_ar_audit_exists = any(s < ar_seq for s in approval_required_audit_seqs_by_cid.get(ar_cid, []))
+            prior_wait_exists = any(ws < ar_seq for ws in waiting_approval_seqs)
+            if not (prior_intent_exists and prior_ar_audit_exists and prior_wait_exists):
+                checks_failed.append(
+                    f"APPROVAL_RESPONSE_MISSING_PRIOR_LIFECYCLE:{ar_cid}:seq={ar_seq}:"
+                    f"intent={prior_intent_exists},audit={prior_ar_audit_exists},wait={prior_wait_exists}"
+                )
+                approval_ok = False
+            if ar_dec in {"DENY", "TIMEOUT"}:
+                post_deny_exec = [
+                    a for a in approved_exec_audits
+                    if a.get("data", {}).get("call_id") == ar_cid and int(a["seq"]) > ar_seq
+                ]
+                post_deny_ok_outcome = [
+                    o for o in outcomes
+                    if o.get("data", {}).get("call_id") == ar_cid
+                    and o.get("data", {}).get("status") == "OK"
+                    and int(o["seq"]) > ar_seq
+                ]
+                if post_deny_exec or post_deny_ok_outcome:
+                    checks_failed.append(f"APPROVAL_DENIED_BUT_TOOL_EXECUTED:{ar_cid}:seq={ar_seq}")
+                    approval_ok = False
+
     for ex_ev in approved_exec_audits:
         ex_seq = int(ex_ev["seq"])
         ex = ex_ev.get("data", {})
@@ -1095,8 +1426,20 @@ def audit_single_task_evidence(
             "regular_tool_calls_intents": recomputed_reg_intents,
             "regular_tool_calls_outcomes": recomputed_reg_outcomes,
             "regular_tool_calls_valid": recomputed_reg_valid,
+            "tool_outcomes_error": acct["tool_outcomes_error"],
+            "tool_outcomes_denied": acct["tool_outcomes_denied"],
+            "tool_call_retries_observed": acct["tool_call_retries_observed"],
+            "approval_audit": {
+                "approval_lifecycle_valid": approval_ok and len(non_m_reg_audit["contract_conflict_events"]) == 0,
+                "approval_responses_count": len(approval_responses),
+                "approved_count": approved_resp_count,
+                "denied_or_timeout_count": denied_resp_count,
+                "unapproved_contract_conflict_events": list(non_m_reg_audit["contract_conflict_events"]),
+            },
             "non_m_reg_cache_hits": non_m_reg_audit["evidence_cache_hit_count"],
             "non_m_reg_retrievals": non_m_reg_audit["evidence_retrieval_count"],
+            "budget_verification_status": non_m_reg_audit["budget_verification_status"],
+            "real_budget_evidence_verified": non_m_reg_audit["real_budget_evidence_verified"],
             "c5_tool_audits": [a.get("data", {}) for a in audits] if not is_regular else [],
             "state_history": state_history,
             "task_spec_sha256": run_meta.get("task_spec_sha256"),

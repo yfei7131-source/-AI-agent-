@@ -300,6 +300,10 @@ class PeerCandidateBundle:
     is_synthetic_harness_self_test: bool = False
     git_repo_root: pathlib.Path | str | None = None
     source_provenance: dict[str, dict[str, str]] = field(default_factory=dict)
+    # GPT-03: Optional isolated business-method invokers & per-edge probes for real dependency usage verification.
+    # Strictly isolated from official production trace/WAL evidence.
+    dependency_usage_invokers: dict[str, Callable[[Any], Any]] = field(default_factory=dict)
+    dependency_usage_probes: dict[tuple[str, str], Callable[[Any, Any], dict[str, Any]]] = field(default_factory=dict)
 
 
 class _TrackedDepDict(dict):
@@ -1296,6 +1300,9 @@ def verify_single_interface_binding(
     if not errors:
         if _skip_behavioral_probe_for_negative_test:
             behavioral_probe_executed = False
+        elif interface_id == "A01.InterfaceCompatibilityRules":
+            # Static registry semantic verification over all 18 canonical entries already executed in step 3
+            behavioral_probe_executed = True
         else:
             beh_pass, beh_errs, behavioral_probe_executed = _run_minimal_behavioral_probe(
                 interface_id, obj, variant=resolved_variant, is_synthetic=is_synth
@@ -1364,7 +1371,14 @@ def verify_single_interface_binding(
         }
 
     ok = len(errors) == 0 and (not probe_required or behavioral_probe_executed)
-    if ok and not is_synth:
+    evidence_insufficient = False
+    if ok and not is_synth and not behavioral_probe_executed:
+        # GPT-03 honesty invariant: interfaces without an executed behavioral verification probe
+        # MUST be flagged evidence-insufficient/BLOCKED and NEVER return real_runtime_pass=True!
+        evidence_insufficient = True
+        exec_status = "BLOCKED_EVIDENCE_INSUFFICIENT_NO_BEHAVIORAL_PROBE"
+        real_pass = False
+    elif ok and not is_synth:
         exec_status = "EXECUTED_PASS"
         real_pass = True
     elif ok and is_synth:
@@ -1382,6 +1396,7 @@ def verify_single_interface_binding(
         "development_status": "DEVELOPED",
         "execution_status": exec_status,
         "real_runtime_pass": real_pass,
+        "evidence_insufficient": evidence_insufficient,
         "behavioral_probe_required": probe_required,
         "behavioral_probe_executed": behavioral_probe_executed,
         "verification_trust_boundary": trust_boundary,
@@ -1417,6 +1432,7 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
     per_interface: dict[str, dict[str, Any]] = {}
     real_pass_count = 0
     synthetic_pass_count = 0
+    blocked_evidence_insufficient_count = 0
     missing_count = 0
     failed_count = 0
 
@@ -1431,6 +1447,7 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
                 "development_status": "DEVELOPED",
                 "execution_status": "NOT_RUN_BLOCKED_MISSING_PEER_CANDIDATE",
                 "real_runtime_pass": False,
+                "evidence_insufficient": True,
                 "behavioral_probe_required": (not bundle.is_synthetic_harness_self_test) and (iid in INTERFACES_REQUIRING_BEHAVIORAL_PROBE),
                 "behavioral_probe_executed": False,
                 "verification_trust_boundary": "NOT_BOUND",
@@ -1455,6 +1472,8 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
             real_pass_count += 1
         elif res["execution_status"] == "SYNTHETIC_SELF_TEST_PASS":
             synthetic_pass_count += 1
+        elif res["execution_status"].startswith("BLOCKED_EVIDENCE_INSUFFICIENT"):
+            blocked_evidence_insufficient_count += 1
         else:
             failed_count += 1
 
@@ -1463,6 +1482,7 @@ def verify_18_interface_bindings(bundle: PeerCandidateBundle) -> dict[str, Any]:
         "real_executed_pass_count": real_pass_count,
         "executed_pass_count": real_pass_count,
         "synthetic_self_test_pass_count": synthetic_pass_count,
+        "blocked_evidence_insufficient_count": blocked_evidence_insufficient_count,
         "executed_fail_count": failed_count,
         "not_run_blocked_count": missing_count,
         "is_synthetic_harness_self_test": bundle.is_synthetic_harness_self_test,
@@ -1476,10 +1496,15 @@ def _find_bound_dependency_in_object(
     *,
     max_depth: int = 3,
 ) -> str | None:
-    """Verify exact Python object identity (`is`) binding of `expected_provider` inside `consumer_obj` (T05).
+    """Auxiliary reference-holding diagnostic ONLY (GPT-03).
 
-    Walks explicit `dependency_bindings()`, instance `__dict__`, `__slots__`, and nested containers up to
-    `max_depth` without recursing infinitely. Returns binding attribute path if exact identity found, else None.
+    IMPORTANT (IC01-GPT-03):
+    - Object holding (`self._unused_dep = expected_provider`) is NEVER sufficient proof of real
+      dependency usage! A component can hold an idle attribute while its actual business methods
+      call a different/shadow dependency (N01).
+    - Self-declared `dependency_bindings()` is intentionally NOT trusted here (closes N02).
+    - Real dependency usage MUST be proven by `verify_real_dependency_usage(...)` via actual
+      business method execution and runtime call-chain identity observation.
     """
     visited: set[int] = set()
 
@@ -1492,17 +1517,6 @@ def _find_bound_dependency_in_object(
         if oid in visited:
             return None
         visited.add(oid)
-
-        # Explicit dependency_bindings() hook if component provides one
-        if depth == 0 and hasattr(cur, "dependency_bindings") and callable(getattr(cur, "dependency_bindings")):
-            try:
-                bm = cur.dependency_bindings()
-                if isinstance(bm, dict):
-                    for k, v in bm.items():
-                        if v is expected_provider:
-                            return f"dependency_bindings()[{k!r}]"
-            except Exception:
-                pass
 
         if isinstance(cur, dict):
             for k, v in cur.items():
@@ -1517,7 +1531,7 @@ def _find_bound_dependency_in_object(
                     return hit
             return None
 
-        # Instance attributes (__dict__)
+        # Instance attributes (__dict__) — auxiliary holding diagnostic ONLY
         d = getattr(cur, "__dict__", None)
         if isinstance(d, dict):
             for k, v in d.items():
@@ -1525,7 +1539,7 @@ def _find_bound_dependency_in_object(
                 if hit is not None:
                     return hit
 
-        # __slots__
+        # __slots__ — auxiliary holding diagnostic ONLY
         slots = getattr(type(cur), "__slots__", ())
         if isinstance(slots, str):
             slots = (slots,)
@@ -1538,6 +1552,283 @@ def _find_bound_dependency_in_object(
         return None
 
     return _walk(consumer_obj, "self", 0)
+
+
+def _expected_provider_contract_methods(provider_interface_id: str, expected_provider: Any) -> tuple[str, ...]:
+    """Return authoritative public contract callable names for a provider interface."""
+    if provider_interface_id == "A02.ConfinedPathGuardContract":
+        return (
+            "read_confined_bytes",
+            "read_confined_text",
+            "write_confined_text",
+            "write_confined_bytes",
+            "snapshot_confined_dir_sha256",
+            "validate_relative_parts",
+            "resolve_confined_path",
+            "read_bytes",
+            "read_text",
+            "write_text",
+            "write_bytes",
+            "snapshot_dir_sha256",
+        )
+    if provider_interface_id == "A04.StateStoreWALContract":
+        return (
+            "claim_approval_atomic",
+            "record_wal_intent",
+            "record_wal_committed",
+            "append_trace",
+            "save_checkpoint",
+            "load_checkpoint",
+            "load_wal",
+            "read_trace",
+            "execute_ordered_recovery",
+        )
+    return INTERFACE_RUNTIME_PROBES.get(provider_interface_id, ())
+
+
+def verify_real_dependency_usage(
+    *,
+    consumer_interface_id: str,
+    provider_interface_id: str,
+    consumer_obj: Any,
+    expected_provider: Any,
+    business_invoker: Callable[[Any], Any],
+    expected_provider_methods: tuple[str, ...] | None = None,
+    negative_control_factory: Callable[[], tuple[Any, Any]] | None = None,
+    expected_negative_check: Callable[[Any, Exception | None], bool] | None = None,
+    evidence_channel: str = "ISOLATED_DEPENDENCY_USAGE_PROBE",
+) -> dict[str, Any]:
+    """Verify that `consumer_obj`'s ACTUAL business method invokes `expected_provider` by identity (closes GPT-03).
+
+    Design invariants:
+    1. Does NOT rely on attribute scanning, `dependency_bindings()`, or constructor parameter reading.
+    2. Executes `business_invoker(consumer_obj)` under non-mutating CPython `sys.setprofile` call-chain
+       observation (`frame.f_locals['self'] is expected_provider` for component instances;
+       `frame.f_globals is expected_provider.__dict__` for module providers).
+    3. Rejects BOTH N01 (idle attribute holding expected_provider while calling wrong dep) and
+       N02 (deceptive `dependency_bindings()` claiming expected_provider while calling wrong dep),
+       and detects foreign/shadow objects implementing the same contract methods.
+    4. Strictly isolates probe & optional fault-injection negative-control results from official
+       production execution evidence (`official_production_evidence=False`).
+    """
+    if evidence_channel != "ISOLATED_DEPENDENCY_USAGE_PROBE":
+        return {
+            "consumer_interface_id": consumer_interface_id,
+            "provider_interface_id": provider_interface_id,
+            "dependency_usage_verified": False,
+            "real_runtime_pass": False,
+            "official_production_evidence": False,
+            "evidence_channel": evidence_channel,
+            "errors": [f"PROBE_EVIDENCE_ISOLATION_VIOLATION:forbidden_channel={evidence_channel!r}"],
+        }
+
+    if not callable(business_invoker):
+        return {
+            "consumer_interface_id": consumer_interface_id,
+            "provider_interface_id": provider_interface_id,
+            "dependency_usage_verified": False,
+            "real_runtime_pass": False,
+            "official_production_evidence": False,
+            "evidence_channel": evidence_channel,
+            "errors": [f"DEPENDENCY_USAGE_INVOKER_NOT_CALLABLE:{consumer_interface_id}->{provider_interface_id}"],
+        }
+
+    contract_methods = (
+        tuple(expected_provider_methods)
+        if expected_provider_methods is not None
+        else _expected_provider_contract_methods(provider_interface_id, expected_provider)
+    )
+    contract_method_set = set(contract_methods)
+    provider_is_module = isinstance(expected_provider, types.ModuleType)
+    expected_provider_id = id(expected_provider)
+    expected_mod_dict = expected_provider.__dict__ if provider_is_module else None
+
+    expected_calls: list[dict[str, Any]] = []
+    foreign_shadow_calls: list[dict[str, Any]] = []
+
+    def _profiler(frame: Any, event: str, arg: Any) -> None:
+        if event != "call":
+            return
+        code = frame.f_code
+        fn_name = code.co_name
+        caller_name = frame.f_back.f_code.co_name if frame.f_back is not None else "<root>"
+        if provider_is_module:
+            if frame.f_globals is expected_mod_dict:
+                expected_calls.append(
+                    {
+                        "kind": "module_function",
+                        "function": fn_name,
+                        "provider_object_id": expected_provider_id,
+                        "caller": caller_name,
+                        "is_contract_method": (fn_name in contract_method_set) if contract_method_set else True,
+                    }
+                )
+            elif contract_method_set and fn_name in contract_method_set:
+                other_self = frame.f_locals.get("self")
+                if other_self is not expected_provider:
+                    foreign_shadow_calls.append(
+                        {
+                            "kind": "foreign_module_or_method",
+                            "function": fn_name,
+                            "observed_object_id": id(other_self) if other_self is not None else id(frame.f_globals),
+                            "observed_type": type(other_self).__name__ if other_self is not None else "module",
+                            "caller": caller_name,
+                        }
+                    )
+        else:
+            f_self = frame.f_locals.get("self")
+            if f_self is expected_provider:
+                expected_calls.append(
+                    {
+                        "kind": "instance_method",
+                        "function": fn_name,
+                        "provider_object_id": expected_provider_id,
+                        "caller": caller_name,
+                        "is_contract_method": (fn_name in contract_method_set) if contract_method_set else True,
+                    }
+                )
+            elif (
+                contract_method_set
+                and fn_name in contract_method_set
+                and f_self is not None
+                and f_self is not consumer_obj
+                and not isinstance(f_self, pathlib.PurePath)
+            ):
+                foreign_shadow_calls.append(
+                    {
+                        "kind": "foreign_instance_method",
+                        "function": fn_name,
+                        "observed_object_id": id(f_self),
+                        "observed_type": type(f_self).__name__,
+                        "caller": caller_name,
+                    }
+                )
+
+    errors: list[str] = []
+    checks_passed: list[str] = []
+    business_exc: Exception | None = None
+    business_return_repr: str | None = None
+
+    prior_profiler = sys.getprofile()
+    try:
+        sys.setprofile(_profiler)
+        ret = business_invoker(consumer_obj)
+        business_return_repr = type(ret).__name__
+    except Exception as exc:
+        business_exc = exc
+    finally:
+        sys.setprofile(prior_profiler)
+
+    # Note: Even when a legitimate business method raises a fail-closed domain exception AFTER invoking
+    # expected_provider (e.g., SecurityPolicy or BudgetController denying), expected_calls will be non-empty.
+    # Conversely, if business_invoker raised before invoking expected_provider, expected_calls is empty.
+    matched_contract_calls = [c for c in expected_calls if c["is_contract_method"]]
+    aux_holding_path = _find_bound_dependency_in_object(consumer_obj, expected_provider)
+    has_deceptive_decl = False
+    if hasattr(consumer_obj, "dependency_bindings") and callable(getattr(consumer_obj, "dependency_bindings")):
+        try:
+            bm = consumer_obj.dependency_bindings()
+            if isinstance(bm, dict) and any(v is expected_provider for v in bm.values()):
+                has_deceptive_decl = True
+        except Exception:
+            pass
+
+    if not expected_calls:
+        if aux_holding_path is not None:
+            errors.append(
+                f"DEPENDENCY_HELD_IDLE_BUT_NEVER_INVOKED_BY_BUSINESS_METHOD:{consumer_interface_id}->{provider_interface_id}:idle_attr={aux_holding_path}"
+            )
+        if has_deceptive_decl:
+            errors.append(
+                f"DEPENDENCY_DECLARED_IN_BINDINGS_BUT_NEVER_INVOKED_BY_BUSINESS_METHOD:{consumer_interface_id}->{provider_interface_id}"
+            )
+        if aux_holding_path is None and not has_deceptive_decl:
+            errors.append(
+                f"DEPENDENCY_USAGE_NOT_OBSERVED_IN_BUSINESS_CALL:{consumer_interface_id}->{provider_interface_id}"
+            )
+        if foreign_shadow_calls:
+            errors.append(
+                f"SHADOW_OR_WRONG_DEPENDENCY_INVOKED:{consumer_interface_id}->{provider_interface_id}:foreign_methods={sorted({c['function'] for c in foreign_shadow_calls})}"
+            )
+        if business_exc is not None:
+            errors.append(
+                f"BUSINESS_INVOKER_RAISED_WITHOUT_INVOKING_EXPECTED_PROVIDER:{type(business_exc).__name__}:{business_exc}"
+            )
+    elif contract_method_set and not matched_contract_calls:
+        errors.append(
+            f"DEPENDENCY_INVOKED_ONLY_NON_CONTRACT_METHODS:{consumer_interface_id}->{provider_interface_id}:observed={sorted({c['function'] for c in expected_calls})}"
+        )
+    else:
+        checks_passed.append(
+            f"real_business_call_chain_invoked_exact_provider:{consumer_interface_id}->{provider_interface_id}:methods={sorted({c['function'] for c in matched_contract_calls})}"
+        )
+        if foreign_shadow_calls:
+            errors.append(
+                f"SHADOW_OR_WRONG_DEPENDENCY_ALSO_INVOKED:{consumer_interface_id}->{provider_interface_id}:foreign_methods={sorted({c['function'] for c in foreign_shadow_calls})}"
+            )
+
+    # Optional isolated negative-control probe (controlled substitution / fault injection in separate instance)
+    neg_control_report: dict[str, Any] | None = None
+    if negative_control_factory is not None:
+        neg_exc: Exception | None = None
+        neg_ret: Any = None
+        neg_consumer, neg_provider = negative_control_factory()
+        neg_calls: list[str] = []
+
+        def _neg_profiler(frame: Any, event: str, arg: Any) -> None:
+            if event != "call":
+                return
+            if isinstance(neg_provider, types.ModuleType):
+                if frame.f_globals is neg_provider.__dict__:
+                    neg_calls.append(frame.f_code.co_name)
+            elif frame.f_locals.get("self") is neg_provider:
+                neg_calls.append(frame.f_code.co_name)
+
+        prior_p2 = sys.getprofile()
+        try:
+            sys.setprofile(_neg_profiler)
+            neg_ret = business_invoker(neg_consumer)
+        except Exception as exc:
+            neg_exc = exc
+        finally:
+            sys.setprofile(prior_p2)
+
+        neg_ok = len(neg_calls) > 0
+        if expected_negative_check is not None:
+            neg_ok = neg_ok and bool(expected_negative_check(neg_ret, neg_exc))
+        neg_control_report = {
+            "isolated_probe_only": True,
+            "official_production_evidence": False,
+            "negative_control_passed": neg_ok,
+            "negative_provider_invocations": sorted(set(neg_calls)),
+            "negative_exception_type": type(neg_exc).__name__ if neg_exc is not None else None,
+        }
+        if not neg_ok:
+            errors.append(f"DEPENDENCY_NEGATIVE_CONTROL_FAILED:{consumer_interface_id}->{provider_interface_id}")
+        else:
+            checks_passed.append(f"isolated_negative_control_confirmed_causal_dependence:{consumer_interface_id}->{provider_interface_id}")
+
+    verified = len(errors) == 0 and len(matched_contract_calls) > 0
+    return {
+        "consumer_interface_id": consumer_interface_id,
+        "provider_interface_id": provider_interface_id,
+        "dependency_usage_verified": verified,
+        "verification_method": "REAL_BUSINESS_CALL_CHAIN_IDENTITY_OBSERVED" if verified else "FAILED_DEPENDENCY_USAGE_CHECK",
+        "evidence_channel": evidence_channel,
+        "official_production_evidence": False,
+        "probe_isolation_verified": True,
+        "expected_provider_object_id": expected_provider_id,
+        "expected_provider_type": type(expected_provider).__name__,
+        "observed_expected_provider_calls": expected_calls,
+        "observed_foreign_shadow_calls": foreign_shadow_calls,
+        "auxiliary_reference_holding_diagnostic_not_sufficient": aux_holding_path,
+        "self_declared_dependency_bindings_ignored": has_deceptive_decl,
+        "business_return_type": business_return_repr,
+        "business_exception_type": type(business_exc).__name__ if business_exc is not None else None,
+        "isolated_negative_control": neg_control_report,
+        "checks_passed": checks_passed,
+        "errors": errors,
+    }
 
 
 def verify_cf01_public_types_binding(
@@ -1681,15 +1972,23 @@ def verify_cf03_cold_start_bootstrap_order(
     *,
     bundle: PeerCandidateBundle | None = None,
     is_synthetic_harness_self_test: bool | None = None,
+    dependency_usage_invokers: dict[str, Callable[[Any], Any]] | None = None,
+    dependency_usage_probes: dict[tuple[str, str], Callable[[Any, Any], dict[str, Any]]] | None = None,
+    require_dependency_usage_proof: bool | None = None,
 ) -> dict[str, Any]:
-    """CF-03: Strict 25-edge topological cold-start & real dependency identity binding verification (closes D02 & T05).
+    """CF-03: Strict 25-edge topological cold-start & behavioral real dependency usage verification (closes D02 & GPT-03).
 
-    - Distinguishes MODULE_PUBLIC_TYPES, STATIC_REGISTRY, MODULE_OR_COMPONENT, and COMPONENT bindings
-      (never forcing static modules/registries into fake class instantiation).
-    - Verifies constructed COMPONENT objects are genuine instances, pass T02/D03/D04 checks, AND
-      actually bind the EXACT constructed provider objects by Python identity (`is`) — reading `deps[p]`
-      without binding the exact provider object into the constructed component FAILS with
-      `COLD_START_DEPENDENCY_IDENTITY_NOT_BOUND` (closes N06 / T05!).
+    IC01-GPT-03 hardening invariants:
+    - Attribute holding (`_find_bound_dependency_in_object`), `dependency_bindings()` dicts, and
+      constructor dict reads (`_TrackedDepDict`) are NEVER sufficient proof of real dependency usage!
+    - Real dependency usage MUST be established by actually invoking the consumer's business method
+      via `verify_real_dependency_usage(...)` (observing exact Python object identity `is` on the
+      real call chain) or an explicit isolated per-edge behavioral probe.
+    - Holding an idle attribute (N01) or returning a deceptive `dependency_bindings()` mapping (N02)
+      while the business method calls a wrong/shadow dependency is REJECTED (`EXECUTED_FAIL`).
+    - In real mode (`not is_synth`), any runtime dependency edge (`COMPONENT` / `MODULE_OR_COMPONENT`)
+      without a verified behavioral usage proof is marked `BLOCKED_EVIDENCE_INSUFFICIENT_DEPENDENCY_USAGE`
+      and NEVER returns `real_runtime_pass=True`.
     - Cascades upstream failures so dependents are marked `blocked_components` rather than initialized.
     """
     eff_bundle = bundle if bundle is not None else PeerCandidateBundle()
@@ -1700,6 +1999,16 @@ def verify_cf03_cold_start_bootstrap_order(
     )
     if bundle is None and is_synth:
         eff_bundle = PeerCandidateBundle(is_synthetic_harness_self_test=True)
+
+    invokers = dict(eff_bundle.dependency_usage_invokers)
+    if dependency_usage_invokers:
+        invokers.update(dependency_usage_invokers)
+    edge_probes = dict(eff_bundle.dependency_usage_probes)
+    if dependency_usage_probes:
+        edge_probes.update(dependency_usage_probes)
+
+    # Real mode ALWAYS requires behavioral dependency usage proof (cannot be weakened!).
+    strict_usage_required = True if not is_synth else bool(require_dependency_usage_proof)
 
     meta_by_id = {iid: (owner, version) for iid, owner, version in CANONICAL_18_INTERFACES}
     required_iids = [iid for iid, _, _ in CANONICAL_18_INTERFACES]
@@ -1724,6 +2033,9 @@ def verify_cf03_cold_start_bootstrap_order(
     blocked_components: dict[str, dict[str, Any]] = {}
     component_reports: dict[str, dict[str, Any]] = {}
     verified_dependency_graph: dict[str, dict[str, Any]] = {}
+    isolated_dependency_usage_evidence: dict[str, dict[str, Any]] = {}
+    unverified_usage_edges: list[str] = []
+    verified_usage_edges: list[str] = []
     errors: list[str] = []
     remaining = set(required_iids)
     processed: set[str] = set()
@@ -1799,21 +2111,14 @@ def verify_cf03_cold_start_bootstrap_order(
                     unconsumed = sorted(expected_deps - tracked_deps.accessed_keys)
                     if unconsumed:
                         comp_errs.append(f"COLD_START_DECLARED_DEPS_NOT_INJECTED:{iid}:unconsumed={unconsumed}")
-                    # T05: Verify ACTUAL live object identity binding (`is`) for every component/module provider!
+
                     for prov_id in sorted(expected_deps):
                         prov_obj = constructed[prov_id]
                         prov_kind = INTERFACE_BINDING_KINDS[prov_id]
-                        bind_path = _find_bound_dependency_in_object(obj, prov_obj)
-                        if bind_path is not None:
-                            bound_dep_map[prov_id] = {
-                                "bound_by_identity": True,
-                                "binding_path": bind_path,
-                                "provider_object_id": id(prov_obj),
-                                "provider_kind": prov_kind,
-                            }
-                        elif prov_kind == "MODULE_PUBLIC_TYPES":
-                            # For MODULE_PUBLIC_TYPES (types imported at module level), check if consumer module
-                            # actually binds the exact same Budget/TaskSpec class identity from prov_obj
+                        edge_key = f"{iid}->{prov_id}"
+                        aux_hold_path = _find_bound_dependency_in_object(obj, prov_obj)
+
+                        if prov_kind == "MODULE_PUBLIC_TYPES":
                             c_mod = sys.modules.get(getattr(type(obj), "__module__", ""))
                             mod_types_match = (
                                 c_mod is not None
@@ -1823,18 +2128,76 @@ def verify_cf03_cold_start_bootstrap_order(
                                     or getattr(c_mod, "Budget", None) is getattr(prov_obj, "Budget", None)
                                 )
                             )
-                            if mod_types_match:
+                            if aux_hold_path is not None or mod_types_match:
                                 bound_dep_map[prov_id] = {
-                                    "bound_by_identity": True,
-                                    "binding_path": f"module_import:{c_mod.__name__}",
                                     "provider_object_id": id(prov_obj),
                                     "provider_kind": prov_kind,
+                                    "auxiliary_reference_holding_path": aux_hold_path or f"module_import:{c_mod.__name__}",
+                                    "dependency_usage_verified": True,
+                                    "usage_verification_status": "STATIC_PUBLIC_TYPES_MODULE_IMPORT_IDENTITY",
                                 }
                             else:
                                 comp_errs.append(f"COLD_START_DEPENDENCY_IDENTITY_NOT_BOUND:{iid}->{prov_id}")
-                        else:
-                            # COMPONENT / MODULE_OR_COMPONENT provider MUST be bound by exact object identity!
+                            continue
+
+                        # Runtime COMPONENT / MODULE_OR_COMPONENT dependency:
+                        # 1. Attribute holding is an auxiliary necessary diagnostic ONLY (NOT sufficient for usage!)
+                        if aux_hold_path is None:
                             comp_errs.append(f"COLD_START_DEPENDENCY_IDENTITY_NOT_BOUND:{iid}->{prov_id}")
+
+                        # 2. Behavioral real dependency usage verification (GPT-03 closure!)
+                        custom_probe = edge_probes.get((iid, prov_id))
+                        biz_invoker = invokers.get(iid)
+                        if custom_probe is not None or biz_invoker is not None:
+                            if custom_probe is not None:
+                                usage_rep = custom_probe(obj, prov_obj)
+                            else:
+                                assert biz_invoker is not None
+                                usage_rep = verify_real_dependency_usage(
+                                    consumer_interface_id=iid,
+                                    provider_interface_id=prov_id,
+                                    consumer_obj=obj,
+                                    expected_provider=prov_obj,
+                                    business_invoker=biz_invoker,
+                                )
+                            isolated_dependency_usage_evidence[edge_key] = usage_rep
+                            if usage_rep.get("dependency_usage_verified") is True:
+                                verified_usage_edges.append(edge_key)
+                                bound_dep_map[prov_id] = {
+                                    "provider_object_id": id(prov_obj),
+                                    "provider_kind": prov_kind,
+                                    "auxiliary_reference_holding_path": aux_hold_path,
+                                    "dependency_usage_verified": True,
+                                    "usage_verification_status": "VERIFIED_REAL_BUSINESS_CALL_CHAIN",
+                                    "invoked_methods": sorted(
+                                        {c["function"] for c in usage_rep.get("observed_expected_provider_calls", [])}
+                                    ),
+                                    "official_production_evidence": False,
+                                }
+                            else:
+                                comp_errs.append(f"COLD_START_DEPENDENCY_USAGE_NOT_VERIFIED:{edge_key}")
+                                comp_errs.extend(usage_rep.get("errors", []))
+                                bound_dep_map[prov_id] = {
+                                    "provider_object_id": id(prov_obj),
+                                    "provider_kind": prov_kind,
+                                    "auxiliary_reference_holding_path": aux_hold_path,
+                                    "dependency_usage_verified": False,
+                                    "usage_verification_status": "FAILED_DEPENDENCY_USAGE_NOT_OBSERVED",
+                                    "errors": list(usage_rep.get("errors", [])),
+                                }
+                        else:
+                            # No behavioral invoker/probe supplied for this runtime dependency edge!
+                            # NEVER treat holding alone as real dependency usage!
+                            unverified_usage_edges.append(edge_key)
+                            bound_dep_map[prov_id] = {
+                                "provider_object_id": id(prov_obj),
+                                "provider_kind": prov_kind,
+                                "auxiliary_reference_holding_path": aux_hold_path,
+                                "dependency_usage_verified": False,
+                                "usage_verification_status": "EVIDENCE_INSUFFICIENT_HOLDING_ONLY_NOT_USAGE_PROOF",
+                            }
+                            if strict_usage_required and is_synth:
+                                comp_errs.append(f"COLD_START_DEPENDENCY_USAGE_PROBE_MISSING:{edge_key}")
 
                 iface_audit = verify_single_interface_binding(
                     interface_id=iid,
@@ -1862,26 +2225,47 @@ def verify_cf03_cold_start_bootstrap_order(
             verified_dependency_graph[iid] = bound_dep_map
             init_order.append(iid)
 
-    all_ok = (
+    all_structural_ok = (
         len(errors) == 0
         and len(failed_components) == 0
         and len(blocked_components) == 0
         and len(init_order) == 18
     )
-    if all_ok and not is_synth:
-        exec_status = "EXECUTED_PASS"
-    elif all_ok and is_synth:
-        exec_status = "SYNTHETIC_SELF_TEST_PASS"
-    else:
+    all_runtime_usages_verified = len(unverified_usage_edges) == 0 and all_structural_ok
+    any_iface_evidence_insufficient = any(
+        rep.get("evidence_insufficient", False) for rep in component_reports.values()
+    )
+
+    if not all_structural_ok:
         exec_status = "EXECUTED_FAIL"
+        passed_flag = False
+        real_runtime_pass = False
+    elif not is_synth:
+        if all_runtime_usages_verified and not any_iface_evidence_insufficient:
+            exec_status = "EXECUTED_PASS"
+            passed_flag = True
+            real_runtime_pass = True
+        else:
+            exec_status = "BLOCKED_EVIDENCE_INSUFFICIENT_DEPENDENCY_USAGE"
+            passed_flag = False
+            real_runtime_pass = False
+    else:
+        exec_status = "SYNTHETIC_SELF_TEST_PASS"
+        passed_flag = True
+        real_runtime_pass = False
 
     return {
         "gate_id": "CF-03",
         "development_status": "DEVELOPED",
         "execution_status": exec_status,
-        "passed": all_ok,
-        "real_runtime_pass": all_ok and (not is_synth),
+        "passed": passed_flag,
+        "real_runtime_pass": real_runtime_pass,
         "is_synthetic_harness_self_test": is_synth,
+        "all_runtime_dependency_usages_verified": all_runtime_usages_verified,
+        "verified_usage_edges": verified_usage_edges,
+        "unverified_usage_edges": unverified_usage_edges,
+        "isolated_dependency_usage_evidence": isolated_dependency_usage_evidence,
+        "probe_isolation_guarantee": "ISOLATED_FROM_OFFICIAL_PRODUCTION_EVIDENCE",
         "required_peer_windows": ["A01", "A02", "A03", "A04", "A05"],
         "missing_peer_windows": [],
         "initialized_count": len(init_order),
@@ -1891,7 +2275,11 @@ def verify_cf03_cold_start_bootstrap_order(
         "failed_components": failed_components,
         "blocked_components": blocked_components,
         "component_reports": component_reports,
-        "checks_passed": ["all_18_components_cold_started_and_dependency_identities_verified"] if all_ok else [],
+        "checks_passed": (
+            ["all_18_components_cold_started_and_real_dependency_usages_verified"]
+            if (passed_flag and all_runtime_usages_verified)
+            else (["synthetic_18_component_topological_cold_start_order_only_usage_not_claimed"] if passed_flag else [])
+        ),
         "errors": errors,
     }
 

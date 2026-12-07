@@ -1971,26 +1971,20 @@ class ToolGateway:
                 "arguments": redact_secrets(call.arguments, self.state_store.explicit_secrets),
                 "irreversible_risk_note": "Batch overwrite replaces multiple files in workspace",
             }
+            # GPT-04: Carry full approval-pause semantics on authoritative tool_audit
+            # (per design/P04-PRE-A04/CONTRACT.json L638 & design/P04-PRE-A05/CONTRACT.json L389);
+            # APPROVAL_REQUIRED remains an intermediate state and NEVER emits a final tool_outcome.
             audit = self._record_audit(
                 {
                     "call_id": call.call_id,
                     "tool_name": call.tool_name,
                     "decision": "APPROVAL_REQUIRED",
-                    "affected_files": resolved_targets,
-                    "side_effect_id": side_effect_id,
-                },
-                args_sha,
-            )
-            self.state_store.append_trace(
-                "approval_request",
-                {
-                    "call_id": call.call_id,
-                    "tool_name": call.tool_name,
-                    "canonical_args_sha256": args_sha,
+                    "approval_phase": "APPROVAL_REQUESTED",
                     "affected_files": resolved_targets,
                     "side_effect_id": side_effect_id,
                     "irreversible_risk_note": req["irreversible_risk_note"],
                 },
+                args_sha,
             )
             return ToolOutcome(
                 call_id=call.call_id,

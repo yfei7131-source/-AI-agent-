@@ -3,7 +3,12 @@
 A01 defines ONLY structural interfaces here and NEVER duplicates A02 security/budget/sandbox,
 A03 planning, A04 gateway/context/WAL, or A05 evaluator/audit implementations.
 
-P05-IC01-A01 convergence notes:
+P05-IC01-R1-A01 convergence notes:
+  - SecurityPolicyProtocol aligns directly to fixed A02@95197d7e SecurityPolicy
+    `evaluate_retrieve_evidence_admission(...)` including real `budget_controller`,
+    `context_manager`, `pricing`, `max_input_bytes`, `cancel_token`, and `task_terminal_state`.
+  - BudgetControllerProtocol includes authoritative `consume_retrieve_evidence_step(...)`
+    and `retrieve_evidence_steps_used` (IC01-GPT-02 & IC01-GPT-05).
   - ContextManagerProtocol matches real A04 ContextManager signatures directly (INT01-DEF-02).
   - DeniedApprovalFinalizerProtocol declares the shared A01/A04 internal extension
     `finalize_denied_approval(call, category, *, diagnostic_code, duration_ms) -> ToolOutcome`
@@ -41,19 +46,26 @@ class ApprovalAuthorityProtocol(Protocol):
 
 @runtime_checkable
 class SecurityPolicyProtocol(Protocol):
-    """Optional A02.SecurityPolicy runtime admission hook."""
+    """A02.SecurityPolicy runtime admission hook (aligned with fixed A02@95197d7e)."""
 
     def evaluate_retrieve_evidence_admission(
         self,
         *,
         supports_context_packet: bool,
         context_manager_attached: bool,
-        request_task_id: str,
         active_task_id: str,
+        request_task_id: str,
         evidence_id: str,
         requested_slice_bytes: int,
-        effective_hard_cap_bytes: int,
-        remaining_steps: int,
+        remaining_steps: int | None = None,
+        max_input_bytes: int | None = None,
+        pricing: Any | None = None,
+        permission_tier: str = "R0_READONLY",
+        mutates: bool = False,
+        budget_controller: Any | None = None,
+        context_manager: Any = None,
+        cancel_token: Any | None = None,
+        task_terminal_state: Any = None,
     ) -> Any:
         """Return PolicyDecision or (allowed, reason_code)."""
         ...
@@ -70,6 +82,9 @@ class BudgetControllerProtocol(Protocol):
     failed_attempts_used: int
     max_steps: int
     max_retries: int
+    max_tokens: int
+    max_cost_usd: float
+    retrieve_evidence_steps_used: int
 
     def check_time_and_steps(self) -> None: ...
 
@@ -78,6 +93,15 @@ class BudgetControllerProtocol(Protocol):
     def elapsed_sec(self) -> float: ...
 
     def consume_retry_if_pending(self) -> bool: ...
+
+    def consume_retrieve_evidence_step(
+        self,
+        *,
+        requested_slice_bytes: int,
+        pricing: Any | None = None,
+        max_input_bytes: int | None = None,
+        cancel_token: Any | None = None,
+    ) -> int: ...
 
     def record_tool_error(self) -> None: ...
 
