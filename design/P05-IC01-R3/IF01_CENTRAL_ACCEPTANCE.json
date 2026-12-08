@@ -1,0 +1,112 @@
+{
+  "schema": "OMEGA_AGENT_IF01_CENTRAL_ACCEPTANCE",
+  "date": "2026-12-09",
+  "input_commit": "98bb8ca97547423dd8261e1cc2a442748923f63d",
+  "input_tree": "5a5eba240b3996a0e52335d2f2e23e1f1a299c7a",
+  "formal_progress": 18,
+  "formal_stages": "3/10",
+  "p05_management_steps": "1/10",
+  "research": {
+    "A01": "PASS_SCOPED",
+    "A05": "PASS_SCOPED",
+    "joint": "PASS_SCOPED",
+    "implementation_plan_B": "CONDITIONAL",
+    "production": "REWORK"
+  },
+  "approved_decisions": {
+    "DEC-31": "Accept IF01 research, confirm 846 offline files, progress 18%",
+    "DEC-32": "Register IF01-GPT-01–03 P1, IF01-GPT-04 pending verification, IF01-OBS-01–06",
+    "DEC-33": "Plan B staged A05 then limited A01 internal wiring; four-method ABI and A02/A03/A04 frozen",
+    "DEC-34": "Unify evidence contract and correct six research issues",
+    "DEC-35": "Authorize IF02-A05-R4 scoped implementation only after pinned governance",
+    "DEC-36": "A01 limited wiring requires separate approval after R4 central acceptance; formal integration WAIT; no wave2",
+    "DEC-37": "Append independent governance, PROMPT-QA-001 V1.0, ZIP and offline verification"
+  },
+  "delivery": {
+    "A01": {
+      "sha256": "ad37249765e2c61fe80dece490dfa88f1bc1f319c6401176b52779d5f909b6c4",
+      "files": 16,
+      "index": "14/14",
+      "internal_sha": "15/15",
+      "probe_groups": 7
+    },
+    "A05": {
+      "sha256": "3ef5a8d522355541b57a857403b29e7e50f2632a764c96498a62271616811187",
+      "files": 17,
+      "index": "15/15",
+      "internal_sha": "16/16",
+      "probe_groups": 5
+    },
+    "external_expected_hash": "NOT_PROVIDED",
+    "crc": "2/2 PASS",
+    "offline_clone_fsck": "2/2 PASS",
+    "tree_files_each": 846,
+    "production_delta": 0,
+    "remote_full_tree": "NOT_ENUMERATED",
+    "patch": "N/A read-only research"
+  },
+  "historical_tests": {
+    "total": 152,
+    "pass": 149,
+    "fail": 3,
+    "A05": "98/98",
+    "A04": "48/48",
+    "A01": "3/6",
+    "CF07": "PENDING_PEER",
+    "not_rerun_for_IF01": true
+  },
+  "central_probes": {
+    "groups": "7+5; overlapping, not test methods",
+    "NC07_10": "4/4 reproduced official=True valid=True errors=[]",
+    "NC01_06": "historical scoped closure, not rerun here",
+    "A01_path_adaptation": "two absolute paths in external copy only",
+    "A05_spy": "interface evidence, not OFFICIAL_LIVE positive control"
+  },
+  "defects": {
+    "IF01-GPT-01": {
+      "severity": "P1",
+      "state": "OPEN",
+      "evidence": "A01 early denial with zero actual A02 admissions; keep security rejection, do not fabricate A02 evidence"
+    },
+    "IF01-GPT-02": {
+      "severity": "P1",
+      "state": "OPEN",
+      "evidence": "crashed=True, obs1_active_leaked_after_crash=True, obs1_profiler_leaked_after_crash=True"
+    },
+    "IF01-GPT-03": {
+      "severity": "P1",
+      "state": "OPEN",
+      "evidence": "fetch_slice allowed by A01 unsupported by A04; actual step debit 1 then failure"
+    },
+    "IF01-GPT-04": {
+      "severity": "P1_PENDING_VERIFICATION",
+      "state": "PENDING",
+      "evidence": "controller replacement on real resume; separately rebuilt CM different object, full runtime CM snapshot restore NOT_RUN"
+    },
+    "R3-R3-GPT-01": "P0 OPEN",
+    "R3-R3-GPT-02": "P0 OPEN"
+  },
+  "research_observations": {
+    "IF01-OBS-01": "Factory signature inaccurate; actual source controls",
+    "IF01-OBS-02": "A02 actual signature excludes operation/decision_id and proposed remaining_wall_clock_sec/effective_hard_cap_bytes",
+    "IF01-OBS-03": "CM rebind requires coherent trusted recovery segment",
+    "IF01-OBS-04": "Early denial vs canonical reason semantics, no false equivalence",
+    "IF01-OBS-05": "No opportunistic first token binding even after call identity checks",
+    "IF01-OBS-06": "Cover all attach/exit paths, later A01 responsibility"
+  },
+  "central_evidence": {
+    "zip": "OMEGA_AGENT_IF01_CENTRAL_EVIDENCE.zip",
+    "sha256": "bc17ba205d3a5b0322e23a696b8f50bec6c15ec59a46f49b6192d4218392c2f5",
+    "repro_log_sha256": "21aa8e2f8760f5da0a98e736d92c4513ba128f3e0d89591fbca826fde6edb42e",
+    "a01_log_sha256": "9f3f4a1e85d2037133fa60ca56abdc1851f106d51625c6f28b34c508c45a45ac",
+    "a05_log_sha256": "6e27a21ae1f2085fcec222ed024cf46fb960f3a7f58ce8e5edaf4fb4746ae5d9"
+  },
+  "dispatch": {
+    "A05": "IF02-A05-R4",
+    "A01": "WAIT",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED/FIXED"
+  },
+  "inherit": "DEC-01–30; all historical defects, gates and evidence. No new production candidate or wave2 at governance step."
+}
