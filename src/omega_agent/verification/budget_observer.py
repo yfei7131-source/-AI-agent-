@@ -62,6 +62,15 @@ AUTHORIZED_A02_SECURITY_POLICY_MODULE: str = "omega_agent.security.policy"
 AUTHORIZED_A02_SECURITY_POLICY_CLASS: str = "SecurityPolicy"
 AUTHORIZED_A02_POLICY_DECISION_CLASS: str = "PolicyDecision"
 
+CANONICAL_A04_RETRIEVE_OPERATIONS: frozenset[str] = frozenset(
+    {"fetch_lines", "search", "query_json", "query_csv_row"}
+)
+
+TOKEN_STATE_UNBOUND: str = "UNBOUND"
+TOKEN_STATE_LOCKED_TOKEN: str = "LOCKED_TOKEN"
+TOKEN_STATE_LOCKED_NONE: str = "LOCKED_NONE"
+_TOKEN_OMITTED: Any = object()
+
 SESSION_STATE_AVAILABLE: str = "AVAILABLE"
 SESSION_STATE_IN_FLIGHT: str = "IN_FLIGHT_OFFICIAL_AUDIT"
 SESSION_STATE_CONSUMED_PASS: str = "CONSUMED_OFFICIAL_PASS"
@@ -308,6 +317,15 @@ def _is_authorized_agent_runtime(obj: Any) -> bool:
         return False
     cls = type(obj)
     return cls.__module__ == AUTHORIZED_A01_RUNTIME_MODULE and cls.__name__ == AUTHORIZED_A01_RUNTIME_CLASS
+
+
+def _is_a02_policy_unset_sentinel(obj: Any) -> bool:
+    """Return True ONLY when obj is the exact `omega_agent.security.policy._UNSET` sentinel (IF02 E2)."""
+    pol_mod = sys.modules.get(AUTHORIZED_A02_SECURITY_POLICY_MODULE)
+    if pol_mod is None:
+        return False
+    unset_sentinel = getattr(pol_mod, "_UNSET", None)
+    return unset_sentinel is not None and obj is unset_sentinel
 
 
 def _register_token_task_ownership(token: Any, task_id: str) -> str | None:
@@ -806,7 +824,10 @@ def verify_live_observation_session(
             elif reg.bound_context_manager is not None and expected_context_manager is not reg.bound_context_manager:
                 meta["reader_identity_verified"] = False
                 errors.append("CF07_BUDGET_READER_OBJECT_IDENTITY_MISMATCH:bound_context_manager")
-            elif reg.observed_reader_objects and any(r is not expected_context_manager for r in reg.observed_reader_objects):
+            elif reg.observed_reader_objects and (
+                (not reg.resumed_from_checkpoint and any(r is not expected_context_manager for r in reg.observed_reader_objects))
+                or (reg.resumed_from_checkpoint and reg.observed_reader_objects[-1] is not expected_context_manager)
+            ):
                 meta["reader_identity_verified"] = False
                 errors.append("CF07_BUDGET_READER_OBJECT_IDENTITY_MISMATCH:observed_read_object")
 
@@ -1000,7 +1021,7 @@ class IndependentBudgetControllerObserver:
         task_id: str | None = None,
         controller: Any | None = None,
         context_manager: Any | None = None,
-        cancel_token: Any | None = None,
+        cancel_token: Any = _TOKEN_OMITTED,
         is_test_only_probe: bool = False,
         session_max_age_sec: float = 300.0,
     ) -> None:
@@ -1029,14 +1050,21 @@ class IndependentBudgetControllerObserver:
                 )
             self._bound_context_manager = context_manager
 
+        # IF02 Section 2: Explicit 3-state token authority (UNBOUND / LOCKED_TOKEN / LOCKED_NONE)
         self._bound_cancel_token: Any | None = None
-        if cancel_token is not None:
+        self._trusted_cancel_token: Any | None = None
+        if cancel_token is _TOKEN_OMITTED:
+            self._token_authority_state: str = TOKEN_STATE_UNBOUND
+        elif cancel_token is None:
+            self._token_authority_state = TOKEN_STATE_LOCKED_NONE
+        else:
             if not _is_authorized_cancel_token(cancel_token):
                 raise TypeError(
                     "cancel_token must be a real A01 omega_agent.runtime.cancellation.CooperativeCancellationToken instance"
                 )
             self._bound_cancel_token = cancel_token
-        self._trusted_cancel_token: Any | None = self._bound_cancel_token
+            self._trusted_cancel_token = cancel_token
+            self._token_authority_state = TOKEN_STATE_LOCKED_TOKEN
 
         self.task_id: str | None = self._prebound_task_id
         self.controller: Any | None = self._prebound_controller
@@ -1061,6 +1089,7 @@ class IndependentBudgetControllerObserver:
 
         self._segments: list[dict[str, Any]] = []
         self._segment_controllers: list[Any] = []
+        self._cm_segments: list[dict[str, Any]] = []
         self._observed_reader_objects: list[Any] = []
         self._observed_read_by_decision: dict[str, dict[str, Any]] = {}
         self._active_segment: dict[str, Any] | None = None
@@ -1096,8 +1125,8 @@ class IndependentBudgetControllerObserver:
         self._blocked_reason: str | None = None
         self._completed_session: CompletedBudgetObservationSession | None = None
 
-    def bind_context_manager(self, *, context_manager: Any) -> None:
-        """Optionally pin the expected real A04 ContextManager object (`is` identity) for this observation session."""
+    def bind_context_manager(self, *, context_manager: Any, resumed: bool = False) -> None:
+        """Bind real A04 ContextManager object (`is` identity), supporting coordinated WAL resume rebinding (IF02 Sec 5)."""
         if self._finalized or self._aborted:
             raise RuntimeError("Cannot bind context_manager to finalized or aborted observer")
         if not _is_authorized_a04_context_manager(context_manager):
@@ -1108,16 +1137,56 @@ class IndependentBudgetControllerObserver:
             raise TypeError(
                 "context_manager must be a real A04 omega_agent.context.manager.ContextManager instance"
             )
-        if self._bound_context_manager is not None and context_manager is not self._bound_context_manager:
+        cm_task_id = getattr(getattr(context_manager, "task_contract", None), "task_id", None)
+        if self.task_id is not None and cm_task_id != self.task_id:
             self._channel_trusted = False
-            self.integrity_violations.append("UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
-            raise RuntimeError("OBSERVER_UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
+            self.integrity_violations.append(
+                f"CONTEXT_MANAGER_TASK_CONTRACT_MISMATCH:cm_task={cm_task_id!r},expected={self.task_id!r}"
+            )
+            raise ValueError(
+                f"OBSERVER_CONTEXT_MANAGER_TASK_MISMATCH: got {cm_task_id!r}, expected {self.task_id!r}"
+            )
+        if self._active_retrieval_decision is not None or self._active_read_stack or self._active_consume_stack or self._active_admission_stack:
+            self._channel_trusted = False
+            self.integrity_violations.append("CONTEXT_MANAGER_REBIND_DURING_OPEN_DECISION_OR_CALL")
+            raise RuntimeError("OBSERVER_CONTEXT_MANAGER_REBIND_DURING_OPEN_DECISION_OR_CALL")
+        if self._bound_context_manager is not None and context_manager is not self._bound_context_manager:
+            if not (resumed and self._resumed_seen):
+                self._channel_trusted = False
+                self.integrity_violations.append("UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
+                raise RuntimeError("OBSERVER_UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
+            self._cm_segments.append(
+                {
+                    "segment_index": len(self._segments) - 1,
+                    "previous_cm_object_id": id(self._bound_context_manager),
+                    "new_cm_object_id": id(context_manager),
+                    "task_id": self.task_id,
+                    "resumed": True,
+                }
+            )
         self._bound_context_manager = context_manager
+        if self._active_segment is not None:
+            self._active_segment["context_manager_object_id"] = id(context_manager)
 
-    def bind_cancel_token(self, *, cancel_token: Any) -> None:
-        """Optionally pin the authorized A01 CooperativeCancellationToken for independent cancellation evidence."""
+    def bind_cancel_token(self, *, cancel_token: Any | None) -> None:
+        """Explicitly lock trusted task token authority to LOCKED_TOKEN or LOCKED_NONE (IF02 Sec 2)."""
         if self._finalized or self._aborted:
             raise RuntimeError("Cannot bind cancel_token to finalized or aborted observer")
+        if self._active_retrieval_decision is not None:
+            self._channel_trusted = False
+            self.integrity_violations.append("CANCEL_TOKEN_BIND_DURING_OPEN_DECISION")
+            raise RuntimeError("OBSERVER_CANCEL_TOKEN_BIND_DURING_OPEN_DECISION")
+        if cancel_token is None:
+            if self._token_authority_state == TOKEN_STATE_LOCKED_NONE:
+                return
+            if self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN:
+                self._channel_trusted = False
+                self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+                raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+            self._token_authority_state = TOKEN_STATE_LOCKED_NONE
+            self._bound_cancel_token = None
+            self._trusted_cancel_token = None
+            return
         if not _is_authorized_cancel_token(cancel_token):
             self._channel_trusted = False
             self.integrity_violations.append(
@@ -1126,14 +1195,16 @@ class IndependentBudgetControllerObserver:
             raise TypeError(
                 "cancel_token must be a real A01 omega_agent.runtime.cancellation.CooperativeCancellationToken instance"
             )
-        if self._bound_cancel_token is not None and cancel_token is not self._bound_cancel_token:
+        if self._token_authority_state == TOKEN_STATE_LOCKED_NONE:
             self._channel_trusted = False
-            self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
-            raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
-        if self._trusted_cancel_token is not None and cancel_token is not self._trusted_cancel_token:
-            self._channel_trusted = False
-            self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
-            raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+            self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_WHEN_LOCKED_NONE")
+            raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_WHEN_LOCKED_NONE")
+        if self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN:
+            if cancel_token is not self._trusted_cancel_token:
+                self._channel_trusted = False
+                self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+                raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+            return
         if self.task_id is not None:
             cross_err = _register_token_task_ownership(cancel_token, self.task_id)
             if cross_err is not None:
@@ -1142,9 +1213,13 @@ class IndependentBudgetControllerObserver:
                 raise RuntimeError(cross_err)
         self._bound_cancel_token = cancel_token
         self._trusted_cancel_token = cancel_token
+        self._token_authority_state = TOKEN_STATE_LOCKED_TOKEN
 
-    def _bind_or_verify_trusted_cancel_token(self, token: Any, *, source: str) -> tuple[bool, str | None]:
-        """Bind or verify a CooperativeCancellationToken against this task's single trusted token identity (R3-R2-GPT-01)."""
+    def _verify_observed_cancel_token(self, token: Any, *, source: str, allow_authoritative_bind: bool = False) -> tuple[bool, str | None]:
+        """Verify an observed cancel_token against 3-state token authority (IF02 Sec 2).
+
+        NEVER opportunistically first-binds from ordinary A02/A04 calls (`allow_authoritative_bind=False` default)!
+        """
         if token is None:
             return False, None
         if not _is_authorized_cancel_token(token):
@@ -1153,7 +1228,13 @@ class IndependentBudgetControllerObserver:
                 f"UNAUTHORIZED_CANCEL_TOKEN_CLASS:{source}:{type(token).__module__}.{type(token).__name__}"
             )
             return False, "UNAUTHORIZED_CANCEL_TOKEN_CLASS"
-        if self._trusted_cancel_token is not None:
+        if self._token_authority_state == TOKEN_STATE_LOCKED_NONE:
+            self._channel_trusted = False
+            self.integrity_violations.append(
+                f"UNEXPECTED_CANCEL_TOKEN_WHEN_LOCKED_NONE:{source}:got_id={id(token)}"
+            )
+            return False, "UNEXPECTED_CANCEL_TOKEN_WHEN_LOCKED_NONE"
+        if self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN:
             if token is not self._trusted_cancel_token:
                 self._channel_trusted = False
                 self.integrity_violations.append(
@@ -1161,6 +1242,10 @@ class IndependentBudgetControllerObserver:
                 )
                 return False, "CANCEL_TOKEN_IDENTITY_MISMATCH"
             return True, None
+        # TOKEN_STATE_UNBOUND:
+        # Ordinary A02/A04 calls MUST NOT opportunistically first-bind (closes NC-07..10 unrelated_prebind / R3-R3-GPT-01)!
+        if not allow_authoritative_bind:
+            return False, "UNBOUND_TOKEN_AUTHORITY"
         if self.task_id is not None:
             cross_err = _register_token_task_ownership(token, self.task_id)
             if cross_err is not None:
@@ -1168,6 +1253,7 @@ class IndependentBudgetControllerObserver:
                 self.integrity_violations.append(f"{cross_err}:{source}")
                 return False, "CROSS_TASK_CANCEL_TOKEN_REUSE"
         self._trusted_cancel_token = token
+        self._token_authority_state = TOKEN_STATE_LOCKED_TOKEN
         return True, None
 
     @property
@@ -1354,7 +1440,11 @@ class IndependentBudgetControllerObserver:
             return
         cancel_tok = frame.f_locals.get("cancel_token")
         if cancel_tok is not None:
-            self._bind_or_verify_trusted_cancel_token(cancel_tok, source="A01_AGENT_RUNTIME_RUN")
+            self._verify_observed_cancel_token(
+                cancel_tok, source="A01_AGENT_RUNTIME_RUN", allow_authoritative_bind=True
+            )
+        elif self._token_authority_state == TOKEN_STATE_UNBOUND:
+            self._token_authority_state = TOKEN_STATE_LOCKED_NONE
 
     def _handle_cancel_token_profile_event(self, frame: Any, event: str, arg: Any, *, method_name: str) -> None:
         if event != "return":
@@ -1366,8 +1456,12 @@ class IndependentBudgetControllerObserver:
             return
         if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
             return
-        # R3-R2-GPT-01 (closes NC-04): NEVER credit an unbound or unrelated CooperativeCancellationToken!
-        if self._trusted_cancel_token is None or f_self is not self._trusted_cancel_token:
+        # IF02 Sec 2: ONLY credit cancellation on LOCKED_TOKEN matching exact `is` identity!
+        if (
+            self._token_authority_state != TOKEN_STATE_LOCKED_TOKEN
+            or self._trusted_cancel_token is None
+            or f_self is not self._trusted_cancel_token
+        ):
             return
         if method_name == "cancel":
             if _check_cancel_token_cancelled(f_self):
@@ -1398,21 +1492,75 @@ class IndependentBudgetControllerObserver:
         if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
             return
         if event == "call":
+            # Out-of-scope admission call (no active retrieval decision for this task): DO NOT bind token or pollute decision!
+            act = self._active_retrieval_decision
+            if act is None:
+                return
             loc = frame.f_locals
+            active_tid = loc.get("active_task_id")
+            ctrl_arg = loc.get("budget_controller")
+            cm_arg = loc.get("context_manager")
+            ev_arg = loc.get("evidence_id")
             cancel_tok = loc.get("cancel_token")
-            tok_matched, _ = self._bind_or_verify_trusted_cancel_token(
-                cancel_tok, source="A02_SECURITY_POLICY_ADMISSION"
-            )
+
+            # Verify token ONLY if this call belongs to our task & controller (NEVER first-bind!)
+            tok_matched = False
+            if active_tid == self.task_id and ctrl_arg is self.controller:
+                tok_matched, _ = self._verify_observed_cancel_token(
+                    cancel_tok, source="A02_SECURITY_POLICY_ADMISSION", allow_authoritative_bind=False
+                )
+
+            # IF02 Sec 3: E1 explicit ContextManager binding OR E2 strict nested A04 ContextManager.retrieve_evidence `_UNSET`
+            cm_binding_mode = "UNVERIFIED_MISSING_CM"
+            cm_matched = False
+            e2_operation: str | None = None
+            if _is_a02_policy_unset_sentinel(cm_arg):
+                # E2 strict exception: caller frame MUST be an active verified A04 ContextManager.retrieve_evidence frame!
+                if self._active_read_stack and frame.f_back is not None:
+                    active_read = self._active_read_stack[-1]
+                    caller_cm = active_read["reader_obj"]
+                    if (
+                        id(frame.f_back) == active_read["frame_id"]
+                        and _frame_matches_bound_method(frame.f_back, caller_cm, "retrieve_evidence")
+                        and _is_authorized_a04_context_manager(caller_cm)
+                        and active_read["reader_task_id"] == self.task_id
+                        and (self._bound_context_manager is None or caller_cm is self._bound_context_manager)
+                        and active_read["evidence_id"] == ev_arg
+                        and active_read["operation"] in CANONICAL_A04_RETRIEVE_OPERATIONS
+                    ):
+                        cm_binding_mode = "E2_NESTED_A04_RETRIEVE_EVIDENCE"
+                        cm_matched = True
+                        e2_operation = active_read["operation"]
+                    else:
+                        cm_binding_mode = "INVALID_E2_UNSET_CALLER_MISMATCH"
+                else:
+                    cm_binding_mode = "INVALID_DIRECT_A02_OMITTED_CM_NOT_E2"
+            elif _is_authorized_a04_context_manager(cm_arg):
+                cm_tid = getattr(getattr(cm_arg, "task_contract", None), "task_id", None)
+                if cm_tid == self.task_id and (self._bound_context_manager is None or cm_arg is self._bound_context_manager):
+                    cm_binding_mode = "E1_EXPLICIT_BOUND_CM"
+                    cm_matched = True
+                else:
+                    cm_binding_mode = "INVALID_E1_CM_IDENTITY_OR_TASK_MISMATCH"
+            elif cm_arg is None and loc.get("context_manager_attached") is False and self._bound_context_manager is None:
+                cm_binding_mode = "LEGITIMATE_UNATTACHED_CM_DENIAL"
+                cm_matched = True
+            else:
+                cm_binding_mode = "INVALID_NON_A04_CM_OBJECT"
+
             self._active_admission_stack.append(
                 {
                     "frame_id": id(frame),
                     "call_seq": self._next_event_seq(),
+                    "decision_id": act["decision_id"],
                     "policy_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
-                    "active_task_id": loc.get("active_task_id"),
+                    "active_task_id": active_tid,
                     "request_task_id": loc.get("request_task_id"),
-                    "evidence_id": loc.get("evidence_id"),
-                    "budget_controller": loc.get("budget_controller"),
-                    "context_manager": loc.get("context_manager"),
+                    "evidence_id": ev_arg,
+                    "budget_controller": ctrl_arg,
+                    "cm_binding_mode": cm_binding_mode,
+                    "cm_matched": cm_matched,
+                    "e2_operation": e2_operation,
                     "cancel_token": cancel_tok if tok_matched else None,
                     "cancel_token_matched_trusted": bool(tok_matched),
                 }
@@ -1427,12 +1575,9 @@ class IndependentBudgetControllerObserver:
             seq = self._next_event_seq()
             act = self._active_retrieval_decision
             act_ev = act.get("evidence_id") if act is not None else None
-            cm_arg = rec["context_manager"]
-            # Check context_manager only when explicitly provided (not None and not SecurityPolicy's _UNSET sentinel)
-            cm_provided = cm_arg is not None and _is_authorized_a04_context_manager(cm_arg)
-            cm_matched = True
-            if self._bound_context_manager is not None and cm_provided:
-                cm_matched = cm_arg is self._bound_context_manager
+            cm_matched = bool(rec["cm_matched"])
+            if rec["cm_binding_mode"] == "LEGITIMATE_UNATTACHED_CM_DENIAL" and reason_code != "RETRIEVE_EVIDENCE_UNGATED":
+                cm_matched = False
             ev = {
                 "policy_class": rec["policy_class"],
                 "authentic_policy_decision": authentic_pd,
@@ -1443,14 +1588,16 @@ class IndependentBudgetControllerObserver:
                 "evidence_id": rec["evidence_id"],
                 "task_matched": (rec["active_task_id"] == self.task_id),
                 "controller_matched": (rec["budget_controller"] is self.controller),
+                "cm_binding_mode": rec["cm_binding_mode"],
                 "cm_matched": cm_matched,
-                "evidence_matched": (act_ev is None or rec["evidence_id"] == act_ev),
+                "e2_operation": rec["e2_operation"],
+                "evidence_matched": (act_ev is not None and rec["evidence_id"] == act_ev),
                 "cancel_token_matched_trusted": rec["cancel_token_matched_trusted"],
                 "call_seq": rec["call_seq"],
                 "seq": seq,
             }
             self._admission_events.append(ev)
-            if act is not None:
+            if act is not None and act["decision_id"] == rec["decision_id"]:
                 act["admission_events"].append(ev)
             if (
                 authentic_pd
@@ -1459,6 +1606,7 @@ class IndependentBudgetControllerObserver:
             ):
                 if (
                     rec["cancel_token_matched_trusted"]
+                    and self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN
                     and self._trusted_cancel_token is not None
                     and _check_cancel_token_cancelled(self._trusted_cancel_token)
                 ):
@@ -1538,8 +1686,8 @@ class IndependentBudgetControllerObserver:
                     cur = cur.f_back
 
             cancel_tok = frame.f_locals.get("cancel_token")
-            tok_matched, _ = self._bind_or_verify_trusted_cancel_token(
-                cancel_tok, source="A02_CONSUME_STEP"
+            tok_matched, _ = self._verify_observed_cancel_token(
+                cancel_tok, source="A02_CONSUME_STEP", allow_authoritative_bind=False
             )
             eff_tok = cancel_tok if tok_matched else None
 
@@ -1687,9 +1835,13 @@ class IndependentBudgetControllerObserver:
             read_eid = loc.get("evidence_id")
             read_dec_id = loc.get("decision_id")
             cancel_tok = loc.get("cancel_token")
-            tok_matched, tok_err = self._bind_or_verify_trusted_cancel_token(
-                cancel_tok, source="A04_RETRIEVE_EVIDENCE"
+            tok_matched, tok_err = self._verify_observed_cancel_token(
+                cancel_tok, source="A04_RETRIEVE_EVIDENCE", allow_authoritative_bind=False
             )
+            # In UNBOUND state, a non-None cancel_token on a non-cancelling read is simply not a trusted cancel authority
+            # (it does NOT corrupt a legitimate non-cancellation read; it only blocks cancellation certification!)
+            if tok_err == "UNBOUND_TOKEN_AUTHORITY":
+                tok_err = None
             eff_tok = cancel_tok if tok_matched else None
 
             if f_self not in self._observed_reader_objects:
@@ -1962,12 +2114,16 @@ class IndependentBudgetControllerObserver:
         if action == "RETRIEVE_EVIDENCE":
             start_seq = self._next_event_seq()
             init_cancel_events: list[dict[str, Any]] = []
-            if self._bound_cancel_token is not None and _check_cancel_token_cancelled(self._bound_cancel_token):
+            if (
+                self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN
+                and self._trusted_cancel_token is not None
+                and _check_cancel_token_cancelled(self._trusted_cancel_token)
+            ):
                 init_cancel_events.append(
                     {
                         "source": "BOUND_CANCEL_TOKEN_ALREADY_CANCELLED_AT_DECISION",
-                        "token_id": id(self._bound_cancel_token),
-                        "reason": _read_cancel_token_reason(self._bound_cancel_token),
+                        "token_id": id(self._trusted_cancel_token),
+                        "reason": _read_cancel_token_reason(self._trusted_cancel_token),
                         "seq": start_seq,
                     }
                 )
@@ -2034,7 +2190,11 @@ class IndependentBudgetControllerObserver:
                 "OBSERVER_UNCOVERED_THREAD_BOUNDARY: on_retrieve_evidence_finished invoked on uncovered thread"
             )
 
-        if self._trusted_cancel_token is not None and _check_cancel_token_cancelled(self._trusted_cancel_token):
+        if (
+            self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN
+            and self._trusted_cancel_token is not None
+            and _check_cancel_token_cancelled(self._trusted_cancel_token)
+        ):
             tok_id = id(self._trusted_cancel_token)
             if not any(ce.get("token_id") == tok_id for ce in act["cancel_events"]):
                 act["cancel_events"].append(
@@ -2142,7 +2302,7 @@ class IndependentBudgetControllerObserver:
         independent_cancel_verified = False
         cancellation_order: str | None = None
 
-        # Evaluate independently observed A02/A04 admission checks for this decision (R3-R2-GPT-02)
+        # Evaluate independently observed A02/A04 admission checks for this decision (IF02 Sec 3 & 4)
         admission_correlation_errors: list[str] = []
         valid_policy_denials: list[dict[str, Any]] = []
         valid_policy_allows: list[dict[str, Any]] = []
@@ -2157,7 +2317,9 @@ class IndependentBudgetControllerObserver:
             if not aev.get("controller_matched"):
                 admission_correlation_errors.append("ADMISSION_CONTROLLER_IDENTITY_MISMATCH")
             if not aev.get("cm_matched"):
-                admission_correlation_errors.append("ADMISSION_CONTEXT_MANAGER_IDENTITY_MISMATCH")
+                admission_correlation_errors.append(
+                    f"ADMISSION_CONTEXT_MANAGER_BINDING_FAILED:{aev.get('cm_binding_mode')}"
+                )
             if not aev.get("evidence_matched"):
                 admission_correlation_errors.append(
                     f"ADMISSION_EVIDENCE_ID_MISMATCH:arg={aev.get('evidence_id')!r}!=decision={act['evidence_id']!r}"
@@ -2167,6 +2329,9 @@ class IndependentBudgetControllerObserver:
                     valid_policy_denials.append(aev)
                 elif aev.get("decision") == "ALLOW":
                     valid_policy_allows.append(aev)
+
+        if len(valid_policy_denials) > 0 and len(valid_policy_allows) > 0:
+            admission_correlation_errors.append("CONTRADICTORY_MULTIPLE_ADMISSION_DECISIONS")
 
         if admission_correlation_errors:
             self._channel_trusted = False
@@ -2185,21 +2350,55 @@ class IndependentBudgetControllerObserver:
             and not rc.get("cancelled_via_exception")
             and len(read_correlation_errors) == 0
         ]
+
+        # IF02 Sec 4: Canonical implemented A04 operations ONLY (A02 does NOT accept `operation`)
+        decision_op = act.get("operation")
+        operation_is_canonical = isinstance(decision_op, str) and decision_op in CANONICAL_A04_RETRIEVE_OPERATIONS
+        if not operation_is_canonical and (len(valid_policy_denials) > 0 or len(valid_consume_denials) > 0):
+            self._channel_trusted = False
+            self.integrity_violations.append(
+                f"ADMISSION_INVALID_OPERATION_CANNOT_BORROW_A02_DENIAL:operation={decision_op!r}:decision={dec_key}"
+            )
+
+        observed_denial_reason_code: str | None = None
+        admission_cm_binding_mode: str | None = None
+        if valid_policy_denials:
+            observed_denial_reason_code = str(valid_policy_denials[-1].get("reason_code") or "").strip() or None
+            admission_cm_binding_mode = valid_policy_denials[-1].get("cm_binding_mode")
+        elif valid_consume_denials:
+            observed_denial_reason_code = str(valid_consume_denials[-1].get("observed_error_code") or "").strip() or None
+            admission_cm_binding_mode = "A02_CONTROLLER_PRECONSUME_EXCEPTION"
+        elif valid_a04_preconsume_denials:
+            observed_denial_reason_code = str(valid_a04_preconsume_denials[-1].get("observed_error_code") or "").strip() or None
+            admission_cm_binding_mode = "A04_DIRECT_PRECONSUME_EXCEPTION"
+
         admission_denial_verified = (
             (sd == 0 and rd == 0)
             and (len(admission_correlation_errors) == 0)
+            and operation_is_canonical
             and (
                 (len(valid_policy_denials) > 0 and len(valid_policy_allows) == 0)
                 or len(valid_consume_denials) > 0
                 or len(valid_a04_preconsume_denials) > 0
             )
         )
+        if admission_denial_verified and observed_denial_reason_code is not None:
+            cb_diag = diagnostic_code.strip() if isinstance(diagnostic_code, str) and diagnostic_code.strip() else None
+            if cb_diag is not None and cb_diag != observed_denial_reason_code:
+                self._channel_trusted = False
+                self.integrity_violations.append(
+                    f"ADMISSION_DENIAL_REASON_CODE_MISMATCH:observed={observed_denial_reason_code!r},callback={cb_diag!r}:decision={dec_key}"
+                )
         if len(valid_policy_denials) > 0 and (sd > 0 or rd > 0):
             self._channel_trusted = False
             self.integrity_violations.append(f"BUDGET_CONSUMED_AFTER_ADMISSION_DENIAL:decision={dec_key}")
 
-        # Filter cancel_events strictly to events bound to this task's trusted token identity
-        trusted_tok_id = id(self._trusted_cancel_token) if self._trusted_cancel_token is not None else None
+        # Filter cancel_events strictly to events bound to LOCKED_TOKEN for this task
+        trusted_tok_id = (
+            id(self._trusted_cancel_token)
+            if (self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN and self._trusted_cancel_token is not None)
+            else None
+        )
         trusted_cancel_events = [
             ce for ce in cancel_events
             if trusted_tok_id is not None and ce.get("token_id") == trusted_tok_id
@@ -2410,13 +2609,17 @@ class IndependentBudgetControllerObserver:
             "callback_claimed_cancelled": bool(cancelled),
             "read_cancelled_observed": bool(independent_cancel_verified),
             "independent_cancellation_verified": independent_cancel_verified,
-            "trusted_cancel_token_bound": self._trusted_cancel_token is not None,
+            "token_authority_state": self._token_authority_state,
+            "trusted_cancel_token_bound": self._token_authority_state == TOKEN_STATE_LOCKED_TOKEN,
             "trusted_cancel_token_id": trusted_tok_id,
             "cancellation_order": cancellation_order,
             "observed_cancel_events_count": len(trusted_cancel_events),
             "observed_cancel_sources": [ce["source"] for ce in trusted_cancel_events],
             "admission_denial_observed": admission_denial_verified,
             "admission_denial_verified": admission_denial_verified,
+            "observed_denial_reason_code": observed_denial_reason_code,
+            "admission_cm_binding_mode": admission_cm_binding_mode,
+            "operation_is_canonical": operation_is_canonical,
             "admission_calls_observed": len(admission_events),
             "admission_correlation_errors": list(admission_correlation_errors),
             "reader_class": primary_read["reader_class"] if primary_read is not None else None,
@@ -2822,18 +3025,14 @@ def create_production_budget_observer(
     *,
     session_max_age_sec: float = 300.0,
     context_manager: Any | None = None,
-    cancel_token: Any | None = None,
+    cancel_token: Any = _TOKEN_OMITTED,
 ) -> IndependentBudgetControllerObserver:
     """Authoritative A05 production factory creating a fresh IndependentBudgetControllerObserver for one A01 task run.
 
-    Guaranteed to:
-    - satisfy A01 `IndependentBudgetObserverProtocol` (attach_controller, on_model_decision,
-      on_retrieve_evidence_finished, finalize_observations);
-    - run in `PRODUCTION_RUNTIME_LIFECYCLE` mode with `is_test_only_probe=False`;
-    - independently observe A02 `consume_retrieve_evidence_step`, authorized A04
-      `ContextManager.retrieve_evidence` calls (with PEP 669 `PY_UNWIND` exception verification),
-      and authorized A01 `CooperativeCancellationToken` cancellation signals;
-    - register a single-use A05-owned `CompletedBudgetObservationSession` upon `finalize_observations(...)`.
+    Token authority 3-state semantics (IF02 Sec 2):
+    - `cancel_token` omitted (default `_TOKEN_OMITTED`) -> `UNBOUND` (backward-compatible; cannot certify cancellation).
+    - `cancel_token=None` -> `LOCKED_NONE` (explicit trusted absence; rejects any later non-None token).
+    - `cancel_token=<CooperativeCancellationToken>` -> `LOCKED_TOKEN` (exact `is` identity + single-task ownership).
     """
     return IndependentBudgetControllerObserver(
         context_manager=context_manager,

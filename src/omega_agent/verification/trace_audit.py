@@ -1159,6 +1159,29 @@ def audit_non_m_reg_context_events(
                             errors.append(
                                 f"CF07_BUDGET_ADMISSION_DENIED_MISSING_VERIFIED_PRODUCTION_DENIAL:{dec_key}"
                             )
+                        else:
+                            obs_reason = obs_r.get("observed_denial_reason_code")
+                            if isinstance(obs_reason, str) and obs_reason.strip():
+                                tr_diags = {
+                                    str(r.get("diagnostic_code")).strip()
+                                    for r in recs
+                                    if isinstance(r.get("diagnostic_code"), str) and str(r.get("diagnostic_code")).strip()
+                                }
+                                if tr_diags and any(td != obs_reason.strip() for td in tr_diags):
+                                    errors.append(
+                                        f"CF07_BUDGET_ADMISSION_REASON_CODE_DISAGREES_WITH_TRACE:{dec_key}:obs={obs_reason!r},trace={sorted(tr_diags)}"
+                                    )
+                    co_op = co.get("operation")
+                    if isinstance(co_op, str) and co_op.strip():
+                        tr_ops = {
+                            str(r.get("operation")).strip()
+                            for r in recs
+                            if isinstance(r.get("operation"), str) and str(r.get("operation")).strip()
+                        }
+                        if tr_ops and any(to != co_op.strip() for to in tr_ops):
+                            errors.append(
+                                f"CF07_BUDGET_OPERATION_DISAGREES_WITH_CONTROLLER:{dec_key}:ctrl={co_op!r},trace={sorted(tr_ops)}"
+                            )
                     co_cons = co.get("consumption_outcome")
                     if isinstance(co_cons, str) and co_cons:
                         if co_cons == "CONSUMED_THEN_CANCELLED" and any(

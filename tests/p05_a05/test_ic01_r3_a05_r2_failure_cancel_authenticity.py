@@ -500,6 +500,7 @@ class TestIC01R3A05R2FailureCancelAuthenticity(unittest.TestCase):
                     active_task_id=task.task_id, request_task_id="OTHER",
                     evidence_id="ev:OTHER:0001", requested_slice_bytes=64,
                     remaining_steps=5, max_input_bytes=32000, budget_controller=ctrl,
+                    context_manager=cm,
                 )
                 self.assertNotEqual(getattr(pol_dec, "decision", None), "ALLOW")
                 obs.on_retrieve_evidence_finished(

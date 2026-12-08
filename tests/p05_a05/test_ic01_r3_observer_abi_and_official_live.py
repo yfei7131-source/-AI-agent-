@@ -828,7 +828,7 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
             self.assertEqual(pol_dec.decision, "DENY")
             obs.on_retrieve_evidence_finished(
                 task_id="T-4P12", decision_id="d1_deny", read_succeeded=False, cancelled=False,
-                diagnostic_code="CROSS_TASK_EVIDENCE_DENIED",
+                diagnostic_code=pol_dec.reason_code,
             )
 
             # Phase 2: SUCCESS (real A02 debit steps 1->2, ret 0->1 + REAL A04 ContextManager.retrieve_evidence read!)
@@ -919,7 +919,7 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
             ])
 
             ccls = f"{type(ctrl).__module__}.{type(ctrl).__name__}"
-            b1 = _bo(task_id="T-4P12", decision_id="d1_deny", evidence_id="ev:OTHER:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="DENIED_BEFORE_CONSUMPTION", retrieval_outcome="ADMISSION_DENIED", diagnostic_code="CROSS_TASK_EVIDENCE_DENIED", controller_class=ccls)
+            b1 = _bo(task_id="T-4P12", decision_id="d1_deny", evidence_id="ev:OTHER:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="DENIED_BEFORE_CONSUMPTION", retrieval_outcome="ADMISSION_DENIED", diagnostic_code=pol_dec.reason_code, controller_class=ccls)
             b5 = _bo(task_id="T-4P12", decision_id="d5_success", evidence_id=rec_ev.evidence_id, operation="fetch_lines", sb=1, sa=2, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
             b3 = _bo(task_id="T-4P12", decision_id="d3_read_fail", evidence_id="ev:T-4P12:9999", operation="fetch_lines", sb=2, sa=3, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_BUT_READ_FAILED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="EVIDENCE_READ_IO_ERROR", controller_class=ccls)
             b4 = _bo(task_id="T-4P12", decision_id="d4_post_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=3, sa=4, rb=2, ra=3, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCELLED_POST_CONSUME", controller_class=ccls)
