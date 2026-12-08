@@ -1,0 +1,110 @@
+{
+  "schema": "OMEGA_AGENT_CENTRAL_ACCEPTANCE",
+  "work_package": "P05-IC01-R3-A05-R2",
+  "date": "2026-12-09",
+  "production_parent": "8869387fe16839195e77e694965f03136d4c5317",
+  "production_tree": "782b5d2caa56a90a20fe48fe91f8cb561c321e03",
+  "formal_progress_percent": 18,
+  "formal_stages": "3/10",
+  "p05_management_steps": "1/10",
+  "executor_verdict": "PASS_SCOPED",
+  "central_verdict": "REWORK",
+  "decisions": {
+    "DEC-19": "Accept five verified increments as controlled candidates; retain REWORK and 18%.",
+    "DEC-20": "Close NC-01..03 only and R3-R1-GPT-02 patch format scoped; preserve R3-GPT-02 CLOSED_SCOPED, R3-GPT-01 and CF-07.",
+    "DEC-21": "Register R3-R2-GPT-01 P0 token identity/cancellation attribution and R3-R2-GPT-02 P0 admission authenticity; preserve NC-04..06.",
+    "DEC-22": "A05-R3 only token identity/decision binding and actual admission denial evidence, necessary regression; BLOCKED and minimal permission request if fixed interfaces insufficient.",
+    "DEC-23": "A01 WAIT; no second joint candidate; separate cross-window approval if necessary.",
+    "DEC-24": "Append governance only, no main merge; PROMPT-QA-001 V1.0 and automatic ZIP/external SHA256/self-contained bundle."
+  },
+  "prior_central_tests": {
+    "python": "3.13.5",
+    "a05": "94/94",
+    "a04": "48/48",
+    "a01": "3/6",
+    "total": "145/148",
+    "a01_failure": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION",
+    "full_p05": "NOT_RUN",
+    "real_llm": "BLOCKED"
+  },
+  "prior_executor_tests": {
+    "windows_a05": {
+      "pass": 92,
+      "fail": 0,
+      "skip": 2
+    },
+    "wsl2_a05": {
+      "pass": 94,
+      "fail": 0,
+      "skip": 0
+    }
+  },
+  "increment": {
+    "additions": 1222,
+    "deletions": 107,
+    "files": {
+      "src/omega_agent/verification/budget_observer.py": "95d32d0888c9a9d6b1a9b7d7091d7078f923c4d9",
+      "src/omega_agent/verification/trace_audit.py": "a235f1f79a03eef287c21c237817f18ce31fe4b7",
+      "tests/p05_a05/test_ic01_r3_a05_r1_real_read_and_atomic_session.py": "d64b35ef6db8da695d0b783712dba8421804e97d",
+      "tests/p05_a05/test_ic01_r3_a05_r2_failure_cancel_authenticity.py": "41ba563162415af025070206521591c9e3b4f5b1",
+      "tests/p05_a05/test_ic01_r3_observer_abi_and_official_live.py": "4e1da105cefb234a5940fed31de81061d954c102"
+    }
+  },
+  "defects": {
+    "R3-GPT-01": "REWORK",
+    "R3-R1-GPT-01": "NC-01..03 CLOSED_SCOPED; remaining authenticity REWORK",
+    "R3-GPT-02": "CLOSED_SCOPED",
+    "R3-R1-GPT-02": "CLOSED_SCOPED",
+    "R3-R2-GPT-01": "P0 OPEN",
+    "R3-R2-GPT-02": "P0 OPEN"
+  },
+  "central_counterexamples": [
+    {
+      "id": "NC-04",
+      "mode": "unrelated_token_unbound",
+      "actual_task_token_cancelled": false,
+      "other_token_cancelled": true,
+      "official": true,
+      "valid": true,
+      "errors": [],
+      "defect": "R3-R2-GPT-01"
+    },
+    {
+      "id": "NC-05",
+      "mode": "unrelated_token_in_read_bound",
+      "actual_task_token_cancelled": false,
+      "other_token_cancelled": true,
+      "official": true,
+      "valid": true,
+      "errors": [],
+      "defect": "R3-R2-GPT-01"
+    },
+    {
+      "id": "NC-06",
+      "mode": "no_admission_call",
+      "authorized_read_calls_observed": 0,
+      "admission_denial_observed": false,
+      "official": true,
+      "valid": true,
+      "errors": [],
+      "defect": "R3-R2-GPT-02",
+      "also_reproduced_on": "2b367bce0bb49a40ce133682cea1d6f81c7acf9d"
+    }
+  ],
+  "evidence": {
+    "delivery_sha256": "642ea49c2af8b2c220e2abe6f507633e16b0b8c593c67a878f6c31d809b905e3",
+    "central_evidence_zip_sha256": "c2112ffc15247b0ff2f0cbf4fd58de2866f73376d90168db865ecf4b2f85bbc2",
+    "central_repro_blob": "ad654b935fe6d99ccda7837ca73031747022315d",
+    "central_repro_log_sha256": "32b928a9ee9b3257f0ceb3d2e4745efa770e2747874079ab93bda6e6dfb183e7",
+    "old_admission_log_sha256": "8b3bb18c6dabe5cb0bacdbc76ca8e13ef10f73a3ba84edc42954bcba48c3c22e",
+    "note": "Previous central test logs re-read; not rerun during governance synchronization. No independent expected external delivery hash. Parent remote complete tree enumeration unavailable in connector; local bundle tree previously verified."
+  },
+  "schedule": {
+    "A01": "WAIT",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "FIXED",
+    "A05": "AUTHORIZED_R3"
+  },
+  "inherit": "All earlier decisions, defects, gates and delivery requirements remain; no production claim, no main merge."
+}
