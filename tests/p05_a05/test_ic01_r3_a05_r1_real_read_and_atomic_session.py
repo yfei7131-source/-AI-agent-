@@ -560,22 +560,51 @@ class TestIC01R3A05R1RealReadAndAtomicSession(unittest.TestCase):
         """T06 & T07: Pre-consume cancel (UNCONSUMED, 0), post-consume cancel & real read fail (POST_CONSUMPTION_READ_FAILURE, 1)."""
         with tempfile.TemporaryDirectory(prefix="r3_r1_t06_t07_") as td:
             root = pathlib.Path(td)
+            # 1) Pre-consumption cancellation -> UNCONSUMED (delta=0) with ONE task-bound CooperativeCancellationToken
+            task_pre = _make_task("T06-PRE", root, max_steps=6)
+            cm_pre, eid_pre = _make_cm_with_doc(task_pre, root / "ev_pre")
+            ctrl_pre = TaskBudgetController.from_budget(task_pre.budget)
+            pre_cancel_tok = CooperativeCancellationToken()
+            obs_pre = create_production_budget_observer(context_manager=cm_pre, cancel_token=pre_cancel_tok)
+            obs_pre.attach_controller(task_id=task_pre.task_id, controller=ctrl_pre, resumed=False)
+            obs_pre.on_model_decision(task_id=task_pre.task_id, decision_id="d_pre_cancel", action="RETRIEVE_EVIDENCE", evidence_id=eid_pre, operation="fetch_lines")
+            pre_cancel_tok.cancel("TASK_CANCELLED")
+            obs_pre.on_retrieve_evidence_finished(task_id=task_pre.task_id, decision_id="d_pre_cancel", read_succeeded=False, cancelled=True, diagnostic_code="TASK_CANCELLED")
+            env_pre = obs_pre.finalize_observations(task_id=task_pre.task_id)
+            self.assertTrue(env_pre["channel_trusted"])
+            b1 = _bo_dict(task_id=task_pre.task_id, decision_id="d_pre_cancel", evidence_id=eid_pre, operation="fetch_lines", sb=0, sa=0, rb=0, ra=0, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="TASK_CANCELLED")
+            rep_pre = audit_non_m_reg_context_events(
+                events=[_state_ret_event(1, "CANCELLED", b1, step_consumed=False)],
+                task_id=task_pre.task_id, tool_outcomes=[],
+                independent_budget_observations=env_pre, require_independent_budget_observation=True,
+                budget_observation_session=obs_pre, expected_controller=ctrl_pre, expected_context_manager=cm_pre,
+            )
+            self.assertTrue(rep_pre["valid"], msg=f"T06 pre-cancel failed: {rep_pre['errors']}")
+            self.assertEqual(rep_pre["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
+            self.assertTrue(rep_pre["official_real_runtime_budget_verified"])
+
+            # 2) Post-consumption real read fail (T07) + post-consumption cancellation (T06) with ONE task-bound token
             task = _make_task("T06-T07", root, max_steps=6)
             cm, eid = _make_cm_with_doc(task, root / "ev")
             ctrl = TaskBudgetController.from_budget(task.budget)
-            obs = create_production_budget_observer(context_manager=cm)
+            cancel_tok = CooperativeCancellationToken()
+            obs = create_production_budget_observer(context_manager=cm, cancel_token=cancel_tok)
             obs.attach_controller(task_id=task.task_id, controller=ctrl, resumed=False)
 
-            # 1) Pre-consumption cancellation -> UNCONSUMED (delta=0) with REAL CooperativeCancellationToken evidence
-            pre_cancel_tok = CooperativeCancellationToken()
-            obs.on_model_decision(task_id=task.task_id, decision_id="d_pre_cancel", action="RETRIEVE_EVIDENCE", evidence_id=eid, operation="fetch_lines")
-            pre_cancel_tok.cancel("TASK_CANCELLED")
-            obs.on_retrieve_evidence_finished(task_id=task.task_id, decision_id="d_pre_cancel", read_succeeded=False, cancelled=True, diagnostic_code="TASK_CANCELLED")
-
-            # 2) Post-consumption cancellation during real A04 read -> POST_CONSUMPTION_READ_FAILURE (delta=1 preserved!)
-            cancel_tok = CooperativeCancellationToken()
-            obs.on_model_decision(task_id=task.task_id, decision_id="d_post_cancel", action="RETRIEVE_EVIDENCE", evidence_id=eid, operation="fetch_lines")
+            # T07: Post-consumption real A04 read failure (missing evidence, token not yet cancelled) -> POST_CONSUMPTION_READ_FAILURE (delta=1 preserved!)
+            obs.on_model_decision(task_id=task.task_id, decision_id="d_read_fail", action="RETRIEVE_EVIDENCE", evidence_id="ev:T06-T07:9999", operation="fetch_lines")
             ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 0->1, 0->1
+            with self.assertRaises(Exception):
+                cm.retrieve_evidence(
+                    "fetch_lines", "ev:T06-T07:9999", supports_context_packet=True, request_task_id=task.task_id,
+                    budget_controller=None, security_policy=None, require_budget_controller=False,
+                    max_bytes=256, start_line=1, end_line=2, cancel_token=cancel_tok, decision_id="d_read_fail", emit_trace=False,
+                )
+            obs.on_retrieve_evidence_finished(task_id=task.task_id, decision_id="d_read_fail", read_succeeded=False, cancelled=False, diagnostic_code="EVIDENCE_NOT_FOUND")
+
+            # T06: Post-consumption cancellation during real A04 read -> POST_CONSUMPTION_READ_FAILURE (delta=1 preserved!)
+            obs.on_model_decision(task_id=task.task_id, decision_id="d_post_cancel", action="RETRIEVE_EVIDENCE", evidence_id=eid, operation="fetch_lines")
+            ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 1->2, 1->2
             cancel_tok.cancel("USER_CANCEL_AFTER_CONSUME")
             with self.assertRaises(RetrieveEvidenceDeniedError):
                 cm.retrieve_evidence(
@@ -585,17 +614,6 @@ class TestIC01R3A05R1RealReadAndAtomicSession(unittest.TestCase):
                 )
             obs.on_retrieve_evidence_finished(task_id=task.task_id, decision_id="d_post_cancel", read_succeeded=False, cancelled=True, diagnostic_code="USER_CANCEL_AFTER_CONSUME")
 
-            # 3) T07: Post-consumption real A04 read failure (missing evidence) -> POST_CONSUMPTION_READ_FAILURE (delta=1 preserved!)
-            obs.on_model_decision(task_id=task.task_id, decision_id="d_read_fail", action="RETRIEVE_EVIDENCE", evidence_id="ev:T06-T07:9999", operation="fetch_lines")
-            ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 1->2, 1->2
-            with self.assertRaises(Exception):
-                cm.retrieve_evidence(
-                    "fetch_lines", "ev:T06-T07:9999", supports_context_packet=True, request_task_id=task.task_id,
-                    budget_controller=None, security_policy=None, require_budget_controller=False,
-                    max_bytes=256, start_line=1, end_line=2, decision_id="d_read_fail", emit_trace=False,
-                )
-            obs.on_retrieve_evidence_finished(task_id=task.task_id, decision_id="d_read_fail", read_succeeded=False, cancelled=False, diagnostic_code="EVIDENCE_NOT_FOUND")
-
             env = obs.finalize_observations(task_id=task.task_id)
             self.assertTrue(env["channel_trusted"])
             self.assertEqual(ctrl.steps_used, 2)
@@ -603,17 +621,15 @@ class TestIC01R3A05R1RealReadAndAtomicSession(unittest.TestCase):
             self.assertTrue(env["observed_read_by_decision"]["d_post_cancel"]["read_cancelled_observed"])
             self.assertFalse(env["observed_read_by_decision"]["d_read_fail"]["read_verified_succeeded"])
 
-            b1 = _bo_dict(task_id=task.task_id, decision_id="d_pre_cancel", evidence_id=eid, operation="fetch_lines", sb=0, sa=0, rb=0, ra=0, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="TASK_CANCELLED")
-            b2 = _bo_dict(task_id=task.task_id, decision_id="d_post_cancel", evidence_id=eid, operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCEL_AFTER_CONSUME")
-            b3 = _bo_dict(task_id=task.task_id, decision_id="d_read_fail", evidence_id="ev:T06-T07:9999", operation="fetch_lines", sb=1, sa=2, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_BUT_READ_FAILED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="EVIDENCE_NOT_FOUND")
+            b3 = _bo_dict(task_id=task.task_id, decision_id="d_read_fail", evidence_id="ev:T06-T07:9999", operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_BUT_READ_FAILED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="EVIDENCE_NOT_FOUND")
+            b2 = _bo_dict(task_id=task.task_id, decision_id="d_post_cancel", evidence_id=eid, operation="fetch_lines", sb=1, sa=2, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCEL_AFTER_CONSUME")
 
             rep = audit_non_m_reg_context_events(
                 events=[
-                    _state_ret_event(1, "CANCELLED", b1, step_consumed=False),
-                    _md_event(2, task.task_id, "d_post_cancel", "RETRIEVE_EVIDENCE", b2),
-                    _state_ret_event(3, "CANCELLED", b2, step_consumed=True),
-                    _md_event(4, task.task_id, "d_read_fail", "RETRIEVE_EVIDENCE", b3),
-                    _state_ret_event(5, "FAILED", b3, step_consumed=True),
+                    _md_event(1, task.task_id, "d_read_fail", "RETRIEVE_EVIDENCE", b3),
+                    _state_ret_event(2, "FAILED", b3, step_consumed=True),
+                    _md_event(3, task.task_id, "d_post_cancel", "RETRIEVE_EVIDENCE", b2),
+                    _state_ret_event(4, "CANCELLED", b2, step_consumed=True),
                 ],
                 task_id=task.task_id, tool_outcomes=[],
                 independent_budget_observations=env, require_independent_budget_observation=True,

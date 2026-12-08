@@ -1151,6 +1151,14 @@ def audit_non_m_reg_context_events(
                             errors.append(
                                 f"CF07_BUDGET_CANCELLED_RETRIEVAL_MISSING_INDEPENDENT_CANCELLATION:{dec_key}"
                             )
+                    if "ADMISSION_DENIED" in tr_phases_all or any(
+                        o in {"DENIED_BEFORE_CONSUMPTION", "ADMISSION_DENIED", "REJECTED_BEFORE_CONSUMPTION"}
+                        for o in tr_cons_outcomes
+                    ):
+                        if not isinstance(obs_r, dict) or not obs_r.get("admission_denial_verified"):
+                            errors.append(
+                                f"CF07_BUDGET_ADMISSION_DENIED_MISSING_VERIFIED_PRODUCTION_DENIAL:{dec_key}"
+                            )
                     co_cons = co.get("consumption_outcome")
                     if isinstance(co_cons, str) and co_cons:
                         if co_cons == "CONSUMED_THEN_CANCELLED" and any(

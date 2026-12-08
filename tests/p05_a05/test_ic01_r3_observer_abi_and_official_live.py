@@ -773,13 +773,17 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
     def test_c12_c13_all_four_phases_and_pre_post_consumption_cancellation_official_live(self) -> None:
         """CE #12 & #13: Full 4-method production ABI covering all 4 retrieval phases & pre/post-consume cancellation."""
         ctrl = _make_controller(max_steps=10)
-        obs = create_production_budget_observer()
+        from omega_agent.runtime.cancellation import CooperativeCancellationToken
+        from omega_agent.security.policy import SecurityPolicy
+
+        task_cancel_tok = CooperativeCancellationToken()
+        policy = SecurityPolicy()
+        obs = create_production_budget_observer(cancel_token=task_cancel_tok)
         obs.attach_controller(task_id="T-4P12", controller=ctrl, resumed=False)
 
         with tempfile.TemporaryDirectory(prefix="r3_c12_a04_") as td:
             from omega_agent.context.manager import ContextManager as RealA04ContextManager
             from omega_agent.context.models import TaskContract as RealA04TaskContract
-            from omega_agent.runtime.cancellation import CooperativeCancellationToken
 
             t_spec = TaskSpec(
                 task_id="T-4P12",
@@ -803,29 +807,56 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
             obs.on_model_decision(task_id="T-4P12", decision_id="d0_tool", action="TOOL_CALL")
             ctrl.steps_used += 1
 
-            # Phase 1: ADMISSION_DENIED (delta=0)
+            # Phase 1: ADMISSION_DENIED (delta=0) backed by REAL A02 SecurityPolicy denial
             obs.on_model_decision(
                 task_id="T-4P12", decision_id="d1_deny", action="RETRIEVE_EVIDENCE",
                 evidence_id="ev:OTHER:0001", operation="fetch_lines",
             )
+            pol_dec = policy.evaluate_retrieve_evidence_admission(
+                supports_context_packet=True,
+                context_manager_attached=True,
+                active_task_id="T-4P12",
+                request_task_id="OTHER",
+                evidence_id="ev:OTHER:0001",
+                requested_slice_bytes=64,
+                remaining_steps=9,
+                max_input_bytes=32000,
+                budget_controller=ctrl,
+                context_manager=cm,
+                cancel_token=task_cancel_tok,
+            )
+            self.assertEqual(pol_dec.decision, "DENY")
             obs.on_retrieve_evidence_finished(
                 task_id="T-4P12", decision_id="d1_deny", read_succeeded=False, cancelled=False,
                 diagnostic_code="CROSS_TASK_EVIDENCE_DENIED",
             )
 
-            # Phase 2: UNCONSUMED pre-consumption cancellation (delta=0) with REAL CooperativeCancellationToken
-            pre_tok = CooperativeCancellationToken()
+            # Phase 2: SUCCESS (real A02 debit steps 1->2, ret 0->1 + REAL A04 ContextManager.retrieve_evidence read!)
             obs.on_model_decision(
-                task_id="T-4P12", decision_id="d2_pre_cancel", action="RETRIEVE_EVIDENCE",
-                evidence_id="ev:T-4P12:0001", operation="fetch_lines",
+                task_id="T-4P12", decision_id="d5_success", action="RETRIEVE_EVIDENCE",
+                evidence_id=rec_ev.evidence_id, operation="fetch_lines",
             )
-            pre_tok.cancel("USER_CANCELLED_PRE_CONSUME")
+            ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)
+            sl = cm.retrieve_evidence(
+                "fetch_lines",
+                rec_ev.evidence_id,
+                supports_context_packet=True,
+                request_task_id="T-4P12",
+                budget_controller=None,
+                security_policy=None,
+                require_budget_controller=False,
+                max_bytes=256,
+                start_line=1,
+                end_line=2,
+                cancel_token=task_cancel_tok,
+                decision_id="d5_success",
+                emit_trace=False,
+            )
             obs.on_retrieve_evidence_finished(
-                task_id="T-4P12", decision_id="d2_pre_cancel", read_succeeded=False, cancelled=True,
-                diagnostic_code="USER_CANCELLED_PRE_CONSUME",
+                task_id="T-4P12", decision_id="d5_success", read_succeeded=True, cancelled=False,
             )
 
-            # Phase 3a: POST_CONSUMPTION_READ_FAILURE (real A04 read exception after real consume: steps 1->2, ret 0->1)
+            # Phase 3a: POST_CONSUMPTION_READ_FAILURE (real A04 read exception after real consume: steps 2->3, ret 1->2)
             obs.on_model_decision(
                 task_id="T-4P12", decision_id="d3_read_fail", action="RETRIEVE_EVIDENCE",
                 evidence_id="ev:T-4P12:9999", operation="fetch_lines",
@@ -843,6 +874,7 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
                     max_bytes=256,
                     start_line=1,
                     end_line=2,
+                    cancel_token=task_cancel_tok,
                     decision_id="d3_read_fail",
                     emit_trace=False,
                 )
@@ -851,41 +883,26 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
                 diagnostic_code="EVIDENCE_READ_IO_ERROR",
             )
 
-            # Phase 3b: Post-consumption cancellation (real CooperativeCancellationToken cancelled AFTER real consume: steps 2->3, ret 1->2)
-            post_tok = CooperativeCancellationToken()
+            # Phase 3b: Post-consumption cancellation (bound task_cancel_tok cancelled AFTER real consume: steps 3->4, ret 2->3)
             obs.on_model_decision(
                 task_id="T-4P12", decision_id="d4_post_cancel", action="RETRIEVE_EVIDENCE",
                 evidence_id="ev:T-4P12:0001", operation="fetch_lines",
             )
             ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)
-            post_tok.cancel("USER_CANCELLED_POST_CONSUME")
+            task_cancel_tok.cancel("USER_CANCELLED_POST_CONSUME")
             obs.on_retrieve_evidence_finished(
                 task_id="T-4P12", decision_id="d4_post_cancel", read_succeeded=False, cancelled=True,
                 diagnostic_code="USER_CANCELLED_POST_CONSUME",
             )
 
-            # Phase 4: SUCCESS (real A02 debit steps 3->4, ret 2->3 + REAL A04 ContextManager.retrieve_evidence read!)
+            # Phase 4: UNCONSUMED pre-consumption cancellation (delta=0, bound task_cancel_tok already cancelled)
             obs.on_model_decision(
-                task_id="T-4P12", decision_id="d5_success", action="RETRIEVE_EVIDENCE",
-                evidence_id=rec_ev.evidence_id, operation="fetch_lines",
-            )
-            ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)
-            sl = cm.retrieve_evidence(
-                "fetch_lines",
-                rec_ev.evidence_id,
-                supports_context_packet=True,
-                request_task_id="T-4P12",
-                budget_controller=None,
-                security_policy=None,
-                require_budget_controller=False,
-                max_bytes=256,
-                start_line=1,
-                end_line=2,
-                decision_id="d5_success",
-                emit_trace=False,
+                task_id="T-4P12", decision_id="d2_pre_cancel", action="RETRIEVE_EVIDENCE",
+                evidence_id="ev:T-4P12:0001", operation="fetch_lines",
             )
             obs.on_retrieve_evidence_finished(
-                task_id="T-4P12", decision_id="d5_success", read_succeeded=True, cancelled=False,
+                task_id="T-4P12", decision_id="d2_pre_cancel", read_succeeded=False, cancelled=True,
+                diagnostic_code="USER_CANCELLED_PRE_CONSUME",
             )
 
             env = obs.finalize_observations(task_id="T-4P12")
@@ -895,20 +912,20 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
             self.assertEqual(env["final_controller_state"], {"steps_used": 4, "retrieve_evidence_steps_used": 3})
             self.assertEqual([o["retrieval_outcome"] for o in env["observations"]], [
                 "ADMISSION_DENIED",
-                "UNCONSUMED",
-                "POST_CONSUMPTION_READ_FAILURE",
-                "POST_CONSUMPTION_READ_FAILURE",
                 "SUCCESS",
+                "POST_CONSUMPTION_READ_FAILURE",
+                "POST_CONSUMPTION_READ_FAILURE",
+                "UNCONSUMED",
             ])
 
             ccls = f"{type(ctrl).__module__}.{type(ctrl).__name__}"
             b1 = _bo(task_id="T-4P12", decision_id="d1_deny", evidence_id="ev:OTHER:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="DENIED_BEFORE_CONSUMPTION", retrieval_outcome="ADMISSION_DENIED", diagnostic_code="CROSS_TASK_EVIDENCE_DENIED", controller_class=ccls)
-            b2 = _bo(task_id="T-4P12", decision_id="d2_pre_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="USER_CANCELLED_PRE_CONSUME", controller_class=ccls)
-            b3 = _bo(task_id="T-4P12", decision_id="d3_read_fail", evidence_id="ev:T-4P12:9999", operation="fetch_lines", sb=1, sa=2, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_BUT_READ_FAILED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="EVIDENCE_READ_IO_ERROR", controller_class=ccls)
-            b4 = _bo(task_id="T-4P12", decision_id="d4_post_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=2, sa=3, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCELLED_POST_CONSUME", controller_class=ccls)
-            b5 = _bo(task_id="T-4P12", decision_id="d5_success", evidence_id=rec_ev.evidence_id, operation="fetch_lines", sb=3, sa=4, rb=2, ra=3, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            b5 = _bo(task_id="T-4P12", decision_id="d5_success", evidence_id=rec_ev.evidence_id, operation="fetch_lines", sb=1, sa=2, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            b3 = _bo(task_id="T-4P12", decision_id="d3_read_fail", evidence_id="ev:T-4P12:9999", operation="fetch_lines", sb=2, sa=3, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_BUT_READ_FAILED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="EVIDENCE_READ_IO_ERROR", controller_class=ccls)
+            b4 = _bo(task_id="T-4P12", decision_id="d4_post_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=3, sa=4, rb=2, ra=3, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCELLED_POST_CONSUME", controller_class=ccls)
+            b2 = _bo(task_id="T-4P12", decision_id="d2_pre_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=4, sa=4, rb=3, ra=3, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="USER_CANCELLED_PRE_CONSUME", controller_class=ccls)
 
-            ev5 = _ev_success(8, b5)
+            ev5 = _ev_success(3, b5)
             ev5["data"]["source_sha256"] = sl.source_sha256
             ev5["data"]["excerpt_sha256"] = sl.excerpt_sha256
             ev5["data"]["byte_length"] = sl.byte_count
@@ -917,13 +934,13 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
             events = [
                 _ev_md(0, "T-4P12", "d0_tool", "TOOL_CALL"),
                 _ev_state_ret(1, "FAILED", b1, step_consumed=False),
-                _ev_state_ret(2, "CANCELLED", b2, step_consumed=False),
-                _ev_md(3, "T-4P12", "d3_read_fail", "RETRIEVE_EVIDENCE", b3),
-                _ev_state_ret(4, "FAILED", b3, step_consumed=True),
-                _ev_md(5, "T-4P12", "d4_post_cancel", "RETRIEVE_EVIDENCE", b4),
-                _ev_state_ret(6, "CANCELLED", b4, step_consumed=True),
-                _ev_md(7, "T-4P12", "d5_success", "RETRIEVE_EVIDENCE", b5),
+                _ev_md(2, "T-4P12", "d5_success", "RETRIEVE_EVIDENCE", b5),
                 ev5,
+                _ev_md(4, "T-4P12", "d3_read_fail", "RETRIEVE_EVIDENCE", b3),
+                _ev_state_ret(5, "FAILED", b3, step_consumed=True),
+                _ev_md(6, "T-4P12", "d4_post_cancel", "RETRIEVE_EVIDENCE", b4),
+                _ev_state_ret(7, "CANCELLED", b4, step_consumed=True),
+                _ev_state_ret(8, "CANCELLED", b2, step_consumed=False),
             ]
             rep = audit_non_m_reg_context_events(
                 events=events,

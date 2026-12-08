@@ -333,44 +333,80 @@ class TestIC01R3A05R2FailureCancelAuthenticity(unittest.TestCase):
             cm, eid = _make_cm_with_doc(task, root / "ev")
             ctrl = TaskBudgetController.from_budget(task.budget)
 
-            # Positive: 3 distinct authorized cancellation orders in one session
-            with create_production_budget_observer(context_manager=cm) as obs:
-                obs.attach_controller(task_id=task.task_id, controller=ctrl, resumed=False)
-
-                # (a) Pre-consumption real cancel -> UNCONSUMED / CANCELLED_BEFORE_CONSUMPTION
-                tok_pre = CooperativeCancellationToken()
-                obs.on_model_decision(
-                    task_id=task.task_id, decision_id="d_pre", action="RETRIEVE_EVIDENCE",
-                    evidence_id=eid, operation="fetch_lines",
+            # Positive: 3 distinct authorized cancellation orders, each in its own task with ONE task-bound token
+            # (a) Pre-consumption real cancel -> UNCONSUMED / CANCELLED_BEFORE_CONSUMPTION
+            t_pre = _make_task("R2-CANCEL-PRE", root, max_steps=6)
+            cm_pre, eid_pre = _make_cm_with_doc(t_pre, root / "ev_pre")
+            ctrl_pre = TaskBudgetController.from_budget(t_pre.budget)
+            tok_pre = CooperativeCancellationToken()
+            with create_production_budget_observer(context_manager=cm_pre, cancel_token=tok_pre) as obs_pre:
+                obs_pre.attach_controller(task_id=t_pre.task_id, controller=ctrl_pre, resumed=False)
+                obs_pre.on_model_decision(
+                    task_id=t_pre.task_id, decision_id="d_pre", action="RETRIEVE_EVIDENCE",
+                    evidence_id=eid_pre, operation="fetch_lines",
                 )
                 tok_pre.cancel("USER_PRE_CANCEL")
-                obs.on_retrieve_evidence_finished(
-                    task_id=task.task_id, decision_id="d_pre", read_succeeded=False,
+                obs_pre.on_retrieve_evidence_finished(
+                    task_id=t_pre.task_id, decision_id="d_pre", read_succeeded=False,
                     cancelled=True, diagnostic_code="USER_PRE_CANCEL",
                 )
+                env_pre = obs_pre.finalize_observations(task_id=t_pre.task_id)
+            self.assertTrue(env_pre["channel_trusted"], msg=f"Violations: {env_pre['integrity_violations']}")
+            self.assertEqual(env_pre["observed_read_by_decision"]["d_pre"]["cancellation_order"], "PRE_CONSUMPTION")
+            b1 = _bo_dict(task_id=t_pre.task_id, decision_id="d_pre", evidence_id=eid_pre, operation="fetch_lines", sb=0, sa=0, rb=0, ra=0, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="USER_PRE_CANCEL")
+            rep_pre = audit_non_m_reg_context_events(
+                events=[_state_ret_event(1, "CANCELLED", b1, step_consumed=False)],
+                task_id=t_pre.task_id, tool_outcomes=[],
+                independent_budget_observations=env_pre, require_independent_budget_observation=True,
+                budget_observation_session=obs_pre, expected_controller=ctrl_pre, expected_context_manager=cm_pre,
+            )
+            self.assertTrue(rep_pre["valid"], msg=f"Pre-cancel failed: {rep_pre['errors']}")
+            self.assertEqual(rep_pre["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
 
-                # (b) Post-consumption real cancel before/during read -> POST_CONSUMPTION_READ_FAILURE / CONSUMED_THEN_CANCELLED
-                tok_post = CooperativeCancellationToken()
-                obs.on_model_decision(
-                    task_id=task.task_id, decision_id="d_post", action="RETRIEVE_EVIDENCE",
-                    evidence_id=eid, operation="fetch_lines",
+            # (b) Post-consumption real cancel before/during read -> POST_CONSUMPTION_READ_FAILURE / CONSUMED_THEN_CANCELLED
+            t_post = _make_task("R2-CANCEL-POST", root, max_steps=6)
+            cm_post, eid_post = _make_cm_with_doc(t_post, root / "ev_post")
+            ctrl_post = TaskBudgetController.from_budget(t_post.budget)
+            tok_post = CooperativeCancellationToken()
+            with create_production_budget_observer(context_manager=cm_post, cancel_token=tok_post) as obs_post:
+                obs_post.attach_controller(task_id=t_post.task_id, controller=ctrl_post, resumed=False)
+                obs_post.on_model_decision(
+                    task_id=t_post.task_id, decision_id="d_post", action="RETRIEVE_EVIDENCE",
+                    evidence_id=eid_post, operation="fetch_lines",
                 )
-                ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)
+                ctrl_post.consume_retrieve_evidence_step(requested_slice_bytes=64)
                 tok_post.cancel("USER_POST_CANCEL")
                 with self.assertRaises(RetrieveEvidenceDeniedError):
-                    cm.retrieve_evidence(
-                        "fetch_lines", eid, supports_context_packet=True, request_task_id=task.task_id,
+                    cm_post.retrieve_evidence(
+                        "fetch_lines", eid_post, supports_context_packet=True, request_task_id=t_post.task_id,
                         budget_controller=None, security_policy=None, require_budget_controller=False,
                         max_bytes=256, start_line=1, end_line=2, cancel_token=tok_post,
                         decision_id="d_post", emit_trace=False,
                     )
-                obs.on_retrieve_evidence_finished(
-                    task_id=task.task_id, decision_id="d_post", read_succeeded=False,
+                obs_post.on_retrieve_evidence_finished(
+                    task_id=t_post.task_id, decision_id="d_post", read_succeeded=False,
                     cancelled=True, diagnostic_code="USER_POST_CANCEL",
                 )
+                env_post = obs_post.finalize_observations(task_id=t_post.task_id)
+            self.assertTrue(env_post["channel_trusted"], msg=f"Violations: {env_post['integrity_violations']}")
+            self.assertEqual(env_post["observed_read_by_decision"]["d_post"]["cancellation_order"], "POST_CONSUMPTION_PRE_OR_DURING_READ")
+            b2 = _bo_dict(task_id=t_post.task_id, decision_id="d_post", evidence_id=eid_post, operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_POST_CANCEL")
+            rep_post = audit_non_m_reg_context_events(
+                events=[
+                    _md_event(1, t_post.task_id, "d_post", "RETRIEVE_EVIDENCE", b2),
+                    _state_ret_event(2, "CANCELLED", b2, step_consumed=True),
+                ],
+                task_id=t_post.task_id, tool_outcomes=[],
+                independent_budget_observations=env_post, require_independent_budget_observation=True,
+                budget_observation_session=obs_post, expected_controller=ctrl_post, expected_context_manager=cm_post,
+            )
+            self.assertTrue(rep_post["valid"], msg=f"Post-cancel failed: {rep_post['errors']}")
+            self.assertEqual(rep_post["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
 
-                # (c) Post-verified-read-success real cancel (Cat 08): read succeeds, THEN authorized token cancels!
-                tok_after_read = CooperativeCancellationToken()
+            # (c) Post-verified-read-success real cancel (Cat 08): read succeeds, THEN task-bound token cancels!
+            tok_after_read = CooperativeCancellationToken()
+            with create_production_budget_observer(context_manager=cm, cancel_token=tok_after_read) as obs:
+                obs.attach_controller(task_id=task.task_id, controller=ctrl, resumed=False)
                 obs.on_model_decision(
                     task_id=task.task_id, decision_id="d_after_read", action="RETRIEVE_EVIDENCE",
                     evidence_id=eid, operation="fetch_lines",
@@ -391,26 +427,19 @@ class TestIC01R3A05R2FailureCancelAuthenticity(unittest.TestCase):
                 env = obs.finalize_observations(task_id=task.task_id)
 
             self.assertTrue(env["channel_trusted"], msg=f"Violations: {env['integrity_violations']}")
-            self.assertEqual(env["observed_read_by_decision"]["d_pre"]["cancellation_order"], "PRE_CONSUMPTION")
-            self.assertEqual(env["observed_read_by_decision"]["d_post"]["cancellation_order"], "POST_CONSUMPTION_PRE_OR_DURING_READ")
             self.assertEqual(
                 env["observed_read_by_decision"]["d_after_read"]["cancellation_order"],
                 "POST_VERIFIED_READ_SUCCESS_AFTER_RETURN",
             )
             self.assertTrue(env["observed_read_by_decision"]["d_after_read"]["read_verified_succeeded"])
-            self.assertEqual(env["observations"][2]["consumption_outcome"], "CONSUMED_THEN_CANCELLED")
+            self.assertEqual(env["observations"][0]["consumption_outcome"], "CONSUMED_THEN_CANCELLED")
 
-            b1 = _bo_dict(task_id=task.task_id, decision_id="d_pre", evidence_id=eid, operation="fetch_lines", sb=0, sa=0, rb=0, ra=0, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="USER_PRE_CANCEL")
-            b2 = _bo_dict(task_id=task.task_id, decision_id="d_post", evidence_id=eid, operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_POST_CANCEL")
-            b3 = _bo_dict(task_id=task.task_id, decision_id="d_after_read", evidence_id=eid, operation="fetch_lines", sb=1, sa=2, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCEL_AFTER_VERIFIED_READ")
+            b3 = _bo_dict(task_id=task.task_id, decision_id="d_after_read", evidence_id=eid, operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCEL_AFTER_VERIFIED_READ")
 
             rep = audit_non_m_reg_context_events(
                 events=[
-                    _state_ret_event(1, "CANCELLED", b1, step_consumed=False),
-                    _md_event(2, task.task_id, "d_post", "RETRIEVE_EVIDENCE", b2),
-                    _state_ret_event(3, "CANCELLED", b2, step_consumed=True),
-                    _md_event(4, task.task_id, "d_after_read", "RETRIEVE_EVIDENCE", b3),
-                    _state_ret_event(5, "CANCELLED", b3, step_consumed=True),
+                    _md_event(1, task.task_id, "d_after_read", "RETRIEVE_EVIDENCE", b3),
+                    _state_ret_event(2, "CANCELLED", b3, step_consumed=True),
                 ],
                 task_id=task.task_id, tool_outcomes=[],
                 independent_budget_observations=env, require_independent_budget_observation=True,

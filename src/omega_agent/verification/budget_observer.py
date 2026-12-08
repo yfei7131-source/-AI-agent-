@@ -42,6 +42,7 @@ import sys
 import threading
 import time
 import uuid
+import weakref
 from typing import Any, Callable, Iterator
 
 from .constants import IN_PROCESS_OBSERVER_THREAT_MODEL
@@ -55,8 +56,11 @@ AUTHORIZED_A04_EVIDENCE_SLICE_MODULE: str = "omega_agent.context.models"
 AUTHORIZED_A04_EVIDENCE_SLICE_CLASS: str = "EvidenceSlice"
 AUTHORIZED_A01_CANCEL_TOKEN_MODULE: str = "omega_agent.runtime.cancellation"
 AUTHORIZED_A01_CANCEL_TOKEN_CLASS: str = "CooperativeCancellationToken"
+AUTHORIZED_A01_RUNTIME_MODULE: str = "omega_agent.runtime.engine"
+AUTHORIZED_A01_RUNTIME_CLASS: str = "AgentRuntime"
 AUTHORIZED_A02_SECURITY_POLICY_MODULE: str = "omega_agent.security.policy"
 AUTHORIZED_A02_SECURITY_POLICY_CLASS: str = "SecurityPolicy"
+AUTHORIZED_A02_POLICY_DECISION_CLASS: str = "PolicyDecision"
 
 SESSION_STATE_AVAILABLE: str = "AVAILABLE"
 SESSION_STATE_IN_FLIGHT: str = "IN_FLIGHT_OFFICIAL_AUDIT"
@@ -68,6 +72,8 @@ _SESSION_ISSUER_SENTINEL = object()
 _REGISTRY_LOCK = threading.Lock()
 _MONITORING_LOCK = threading.Lock()
 _SESSION_SEQ = 0
+# Maps id(token) -> (weakref.ref(token), task_id) to detect cross-task token reuse without preventing GC
+_TRUSTED_TOKEN_TASK_OWNERSHIP: dict[int, tuple[Any, str]] = {}
 
 
 def _is_strict_int(v: Any) -> bool:
@@ -283,6 +289,43 @@ def _is_authorized_security_policy(obj: Any) -> bool:
     if cls.__module__ != AUTHORIZED_A02_SECURITY_POLICY_MODULE or cls.__name__ != AUTHORIZED_A02_SECURITY_POLICY_CLASS:
         return False
     return callable(getattr(obj, "evaluate_retrieve_evidence_admission", None))
+
+
+def _is_authentic_policy_decision(obj: Any) -> bool:
+    """Verify obj is a real A02 PolicyDecision instance (not a fake tuple/dict/object)."""
+    if obj is None or isinstance(obj, (dict, tuple, list)):
+        return False
+    cls = type(obj)
+    if cls.__module__ != AUTHORIZED_A02_SECURITY_POLICY_MODULE or cls.__name__ != AUTHORIZED_A02_POLICY_DECISION_CLASS:
+        return False
+    dec = getattr(obj, "decision", None)
+    reason = getattr(obj, "reason_code", None)
+    return isinstance(dec, str) and dec in {"ALLOW", "DENY", "REQUIRE_APPROVAL"} and isinstance(reason, str) and bool(reason.strip())
+
+
+def _is_authorized_agent_runtime(obj: Any) -> bool:
+    if obj is None:
+        return False
+    cls = type(obj)
+    return cls.__module__ == AUTHORIZED_A01_RUNTIME_MODULE and cls.__name__ == AUTHORIZED_A01_RUNTIME_CLASS
+
+
+def _register_token_task_ownership(token: Any, task_id: str) -> str | None:
+    """Bind live CooperativeCancellationToken object to task_id; return error string if already owned by a different task."""
+    tid = id(token)
+    with _REGISTRY_LOCK:
+        prev = _TRUSTED_TOKEN_TASK_OWNERSHIP.get(tid)
+        if prev is not None:
+            prev_ref, prev_task = prev
+            live_obj = prev_ref() if callable(prev_ref) else None
+            if live_obj is token and prev_task != task_id:
+                return f"CROSS_TASK_CANCEL_TOKEN_REUSE:token_owned_by={prev_task!r},current_task={task_id!r}"
+        try:
+            wref = weakref.ref(token)
+        except TypeError:
+            wref = lambda _t=token: _t  # pragma: no cover
+        _TRUSTED_TOKEN_TASK_OWNERSHIP[tid] = (wref, task_id)
+    return None
 
 
 def _check_cancel_token_cancelled(token: Any) -> bool:
@@ -993,6 +1036,7 @@ class IndependentBudgetControllerObserver:
                     "cancel_token must be a real A01 omega_agent.runtime.cancellation.CooperativeCancellationToken instance"
                 )
             self._bound_cancel_token = cancel_token
+        self._trusted_cancel_token: Any | None = self._bound_cancel_token
 
         self.task_id: str | None = self._prebound_task_id
         self.controller: Any | None = self._prebound_controller
@@ -1026,6 +1070,7 @@ class IndependentBudgetControllerObserver:
 
         self._active_consume_stack: list[dict[str, Any]] = []
         self._active_read_stack: list[dict[str, Any]] = []
+        self._active_admission_stack: list[dict[str, Any]] = []
         self._last_consume_entry_pending_unwind: tuple[Any, dict[str, Any]] | None = None
         self._last_read_entry_pending_unwind: tuple[Any, dict[str, Any]] | None = None
         self._cancel_events: list[dict[str, Any]] = []
@@ -1085,7 +1130,45 @@ class IndependentBudgetControllerObserver:
             self._channel_trusted = False
             self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
             raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+        if self._trusted_cancel_token is not None and cancel_token is not self._trusted_cancel_token:
+            self._channel_trusted = False
+            self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+            raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+        if self.task_id is not None:
+            cross_err = _register_token_task_ownership(cancel_token, self.task_id)
+            if cross_err is not None:
+                self._channel_trusted = False
+                self.integrity_violations.append(cross_err)
+                raise RuntimeError(cross_err)
         self._bound_cancel_token = cancel_token
+        self._trusted_cancel_token = cancel_token
+
+    def _bind_or_verify_trusted_cancel_token(self, token: Any, *, source: str) -> tuple[bool, str | None]:
+        """Bind or verify a CooperativeCancellationToken against this task's single trusted token identity (R3-R2-GPT-01)."""
+        if token is None:
+            return False, None
+        if not _is_authorized_cancel_token(token):
+            self._channel_trusted = False
+            self.integrity_violations.append(
+                f"UNAUTHORIZED_CANCEL_TOKEN_CLASS:{source}:{type(token).__module__}.{type(token).__name__}"
+            )
+            return False, "UNAUTHORIZED_CANCEL_TOKEN_CLASS"
+        if self._trusted_cancel_token is not None:
+            if token is not self._trusted_cancel_token:
+                self._channel_trusted = False
+                self.integrity_violations.append(
+                    f"CANCEL_TOKEN_IDENTITY_MISMATCH:{source}:expected_id={id(self._trusted_cancel_token)},got_id={id(token)}"
+                )
+                return False, "CANCEL_TOKEN_IDENTITY_MISMATCH"
+            return True, None
+        if self.task_id is not None:
+            cross_err = _register_token_task_ownership(token, self.task_id)
+            if cross_err is not None:
+                self._channel_trusted = False
+                self.integrity_violations.append(f"{cross_err}:{source}")
+                return False, "CROSS_TASK_CANCEL_TOKEN_REUSE"
+        self._trusted_cancel_token = token
+        return True, None
 
     @property
     def active(self) -> bool:
@@ -1211,15 +1294,23 @@ class IndependentBudgetControllerObserver:
             entry["return_kind"] = f"EXCEPTION_UNWIND:{type(exc).__name__}"
             if entry["observed_error_code"] == "TASK_CANCELLED":
                 entry["cancelled_via_exception"] = True
-                entry["cancelled_at_return"] = True
-                self._record_cancel_event(
-                    {
-                        "source": "A04_TASK_CANCELLED_EXCEPTION",
-                        "token_id": None,
-                        "reason": "TASK_CANCELLED",
-                        "seq": entry["return_seq"],
-                    }
-                )
+                if (
+                    entry.get("cancel_token_matched_trusted")
+                    and self._trusted_cancel_token is not None
+                    and _check_cancel_token_cancelled(self._trusted_cancel_token)
+                ):
+                    entry["cancelled_at_return"] = True
+                    self._record_cancel_event(
+                        {
+                            "source": "A04_TASK_CANCELLED_EXCEPTION",
+                            "token_id": id(self._trusted_cancel_token),
+                            "reason": _read_cancel_token_reason(self._trusted_cancel_token),
+                            "seq": entry["return_seq"],
+                        }
+                    )
+                else:
+                    self._channel_trusted = False
+                    self.integrity_violations.append("UNATTRIBUTED_TASK_CANCELLED_EXCEPTION_WITHOUT_TRUSTED_TOKEN")
             return
         pending_consume = self._last_consume_entry_pending_unwind
         if pending_consume is not None and pending_consume[0] is code:
@@ -1230,14 +1321,40 @@ class IndependentBudgetControllerObserver:
             ec = getattr(exc, "error_code", None) or getattr(exc, "code", None)
             entry["observed_error_code"] = str(ec) if ec else None
             if entry["observed_error_code"] == "TASK_CANCELLED":
-                self._record_cancel_event(
-                    {
-                        "source": "A02_CONSUME_TASK_CANCELLED_EXCEPTION",
-                        "token_id": None,
-                        "reason": "TASK_CANCELLED",
-                        "seq": entry["return_seq"],
-                    }
-                )
+                if (
+                    entry.get("cancel_token_matched_trusted")
+                    and self._trusted_cancel_token is not None
+                    and _check_cancel_token_cancelled(self._trusted_cancel_token)
+                ):
+                    self._record_cancel_event(
+                        {
+                            "source": "A02_CONSUME_TASK_CANCELLED_EXCEPTION",
+                            "token_id": id(self._trusted_cancel_token),
+                            "reason": _read_cancel_token_reason(self._trusted_cancel_token),
+                            "seq": entry["return_seq"],
+                        }
+                    )
+                else:
+                    self._channel_trusted = False
+                    self.integrity_violations.append("UNATTRIBUTED_CONSUME_TASK_CANCELLED_EXCEPTION_WITHOUT_TRUSTED_TOKEN")
+
+    def _handle_runtime_run_profile_event(self, frame: Any, event: str) -> None:
+        if event != "call":
+            return
+        f_self = frame.f_locals.get("self")
+        if not _is_authorized_agent_runtime(f_self):
+            return
+        if not _frame_matches_bound_method(frame, f_self, "run"):
+            return
+        if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
+            return
+        task_arg = frame.f_locals.get("task")
+        run_task_id = getattr(task_arg, "task_id", None)
+        if self.task_id is not None and run_task_id != self.task_id:
+            return
+        cancel_tok = frame.f_locals.get("cancel_token")
+        if cancel_tok is not None:
+            self._bind_or_verify_trusted_cancel_token(cancel_tok, source="A01_AGENT_RUNTIME_RUN")
 
     def _handle_cancel_token_profile_event(self, frame: Any, event: str, arg: Any, *, method_name: str) -> None:
         if event != "return":
@@ -1249,7 +1366,8 @@ class IndependentBudgetControllerObserver:
             return
         if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
             return
-        if self._bound_cancel_token is not None and f_self is not self._bound_cancel_token:
+        # R3-R2-GPT-01 (closes NC-04): NEVER credit an unbound or unrelated CooperativeCancellationToken!
+        if self._trusted_cancel_token is None or f_self is not self._trusted_cancel_token:
             return
         if method_name == "cancel":
             if _check_cancel_token_cancelled(f_self):
@@ -1272,8 +1390,6 @@ class IndependentBudgetControllerObserver:
             )
 
     def _handle_admission_profile_event(self, frame: Any, event: str, arg: Any) -> None:
-        if event != "return":
-            return
         f_self = frame.f_locals.get("self")
         if not _is_authorized_security_policy(f_self):
             return
@@ -1281,34 +1397,82 @@ class IndependentBudgetControllerObserver:
             return
         if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
             return
-        decision_val = None
-        reason_code = None
-        if isinstance(arg, tuple) and len(arg) >= 2:
-            decision_val = "ALLOW" if bool(arg[0]) else "DENY"
-            reason_code = str(arg[1] or "")
-        elif hasattr(arg, "decision"):
-            decision_val = str(getattr(arg, "decision", ""))
-            reason_code = str(getattr(arg, "reason_code", ""))
-        seq = self._next_event_seq()
-        ev = {
-            "policy_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
-            "decision": decision_val,
-            "reason_code": reason_code,
-            "seq": seq,
-        }
-        self._admission_events.append(ev)
-        if self._active_retrieval_decision is not None:
-            self._active_retrieval_decision["admission_events"].append(ev)
-        cancel_tok = frame.f_locals.get("cancel_token")
-        if decision_val != "ALLOW" and (reason_code == "TASK_CANCELLED" or _check_cancel_token_cancelled(cancel_tok)):
-            self._record_cancel_event(
+        if event == "call":
+            loc = frame.f_locals
+            cancel_tok = loc.get("cancel_token")
+            tok_matched, _ = self._bind_or_verify_trusted_cancel_token(
+                cancel_tok, source="A02_SECURITY_POLICY_ADMISSION"
+            )
+            self._active_admission_stack.append(
                 {
-                    "source": "A02_ADMISSION_TASK_CANCELLED",
-                    "token_id": id(cancel_tok) if _is_authorized_cancel_token(cancel_tok) else None,
-                    "reason": reason_code or "TASK_CANCELLED",
-                    "seq": seq,
+                    "frame_id": id(frame),
+                    "call_seq": self._next_event_seq(),
+                    "policy_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
+                    "active_task_id": loc.get("active_task_id"),
+                    "request_task_id": loc.get("request_task_id"),
+                    "evidence_id": loc.get("evidence_id"),
+                    "budget_controller": loc.get("budget_controller"),
+                    "context_manager": loc.get("context_manager"),
+                    "cancel_token": cancel_tok if tok_matched else None,
+                    "cancel_token_matched_trusted": bool(tok_matched),
                 }
             )
+        elif event == "return":
+            if not self._active_admission_stack or self._active_admission_stack[-1]["frame_id"] != id(frame):
+                return
+            rec = self._active_admission_stack.pop()
+            authentic_pd = _is_authentic_policy_decision(arg)
+            decision_val = str(getattr(arg, "decision", "")) if authentic_pd else None
+            reason_code = str(getattr(arg, "reason_code", "")) if authentic_pd else None
+            seq = self._next_event_seq()
+            act = self._active_retrieval_decision
+            act_ev = act.get("evidence_id") if act is not None else None
+            cm_arg = rec["context_manager"]
+            # Check context_manager only when explicitly provided (not None and not SecurityPolicy's _UNSET sentinel)
+            cm_provided = cm_arg is not None and _is_authorized_a04_context_manager(cm_arg)
+            cm_matched = True
+            if self._bound_context_manager is not None and cm_provided:
+                cm_matched = cm_arg is self._bound_context_manager
+            ev = {
+                "policy_class": rec["policy_class"],
+                "authentic_policy_decision": authentic_pd,
+                "decision": decision_val,
+                "reason_code": reason_code,
+                "active_task_id": rec["active_task_id"],
+                "request_task_id": rec["request_task_id"],
+                "evidence_id": rec["evidence_id"],
+                "task_matched": (rec["active_task_id"] == self.task_id),
+                "controller_matched": (rec["budget_controller"] is self.controller),
+                "cm_matched": cm_matched,
+                "evidence_matched": (act_ev is None or rec["evidence_id"] == act_ev),
+                "cancel_token_matched_trusted": rec["cancel_token_matched_trusted"],
+                "call_seq": rec["call_seq"],
+                "seq": seq,
+            }
+            self._admission_events.append(ev)
+            if act is not None:
+                act["admission_events"].append(ev)
+            if (
+                authentic_pd
+                and decision_val != "ALLOW"
+                and (reason_code == "TASK_CANCELLED" or _check_cancel_token_cancelled(rec["cancel_token"]))
+            ):
+                if (
+                    rec["cancel_token_matched_trusted"]
+                    and self._trusted_cancel_token is not None
+                    and _check_cancel_token_cancelled(self._trusted_cancel_token)
+                ):
+                    self._record_cancel_event(
+                        {
+                            "source": "A02_ADMISSION_TASK_CANCELLED",
+                            "token_id": id(self._trusted_cancel_token),
+                            "reason": reason_code or _read_cancel_token_reason(self._trusted_cancel_token),
+                            "seq": seq,
+                        }
+                    )
+                else:
+                    self._channel_trusted = False
+                    self.integrity_violations.append("UNATTRIBUTED_ADMISSION_TASK_CANCELLED_WITHOUT_TRUSTED_TOKEN")
 
     def _handle_consume_profile_event(self, frame: Any, event: str, arg: Any) -> None:
         f_self = frame.f_locals.get("self")
@@ -1374,12 +1538,10 @@ class IndependentBudgetControllerObserver:
                     cur = cur.f_back
 
             cancel_tok = frame.f_locals.get("cancel_token")
-            if cancel_tok is not None and not _is_authorized_cancel_token(cancel_tok):
-                self._channel_trusted = False
-                self.integrity_violations.append(
-                    f"UNAUTHORIZED_CANCEL_TOKEN_CLASS:{type(cancel_tok).__module__}.{type(cancel_tok).__name__}"
-                )
-                cancel_tok = None
+            tok_matched, _ = self._bind_or_verify_trusted_cancel_token(
+                cancel_tok, source="A02_CONSUME_STEP"
+            )
+            eff_tok = cancel_tok if tok_matched else None
 
             self._active_consume_stack.append(
                 {
@@ -1390,8 +1552,9 @@ class IndependentBudgetControllerObserver:
                     "operation": op_name,
                     "steps_used_before": sb,
                     "retrieve_evidence_steps_before": rb,
-                    "cancel_token": cancel_tok,
-                    "cancelled_before_call": _check_cancel_token_cancelled(cancel_tok),
+                    "cancel_token": eff_tok,
+                    "cancel_token_matched_trusted": bool(tok_matched),
+                    "cancelled_before_call": _check_cancel_token_cancelled(eff_tok),
                     "caller": frame.f_back.f_code.co_name if frame.f_back is not None else "<root>",
                     "inside_tracked_decision": inside_tracked_decision,
                 }
@@ -1429,12 +1592,13 @@ class IndependentBudgetControllerObserver:
                 "exited_via_exception": False,
                 "observed_exception_type": None,
                 "observed_error_code": None,
+                "cancel_token_matched_trusted": bool(rec["cancel_token_matched_trusted"]),
                 "cancelled_before_call": bool(rec["cancelled_before_call"]),
                 "cancelled_at_return": bool(cancelled_after),
             }
             if arg is None:
                 self._last_consume_entry_pending_unwind = (frame.f_code, entry)
-            if rec["cancelled_before_call"] or cancelled_after:
+            if rec["cancel_token_matched_trusted"] and (rec["cancelled_before_call"] or cancelled_after):
                 self._record_cancel_event(
                     {
                         "source": "A02_CONSUME_CANCEL_TOKEN_CANCELLED",
@@ -1523,12 +1687,10 @@ class IndependentBudgetControllerObserver:
             read_eid = loc.get("evidence_id")
             read_dec_id = loc.get("decision_id")
             cancel_tok = loc.get("cancel_token")
-            if cancel_tok is not None and not _is_authorized_cancel_token(cancel_tok):
-                self._channel_trusted = False
-                self.integrity_violations.append(
-                    f"UNAUTHORIZED_CANCEL_TOKEN_CLASS:{type(cancel_tok).__module__}.{type(cancel_tok).__name__}"
-                )
-                cancel_tok = None
+            tok_matched, tok_err = self._bind_or_verify_trusted_cancel_token(
+                cancel_tok, source="A04_RETRIEVE_EVIDENCE"
+            )
+            eff_tok = cancel_tok if tok_matched else None
 
             if f_self not in self._observed_reader_objects:
                 self._observed_reader_objects.append(f_self)
@@ -1545,8 +1707,10 @@ class IndependentBudgetControllerObserver:
                     "operation": str(read_op) if isinstance(read_op, str) else None,
                     "evidence_id": str(read_eid) if isinstance(read_eid, str) else None,
                     "decision_id_arg": str(read_dec_id).strip() if isinstance(read_dec_id, str) and read_dec_id.strip() else None,
-                    "cancel_token": cancel_tok,
-                    "cancelled_before_call": _check_cancel_token_cancelled(cancel_tok),
+                    "cancel_token": eff_tok,
+                    "cancel_token_matched_trusted": bool(tok_matched),
+                    "cancel_token_error": tok_err,
+                    "cancelled_before_call": _check_cancel_token_cancelled(eff_tok),
                     "caller": frame.f_back.f_code.co_name if frame.f_back is not None else "<root>",
                 }
             )
@@ -1581,6 +1745,8 @@ class IndependentBudgetControllerObserver:
                 "read_succeeded_observed": bool(facts["read_succeeded_observed"]),
                 "exited_via_exception": False,
                 "cancelled_via_exception": False,
+                "cancel_token_matched_trusted": bool(rec["cancel_token_matched_trusted"]),
+                "cancel_token_error": rec["cancel_token_error"],
                 "return_kind": facts["return_kind"],
                 "slice_count": facts["slice_count"],
                 "observed_evidence_id": facts.get("evidence_id"),
@@ -1596,7 +1762,7 @@ class IndependentBudgetControllerObserver:
             if arg is None:
                 # Immediately followed by PEP 669 PY_UNWIND ONLY if this frame actually exited via exception!
                 self._last_read_entry_pending_unwind = (frame.f_code, entry)
-            if rec["cancelled_before_call"] or cancelled_after:
+            if rec["cancel_token_matched_trusted"] and (rec["cancelled_before_call"] or cancelled_after):
                 self._record_cancel_event(
                     {
                         "source": "A04_READ_CANCEL_TOKEN_CANCELLED",
@@ -1625,6 +1791,8 @@ class IndependentBudgetControllerObserver:
             self._handle_cancel_token_profile_event(frame, event, arg, method_name=fn_name)
         elif fn_name == "evaluate_retrieve_evidence_admission":
             self._handle_admission_profile_event(frame, event, arg)
+        elif fn_name == "run":
+            self._handle_runtime_run_profile_event(frame, event)
 
     # =========================================================================
     # Authoritative A01 IndependentBudgetObserverProtocol ABI (4 keyword-only methods)
@@ -1693,6 +1861,11 @@ class IndependentBudgetControllerObserver:
 
         self._session_mode = SESSION_MODE_PRODUCTION_LIFECYCLE
         self.task_id = task_id
+        if self._bound_cancel_token is not None:
+            cross_err = _register_token_task_ownership(self._bound_cancel_token, task_id)
+            if cross_err is not None:
+                self._channel_trusted = False
+                self.integrity_violations.append(cross_err)
         self.controller = controller
         self.controller_object_id = id(controller)
         self.controller_class = f"{type(controller).__module__}.{type(controller).__name__}"
@@ -1861,14 +2034,14 @@ class IndependentBudgetControllerObserver:
                 "OBSERVER_UNCOVERED_THREAD_BOUNDARY: on_retrieve_evidence_finished invoked on uncovered thread"
             )
 
-        if self._bound_cancel_token is not None and _check_cancel_token_cancelled(self._bound_cancel_token):
-            tok_id = id(self._bound_cancel_token)
+        if self._trusted_cancel_token is not None and _check_cancel_token_cancelled(self._trusted_cancel_token):
+            tok_id = id(self._trusted_cancel_token)
             if not any(ce.get("token_id") == tok_id for ce in act["cancel_events"]):
                 act["cancel_events"].append(
                     {
                         "source": "BOUND_CANCEL_TOKEN_CANCELLED_BY_FINISH",
                         "token_id": tok_id,
-                        "reason": _read_cancel_token_reason(self._bound_cancel_token),
+                        "reason": _read_cancel_token_reason(self._trusted_cancel_token),
                         "seq": self._next_event_seq(),
                     }
                 )
@@ -1907,7 +2080,11 @@ class IndependentBudgetControllerObserver:
                 read_correlation_errors.append(
                     f"READ_CROSS_TASK_CONTEXT_MANAGER:reader_task={rcall['reader_task_id']!r}!=task={task_id!r}"
                 )
-            if rcall["request_task_id"] is not None and rcall["request_task_id"] != task_id:
+            if (
+                rcall["request_task_id"] is not None
+                and rcall["request_task_id"] != task_id
+                and not (rcall["exited_via_exception"] and sd == 0 and rd == 0)
+            ):
                 read_correlation_errors.append(
                     f"READ_CROSS_TASK_REQUEST:request_task={rcall['request_task_id']!r}!=task={task_id!r}"
                 )
@@ -1923,6 +2100,8 @@ class IndependentBudgetControllerObserver:
                 read_correlation_errors.append(
                     f"READ_DECISION_ID_MISMATCH:arg={rcall['decision_id_arg']!r}!=decision={dec_key!r}"
                 )
+            if rcall.get("cancel_token_error"):
+                read_correlation_errors.append(str(rcall["cancel_token_error"]))
             if rcall["read_succeeded_observed"]:
                 obs_eid = rcall.get("observed_evidence_id")
                 if act["evidence_id"] is not None and obs_eid != act["evidence_id"]:
@@ -1959,9 +2138,72 @@ class IndependentBudgetControllerObserver:
         )
         primary_read = valid_succeeded_reads[0] if len(valid_succeeded_reads) == 1 else (read_calls[-1] if read_calls else None)
 
-        # Independent cancellation & ordering determination (R3-R1-GPT-01: NEVER trust bare `cancelled=True`!)
+        # Independent cancellation, admission & ordering determination (R3-R2-GPT-01 & R3-R2-GPT-02)
         independent_cancel_verified = False
         cancellation_order: str | None = None
+
+        # Evaluate independently observed A02/A04 admission checks for this decision (R3-R2-GPT-02)
+        admission_correlation_errors: list[str] = []
+        valid_policy_denials: list[dict[str, Any]] = []
+        valid_policy_allows: list[dict[str, Any]] = []
+        for aev in admission_events:
+            if not aev.get("authentic_policy_decision"):
+                admission_correlation_errors.append("ADMISSION_NON_AUTHENTIC_POLICY_DECISION")
+                continue
+            if not aev.get("task_matched"):
+                admission_correlation_errors.append(
+                    f"ADMISSION_TASK_MISMATCH:active_task={aev.get('active_task_id')!r}!=task={task_id!r}"
+                )
+            if not aev.get("controller_matched"):
+                admission_correlation_errors.append("ADMISSION_CONTROLLER_IDENTITY_MISMATCH")
+            if not aev.get("cm_matched"):
+                admission_correlation_errors.append("ADMISSION_CONTEXT_MANAGER_IDENTITY_MISMATCH")
+            if not aev.get("evidence_matched"):
+                admission_correlation_errors.append(
+                    f"ADMISSION_EVIDENCE_ID_MISMATCH:arg={aev.get('evidence_id')!r}!=decision={act['evidence_id']!r}"
+                )
+            if aev.get("task_matched") and aev.get("controller_matched") and aev.get("cm_matched") and aev.get("evidence_matched"):
+                if aev.get("decision") == "DENY" and aev.get("reason_code") != "TASK_CANCELLED":
+                    valid_policy_denials.append(aev)
+                elif aev.get("decision") == "ALLOW":
+                    valid_policy_allows.append(aev)
+
+        if admission_correlation_errors:
+            self._channel_trusted = False
+            for aerr in admission_correlation_errors:
+                self.integrity_violations.append(f"{aerr}:decision={dec_key}")
+
+        valid_consume_denials = [
+            c for c in calls
+            if c.get("exited_via_exception") and c.get("observed_error_code") != "TASK_CANCELLED"
+            and c.get("steps_used_delta") == 0 and c.get("retrieve_evidence_steps_delta") == 0
+        ]
+        valid_a04_preconsume_denials = [
+            rc for rc in read_calls
+            if rc.get("exited_via_exception")
+            and rc.get("observed_error_code") != "TASK_CANCELLED"
+            and not rc.get("cancelled_via_exception")
+            and len(read_correlation_errors) == 0
+        ]
+        admission_denial_verified = (
+            (sd == 0 and rd == 0)
+            and (len(admission_correlation_errors) == 0)
+            and (
+                (len(valid_policy_denials) > 0 and len(valid_policy_allows) == 0)
+                or len(valid_consume_denials) > 0
+                or len(valid_a04_preconsume_denials) > 0
+            )
+        )
+        if len(valid_policy_denials) > 0 and (sd > 0 or rd > 0):
+            self._channel_trusted = False
+            self.integrity_violations.append(f"BUDGET_CONSUMED_AFTER_ADMISSION_DENIAL:decision={dec_key}")
+
+        # Filter cancel_events strictly to events bound to this task's trusted token identity
+        trusted_tok_id = id(self._trusted_cancel_token) if self._trusted_cancel_token is not None else None
+        trusted_cancel_events = [
+            ce for ce in cancel_events
+            if trusted_tok_id is not None and ce.get("token_id") == trusted_tok_id
+        ]
 
         # Independently determine retrieval phase & consumption facts from verified production evidence ONLY
         if not call_chain_matched:
@@ -1971,7 +2213,7 @@ class IndependentBudgetControllerObserver:
         elif sd == 1 and rd == 1:
             consumption_attempted = True
             consume_ret_seq = calls[0]["return_seq"] if calls else act["start_seq"]
-            post_consume_cancel_events = [ce for ce in cancel_events if ce["seq"] >= consume_ret_seq]
+            post_consume_cancel_events = [ce for ce in trusted_cancel_events if ce["seq"] >= consume_ret_seq]
             post_consume_cancel_verified = len(post_consume_cancel_events) > 0
 
             if read_actually_succeeded:
@@ -2100,7 +2342,7 @@ class IndependentBudgetControllerObserver:
                         )
         elif sd == 0 and rd == 0:
             consumption_attempted = len(calls) > 0
-            pre_consume_cancel_verified = len(cancel_events) > 0
+            pre_consume_cancel_verified = len(trusted_cancel_events) > 0
             if len(valid_succeeded_reads) > 0:
                 phase = "ANOMALOUS_CONSUMPTION"
                 consumption_outcome = "UNBILLED_REAL_READ_WITHOUT_CONSUMPTION"
@@ -2114,7 +2356,7 @@ class IndependentBudgetControllerObserver:
                     f"CALLBACK_CLAIMED_SUCCESS_WITH_ZERO_CONSUMPTION:decision={dec_key}"
                 )
             elif pre_consume_cancel_verified:
-                # Category D: Pre-consumption cancellation independently verified
+                # Category D: Pre-consumption cancellation independently verified on trusted task token
                 independent_cancel_verified = True
                 cancellation_order = "PRE_CONSUMPTION"
                 phase = "UNCONSUMED"
@@ -2125,19 +2367,32 @@ class IndependentBudgetControllerObserver:
                         f"CALLBACK_OMITTED_INDEPENDENT_CANCELLATION:decision={dec_key}"
                     )
             elif cancelled:
-                # Bare cancelled=True before consumption WITHOUT independent cancellation evidence!
+                # Bare cancelled=True before consumption WITHOUT trusted task token cancellation evidence!
                 phase = "UNVERIFIED_CANCELLATION_CLAIM"
                 consumption_outcome = "UNVERIFIED_PRE_CONSUMPTION_CANCELLATION"
                 self._channel_trusted = False
                 self.integrity_violations.append(
                     f"CALLBACK_CLAIMED_CANCELLED_WITHOUT_INDEPENDENT_CANCELLATION_EVIDENCE:decision={dec_key}"
                 )
-            else:
-                # Category F: Genuine admission denial (or pre-consumption budget exhaustion with delta=0)
+            elif admission_denial_verified:
+                # Category F: Genuine production admission denial verified via real A02 SecurityPolicy / controller / A04 check!
                 phase = "ADMISSION_DENIED"
                 consumption_outcome = (
-                    "BUDGET_EXHAUSTED_BEFORE_CONSUMPTION" if len(calls) > 0 else "DENIED_BEFORE_CONSUMPTION"
+                    "BUDGET_EXHAUSTED_BEFORE_CONSUMPTION" if len(valid_consume_denials) > 0 else "DENIED_BEFORE_CONSUMPTION"
                 )
+            else:
+                # NC-06 (R3-R2-GPT-02): Zero debit + zero read + callback denial WITHOUT real admission denial evidence!
+                phase = "UNVERIFIED_MISSING_ADMISSION_DENIAL"
+                consumption_outcome = "UNVERIFIED_DENIAL_WITHOUT_ADMISSION_EVIDENCE"
+                self._channel_trusted = False
+                if valid_policy_allows:
+                    self.integrity_violations.append(
+                        f"CALLBACK_CLAIMED_ADMISSION_DENIED_DESPITE_POLICY_ALLOW:decision={dec_key}"
+                    )
+                else:
+                    self.integrity_violations.append(
+                        f"CALLBACK_CLAIMED_ADMISSION_DENIED_WITHOUT_REAL_ADMISSION_CHECK:decision={dec_key}"
+                    )
         else:
             phase = "ANOMALOUS_CONSUMPTION"
             consumption_outcome = "ANOMALOUS_PARTIAL_OR_MULTIPLE_CONSUMPTION"
@@ -2153,12 +2408,17 @@ class IndependentBudgetControllerObserver:
             "exited_via_exception": bool(primary_read["exited_via_exception"]) if primary_read is not None else False,
             "callback_claimed_read_succeeded": bool(read_succeeded),
             "callback_claimed_cancelled": bool(cancelled),
-            "read_cancelled_observed": bool(any_read_cancelled or independent_cancel_verified),
+            "read_cancelled_observed": bool(independent_cancel_verified),
             "independent_cancellation_verified": independent_cancel_verified,
+            "trusted_cancel_token_bound": self._trusted_cancel_token is not None,
+            "trusted_cancel_token_id": trusted_tok_id,
             "cancellation_order": cancellation_order,
-            "observed_cancel_events_count": len(cancel_events),
-            "observed_cancel_sources": [ce["source"] for ce in cancel_events],
-            "admission_denial_observed": any(ae.get("decision") != "ALLOW" for ae in admission_events),
+            "observed_cancel_events_count": len(trusted_cancel_events),
+            "observed_cancel_sources": [ce["source"] for ce in trusted_cancel_events],
+            "admission_denial_observed": admission_denial_verified,
+            "admission_denial_verified": admission_denial_verified,
+            "admission_calls_observed": len(admission_events),
+            "admission_correlation_errors": list(admission_correlation_errors),
             "reader_class": primary_read["reader_class"] if primary_read is not None else None,
             "reader_object_id": primary_read["reader_object_id"] if primary_read is not None else None,
             "reader_task_id": primary_read["reader_task_id"] if primary_read is not None else None,
@@ -2285,6 +2545,7 @@ class IndependentBudgetControllerObserver:
         self._active_retrieval_decision = None
         self._active_consume_stack.clear()
         self._active_read_stack.clear()
+        self._active_admission_stack.clear()
         if not self._finalized:
             self._aborted = True
             self._abort_reason = reason
