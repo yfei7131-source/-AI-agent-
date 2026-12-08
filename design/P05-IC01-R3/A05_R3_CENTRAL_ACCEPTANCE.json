@@ -1,0 +1,106 @@
+{
+  "schema": "OMEGA_AGENT_CENTRAL_ACCEPTANCE",
+  "date": "2026-12-09",
+  "work_package": "P05-IC01-R3-A05-R3",
+  "production_parent": "6357fb2107f6db62448ed217972414ca2898852b",
+  "production_tree": "22b7f697eec0a245a9921cead6b06d3355ff79a9",
+  "previous_governance": "162f2672f83fa8e16d9b287319167ae91df2a54e",
+  "formal_progress_percent": 18,
+  "formal_stages": "3/10",
+  "p05_management_steps": "1/10",
+  "executor": "PASS_SCOPED",
+  "central": "REWORK",
+  "approved": [
+    "DEC-25: retain six authorized deltas, no merge",
+    "DEC-26: NC-04–06 CLOSED_SCOPED; NC-01–03 regression retained; no broad gate closure",
+    "DEC-27: register R3-R3-GPT-01/02 P0 and NC-07–10",
+    "DEC-28: A01/A05 read-only interface coordination; no production modifications",
+    "DEC-29: A01 formal integration WAIT; no wave2 or public ABI/main changes",
+    "DEC-30: independent governance sync, PROMPT-QA-001 and ZIP/offline delivery"
+  ],
+  "delivery": {
+    "sha256": "43eb26d021cf7bc12901e0cd72317572205b6c8e1cb62dbf6f06f03d99270531",
+    "independent_expected_hash": "NOT_PROVIDED",
+    "files": 28,
+    "crc": "PASS",
+    "index": "26/26",
+    "sha256sums": "27/27",
+    "bundle": "PASS",
+    "fsck": "PASS",
+    "patch_tree": "PASS",
+    "parent_files_offline": 842,
+    "candidate_files_offline": 843,
+    "remote_full_tree": "NOT_ENUMERATED"
+  },
+  "deltas": {
+    "added_lines": 859,
+    "deleted_lines": 188,
+    "modified": 5,
+    "added": 1,
+    "deleted": 0,
+    "blobs": {
+      "src/omega_agent/verification/budget_observer.py": "17fddb63d76641b90b685af7008ec02e8488ba0e",
+      "src/omega_agent/verification/trace_audit.py": "5a50f41fe37737cb3b8937cd8f5546ffae606ba7",
+      "tests/p05_a05/test_ic01_r3_a05_r1_real_read_and_atomic_session.py": "404a423b57e1debdf17617b65e98d070359a1a19",
+      "tests/p05_a05/test_ic01_r3_a05_r2_failure_cancel_authenticity.py": "571605233f8f60d0c20c44353e730e1b5251df9e",
+      "tests/p05_a05/test_ic01_r3_a05_r3_token_binding_and_admission_authenticity.py": "28f1b171e5c7a12384da34f685284a116d536a31",
+      "tests/p05_a05/test_ic01_r3_observer_abi_and_official_live.py": "36daa72f52fbf2648535c750d6ee13562d4fdc52"
+    }
+  },
+  "central_tests": {
+    "python": "3.13.5",
+    "passed": 149,
+    "failed": 3,
+    "skipped": 0,
+    "subtests_passed": 34,
+    "a05": "98/98",
+    "a04": "48/48",
+    "a01": "3/6",
+    "a01_failure": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION",
+    "old_counterexamples": "6/6 rejected",
+    "new_counterexamples": "0/4 rejected",
+    "full_p05": "NOT_RUN",
+    "layer2": "BLOCKED"
+  },
+  "defects": {
+    "R3-GPT-01": "REWORK",
+    "R3-GPT-02": "CLOSED_SCOPED",
+    "R3-R1-GPT-01": "NC-01–03 CLOSED_SCOPED; broader authenticity REWORK",
+    "R3-R1-GPT-02": "CLOSED_SCOPED",
+    "R3-R2-GPT-01": "NC-04/05 CLOSED_SCOPED; overall REWORK",
+    "R3-R2-GPT-02": "NC-06 CLOSED_SCOPED; overall REWORK",
+    "R3-R3-GPT-01": {
+      "priority": "P0",
+      "status": "OPEN",
+      "NC07": "unrelated_prebind: unrelated genuine admission binds token before current decision; real token uncancelled, other cancelled"
+    },
+    "R3-R3-GPT-02": {
+      "priority": "P0",
+      "status": "OPEN",
+      "NC08": "missing_context",
+      "NC09": "wrong_reason",
+      "NC10": "invalid_operation"
+    }
+  },
+  "new_counterexample_actual": {
+    "official": true,
+    "valid": true,
+    "errors": [],
+    "scope": "budget audit subcriterion only, not full runtime exploit"
+  },
+  "evidence": {
+    "zip": "OMEGA_AGENT_A05_R3_CENTRAL_EVIDENCE.zip",
+    "sha256": "e71456237f2c7f4d15724b7ba1f1db5027c803d3cae4eab84afe952b358e2442",
+    "repro_blob": "649e96f67a444c1a2b20069db3186ba7c64861fc",
+    "repro_sha256": "a05bc6ec7c39bb06cde065c171b45d13cb731aabc9e0aca2dd81ebddcf761ccc",
+    "log_sha256": "f339658a23e295873e29704b78002e53524743326c756b84bd71562354c36c8e"
+  },
+  "dispatch": {
+    "A01": "READ_ONLY_RESEARCH; formal integration WAIT",
+    "A05": "READ_ONLY_RESEARCH",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED/FIXED"
+  },
+  "inherit": "All DEC-01–24 and residual gates; no production changes, no wave2, no main write; retain historical evidence; no claim of full runtime/L2 validation"
+}
