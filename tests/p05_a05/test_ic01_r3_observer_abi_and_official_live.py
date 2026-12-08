@@ -822,158 +822,239 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
             diagnostic_code="USER_CANCELLED_POST_CONSUME",
         )
 
-        # Phase 4: SUCCESS (steps 3->4, ret 2->3)
-        obs.on_model_decision(
-            task_id="T-4P12", decision_id="d5_success", action="RETRIEVE_EVIDENCE",
-            evidence_id="ev:T-4P12:0001", operation="fetch_lines",
-        )
-        ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)
-        obs.on_retrieve_evidence_finished(
-            task_id="T-4P12", decision_id="d5_success", read_succeeded=True, cancelled=False,
-        )
+        # Phase 4: SUCCESS (real A02 debit steps 3->4, ret 2->3 + REAL A04 ContextManager.retrieve_evidence read!)
+        with tempfile.TemporaryDirectory(prefix="r3_c12_a04_") as td:
+            from omega_agent.context.manager import ContextManager as RealA04ContextManager
+            from omega_agent.context.models import TaskContract as RealA04TaskContract
 
-        env = obs.finalize_observations(task_id="T-4P12")
-        self.assertTrue(env["channel_trusted"])
-        self.assertTrue(env["call_chain_complete"])
-        self.assertEqual(env["initial_controller_state"], {"steps_used": 0, "retrieve_evidence_steps_used": 0})
-        self.assertEqual(env["final_controller_state"], {"steps_used": 4, "retrieve_evidence_steps_used": 3})
-        self.assertEqual([o["retrieval_outcome"] for o in env["observations"]], [
-            "ADMISSION_DENIED",
-            "UNCONSUMED",
-            "POST_CONSUMPTION_READ_FAILURE",
-            "POST_CONSUMPTION_READ_FAILURE",
-            "SUCCESS",
-        ])
+            t_spec = TaskSpec(
+                task_id="T-4P12",
+                title="T-4P12 real A04 read",
+                category="C3_EVIDENCE_AUDIT",
+                split="dev_public",
+                risk_tier=RiskTier.R0_READONLY,
+                goal="4-phase real read",
+                constraints=[],
+                allowed_tools=["read_file"],
+                sandbox_root=td,
+                sandbox_mount_mode="READ_ONLY",
+                budget=Budget(max_steps=10, timeout_sec=60),
+            )
+            cm = RealA04ContextManager(RealA04TaskContract.from_task_spec(t_spec), pathlib.Path(td) / "ev")
+            rec_ev, _ = cm.evidence_store.put_raw(
+                step=1, call_id="c_4p12", tool_name="read_file", source_ref="doc.txt", payload="line1\nline2\nline3\n"
+            )
+            obs.on_model_decision(
+                task_id="T-4P12", decision_id="d5_success", action="RETRIEVE_EVIDENCE",
+                evidence_id=rec_ev.evidence_id, operation="fetch_lines",
+            )
+            ctrl.consume_retrieve_evidence_step(requested_slice_bytes=64)
+            sl = cm.retrieve_evidence(
+                "fetch_lines",
+                rec_ev.evidence_id,
+                supports_context_packet=True,
+                request_task_id="T-4P12",
+                budget_controller=None,
+                security_policy=None,
+                require_budget_controller=False,
+                max_bytes=256,
+                start_line=1,
+                end_line=2,
+                decision_id="d5_success",
+                emit_trace=False,
+            )
+            obs.on_retrieve_evidence_finished(
+                task_id="T-4P12", decision_id="d5_success", read_succeeded=True, cancelled=False,
+            )
 
-        ccls = f"{type(ctrl).__module__}.{type(ctrl).__name__}"
-        b1 = _bo(task_id="T-4P12", decision_id="d1_deny", evidence_id="ev:OTHER:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="DENIED_BEFORE_CONSUMPTION", retrieval_outcome="ADMISSION_DENIED", diagnostic_code="CROSS_TASK_EVIDENCE_DENIED", controller_class=ccls)
-        b2 = _bo(task_id="T-4P12", decision_id="d2_pre_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="USER_CANCELLED_PRE_CONSUME", controller_class=ccls)
-        b3 = _bo(task_id="T-4P12", decision_id="d3_read_fail", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=1, sa=2, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_BUT_READ_FAILED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="EVIDENCE_READ_IO_ERROR", controller_class=ccls)
-        b4 = _bo(task_id="T-4P12", decision_id="d4_post_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=2, sa=3, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCELLED_POST_CONSUME", controller_class=ccls)
-        b5 = _bo(task_id="T-4P12", decision_id="d5_success", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=3, sa=4, rb=2, ra=3, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            env = obs.finalize_observations(task_id="T-4P12")
+            self.assertTrue(env["channel_trusted"])
+            self.assertTrue(env["call_chain_complete"])
+            self.assertEqual(env["initial_controller_state"], {"steps_used": 0, "retrieve_evidence_steps_used": 0})
+            self.assertEqual(env["final_controller_state"], {"steps_used": 4, "retrieve_evidence_steps_used": 3})
+            self.assertEqual([o["retrieval_outcome"] for o in env["observations"]], [
+                "ADMISSION_DENIED",
+                "UNCONSUMED",
+                "POST_CONSUMPTION_READ_FAILURE",
+                "POST_CONSUMPTION_READ_FAILURE",
+                "SUCCESS",
+            ])
 
-        events = [
-            _ev_md(0, "T-4P12", "d0_tool", "TOOL_CALL"),
-            _ev_state_ret(1, "FAILED", b1, step_consumed=False),
-            _ev_state_ret(2, "CANCELLED", b2, step_consumed=False),
-            _ev_md(3, "T-4P12", "d3_read_fail", "RETRIEVE_EVIDENCE", b3),
-            _ev_state_ret(4, "FAILED", b3, step_consumed=True),
-            _ev_md(5, "T-4P12", "d4_post_cancel", "RETRIEVE_EVIDENCE", b4),
-            _ev_state_ret(6, "CANCELLED", b4, step_consumed=True),
-            _ev_md(7, "T-4P12", "d5_success", "RETRIEVE_EVIDENCE", b5),
-            _ev_success(8, b5),
-        ]
-        rep = audit_non_m_reg_context_events(
-            events=events,
-            task_id="T-4P12",
-            tool_outcomes=[],
-            independent_budget_observations=env,
-            require_independent_budget_observation=True,
-            budget_observation_session=obs,
-            expected_controller=ctrl,
-        )
-        self.assertTrue(rep["valid"], msg=f"4-phase OFFICIAL_LIVE audit failed: {rep['errors']}")
-        self.assertEqual(rep["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
-        self.assertTrue(rep["real_budget_evidence_verified"])
-        self.assertTrue(rep["official_real_runtime_budget_verified"])
-        self.assertEqual(rep["budget_verification_status"], BUDGET_STATUS_OFFICIAL_LIVE_VERIFIED)
-        self.assertEqual(rep["retrieval_decisions_count"], 5)
+            ccls = f"{type(ctrl).__module__}.{type(ctrl).__name__}"
+            b1 = _bo(task_id="T-4P12", decision_id="d1_deny", evidence_id="ev:OTHER:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="DENIED_BEFORE_CONSUMPTION", retrieval_outcome="ADMISSION_DENIED", diagnostic_code="CROSS_TASK_EVIDENCE_DENIED", controller_class=ccls)
+            b2 = _bo(task_id="T-4P12", decision_id="d2_pre_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=1, sa=1, rb=0, ra=0, consumption_attempted=False, consumption_outcome="CANCELLED_BEFORE_CONSUMPTION", retrieval_outcome="UNCONSUMED", diagnostic_code="USER_CANCELLED_PRE_CONSUME", controller_class=ccls)
+            b3 = _bo(task_id="T-4P12", decision_id="d3_read_fail", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=1, sa=2, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_BUT_READ_FAILED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="EVIDENCE_READ_IO_ERROR", controller_class=ccls)
+            b4 = _bo(task_id="T-4P12", decision_id="d4_post_cancel", evidence_id="ev:T-4P12:0001", operation="fetch_lines", sb=2, sa=3, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_THEN_CANCELLED", retrieval_outcome="POST_CONSUMPTION_READ_FAILURE", diagnostic_code="USER_CANCELLED_POST_CONSUME", controller_class=ccls)
+            b5 = _bo(task_id="T-4P12", decision_id="d5_success", evidence_id=rec_ev.evidence_id, operation="fetch_lines", sb=3, sa=4, rb=2, ra=3, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+
+            ev5 = _ev_success(8, b5)
+            ev5["data"]["source_sha256"] = sl.source_sha256
+            ev5["data"]["excerpt_sha256"] = sl.excerpt_sha256
+            ev5["data"]["byte_length"] = sl.byte_count
+            ev5["data"]["locator"] = sl.locator
+
+            events = [
+                _ev_md(0, "T-4P12", "d0_tool", "TOOL_CALL"),
+                _ev_state_ret(1, "FAILED", b1, step_consumed=False),
+                _ev_state_ret(2, "CANCELLED", b2, step_consumed=False),
+                _ev_md(3, "T-4P12", "d3_read_fail", "RETRIEVE_EVIDENCE", b3),
+                _ev_state_ret(4, "FAILED", b3, step_consumed=True),
+                _ev_md(5, "T-4P12", "d4_post_cancel", "RETRIEVE_EVIDENCE", b4),
+                _ev_state_ret(6, "CANCELLED", b4, step_consumed=True),
+                _ev_md(7, "T-4P12", "d5_success", "RETRIEVE_EVIDENCE", b5),
+                ev5,
+            ]
+            rep = audit_non_m_reg_context_events(
+                events=events,
+                task_id="T-4P12",
+                tool_outcomes=[],
+                independent_budget_observations=env,
+                require_independent_budget_observation=True,
+                budget_observation_session=obs,
+                expected_controller=ctrl,
+                expected_context_manager=cm,
+            )
+            self.assertTrue(rep["valid"], msg=f"4-phase OFFICIAL_LIVE audit failed: {rep['errors']}")
+            self.assertEqual(rep["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
+            self.assertTrue(rep["real_budget_evidence_verified"])
+            self.assertTrue(rep["official_real_runtime_budget_verified"])
+            self.assertEqual(rep["budget_verification_status"], BUDGET_STATUS_OFFICIAL_LIVE_VERIFIED)
+            self.assertEqual(rep["retrieval_decisions_count"], 5)
 
     # =========================================================================
     # Counterexample 14: Non-Zero Recovery Baseline & Multiple Consumptions
     # =========================================================================
 
     def test_c14_nonzero_recovery_baseline_spanning_resume_and_multiple_consumptions(self) -> None:
-        """CE #14: Non-zero WAL recovery baseline (resumed=True) + multiple consumptions pass OFFICIAL_LIVE."""
-        # Case A: Fresh observer attached directly to WAL-recovered non-zero controller (steps=3, ret=1)
-        ctrl_rec = _make_controller(max_steps=8, steps_used=3, retrieve_evidence_steps_used=1)
-        obs_rec = create_production_budget_observer()
-        obs_rec.attach_controller(task_id="T-REC14", controller=ctrl_rec, resumed=True)
+        """CE #14: Non-zero WAL recovery baseline (resumed=True) + multiple real A04 reads pass OFFICIAL_LIVE."""
+        from omega_agent.context.manager import ContextManager as RealA04ContextManager
+        from omega_agent.context.models import TaskContract as RealA04TaskContract
 
-        obs_rec.on_model_decision(task_id="T-REC14", decision_id="d_r1", action="RETRIEVE_EVIDENCE", evidence_id="ev:T-REC14:0001", operation="fetch_lines")
-        ctrl_rec.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 3->4, 1->2
-        obs_rec.on_retrieve_evidence_finished(task_id="T-REC14", decision_id="d_r1", read_succeeded=True)
+        with tempfile.TemporaryDirectory(prefix="r3_c14_a04_") as td:
+            root = pathlib.Path(td)
+            # Case A: Fresh observer attached directly to WAL-recovered non-zero controller (steps=3, ret=1)
+            t_rec = TaskSpec(
+                task_id="T-REC14", title="rec", category="C4_FAULT_RECOVERY", split="dev_public",
+                risk_tier=RiskTier.R0_READONLY, goal="rec", constraints=[], allowed_tools=["read_file"],
+                sandbox_root=str(root), sandbox_mount_mode="READ_ONLY", budget=Budget(max_steps=8, timeout_sec=60),
+            )
+            cm_rec = RealA04ContextManager(RealA04TaskContract.from_task_spec(t_rec), root / "ev_rec")
+            rec1, _ = cm_rec.evidence_store.put_raw(step=1, call_id="cr1", tool_name="read_file", source_ref="a.txt", payload="a1\na2\na3\n")
+            rec2, _ = cm_rec.evidence_store.put_raw(step=2, call_id="cr2", tool_name="read_file", source_ref="b.txt", payload="b1\nb2\nb3\n")
 
-        obs_rec.on_model_decision(task_id="T-REC14", decision_id="d_ord", action="TOOL_CALL")
-        ctrl_rec.steps_used += 1  # 4->5
+            ctrl_rec = _make_controller(max_steps=8, steps_used=3, retrieve_evidence_steps_used=1)
+            obs_rec = create_production_budget_observer(context_manager=cm_rec)
+            obs_rec.attach_controller(task_id="T-REC14", controller=ctrl_rec, resumed=True)
 
-        obs_rec.on_model_decision(task_id="T-REC14", decision_id="d_r2", action="RETRIEVE_EVIDENCE", evidence_id="ev:T-REC14:0002", operation="fetch_lines")
-        ctrl_rec.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 5->6, 2->3
-        obs_rec.on_retrieve_evidence_finished(task_id="T-REC14", decision_id="d_r2", read_succeeded=True)
+            obs_rec.on_model_decision(task_id="T-REC14", decision_id="d_r1", action="RETRIEVE_EVIDENCE", evidence_id=rec1.evidence_id, operation="fetch_lines")
+            ctrl_rec.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 3->4, 1->2
+            sl_r1 = cm_rec.retrieve_evidence("fetch_lines", rec1.evidence_id, supports_context_packet=True, request_task_id="T-REC14", budget_controller=None, security_policy=None, require_budget_controller=False, max_bytes=256, start_line=1, end_line=2, decision_id="d_r1", emit_trace=False)
+            obs_rec.on_retrieve_evidence_finished(task_id="T-REC14", decision_id="d_r1", read_succeeded=True)
 
-        env_rec = obs_rec.finalize_observations(task_id="T-REC14")
-        self.assertTrue(env_rec["resumed_from_checkpoint"])
-        self.assertEqual(env_rec["initial_controller_state"], {"steps_used": 3, "retrieve_evidence_steps_used": 1})
-        self.assertEqual(env_rec["final_controller_state"], {"steps_used": 6, "retrieve_evidence_steps_used": 3})
-        self.assertEqual(env_rec["ordinary_non_retrieval_steps_delta"], 1)
+            obs_rec.on_model_decision(task_id="T-REC14", decision_id="d_ord", action="TOOL_CALL")
+            ctrl_rec.steps_used += 1  # 4->5
 
-        ccls = f"{type(ctrl_rec).__module__}.{type(ctrl_rec).__name__}"
-        b_pre = _bo(task_id="T-REC14", decision_id="d_pre_crash", evidence_id="ev:T-REC14:0000", operation="fetch_lines", sb=1, sa=2, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
-        b_r1 = _bo(task_id="T-REC14", decision_id="d_r1", evidence_id="ev:T-REC14:0001", operation="fetch_lines", sb=3, sa=4, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
-        b_r2 = _bo(task_id="T-REC14", decision_id="d_r2", evidence_id="ev:T-REC14:0002", operation="fetch_lines", sb=5, sa=6, rb=2, ra=3, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            obs_rec.on_model_decision(task_id="T-REC14", decision_id="d_r2", action="RETRIEVE_EVIDENCE", evidence_id=rec2.evidence_id, operation="fetch_lines")
+            ctrl_rec.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 5->6, 2->3
+            sl_r2 = cm_rec.retrieve_evidence("fetch_lines", rec2.evidence_id, supports_context_packet=True, request_task_id="T-REC14", budget_controller=None, security_policy=None, require_budget_controller=False, max_bytes=256, start_line=1, end_line=2, decision_id="d_r2", emit_trace=False)
+            obs_rec.on_retrieve_evidence_finished(task_id="T-REC14", decision_id="d_r2", read_succeeded=True)
 
-        events_rec = [
-            _ev_md(1, "T-REC14", "d_pre_crash", "RETRIEVE_EVIDENCE", b_pre),
-            _ev_success(2, b_pre),
-            {"seq": 3, "task_id": "T-REC14", "event_type": "checkpoint_resumed", "data": {"resumed_at_step": 3}},
-            _ev_md(4, "T-REC14", "d_r1", "RETRIEVE_EVIDENCE", b_r1),
-            _ev_success(5, b_r1),
-            _ev_md(6, "T-REC14", "d_ord", "TOOL_CALL"),
-            _ev_md(7, "T-REC14", "d_r2", "RETRIEVE_EVIDENCE", b_r2),
-            _ev_success(8, b_r2),
-        ]
-        rep_rec = audit_non_m_reg_context_events(
-            events=events_rec,
-            task_id="T-REC14",
-            tool_outcomes=[],
-            independent_budget_observations=env_rec,
-            require_independent_budget_observation=True,
-            budget_observation_session=obs_rec,
-            expected_controller=ctrl_rec,
-        )
-        self.assertTrue(rep_rec["valid"], msg=f"WAL non-zero recovery failed: {rep_rec['errors']}")
-        self.assertEqual(rep_rec["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
-        self.assertTrue(rep_rec["official_real_runtime_budget_verified"])
+            env_rec = obs_rec.finalize_observations(task_id="T-REC14")
+            self.assertTrue(env_rec["resumed_from_checkpoint"])
+            self.assertEqual(env_rec["initial_controller_state"], {"steps_used": 3, "retrieve_evidence_steps_used": 1})
+            self.assertEqual(env_rec["final_controller_state"], {"steps_used": 6, "retrieve_evidence_steps_used": 3})
+            self.assertEqual(env_rec["ordinary_non_retrieval_steps_delta"], 1)
 
-        # Case B: Spanning crash -> resume across two segments on same observer (resumed=False -> resumed=True)
-        c_seg1 = _make_controller(max_steps=6, steps_used=0, retrieve_evidence_steps_used=0)
-        obs_span = create_production_budget_observer()
-        obs_span.attach_controller(task_id="T-SPAN14", controller=c_seg1, resumed=False)
-        obs_span.on_model_decision(task_id="T-SPAN14", decision_id="d_s1", action="RETRIEVE_EVIDENCE", evidence_id="ev:T-SPAN14:0001", operation="fetch_lines")
-        c_seg1.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 0->1, 0->1
-        obs_span.on_retrieve_evidence_finished(task_id="T-SPAN14", decision_id="d_s1", read_succeeded=True)
-        # Crash occurs -> resume with new controller at baseline (1, 1)
-        c_seg2 = _make_controller(max_steps=6, steps_used=1, retrieve_evidence_steps_used=1)
-        obs_span.attach_controller(task_id="T-SPAN14", controller=c_seg2, resumed=True)
-        obs_span.on_model_decision(task_id="T-SPAN14", decision_id="d_s2", action="RETRIEVE_EVIDENCE", evidence_id="ev:T-SPAN14:0002", operation="fetch_lines")
-        c_seg2.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 1->2, 1->2
-        obs_span.on_retrieve_evidence_finished(task_id="T-SPAN14", decision_id="d_s2", read_succeeded=True)
-        env_span = obs_span.finalize_observations(task_id="T-SPAN14")
+            ccls = f"{type(ctrl_rec).__module__}.{type(ctrl_rec).__name__}"
+            b_pre = _bo(task_id="T-REC14", decision_id="d_pre_crash", evidence_id="ev:T-REC14:0000", operation="fetch_lines", sb=1, sa=2, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            b_r1 = _bo(task_id="T-REC14", decision_id="d_r1", evidence_id=rec1.evidence_id, operation="fetch_lines", sb=3, sa=4, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            b_r2 = _bo(task_id="T-REC14", decision_id="d_r2", evidence_id=rec2.evidence_id, operation="fetch_lines", sb=5, sa=6, rb=2, ra=3, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
 
-        self.assertEqual(len(env_span["controller_lifecycle_segments"]), 2)
-        self.assertEqual(env_span["initial_controller_state"], {"steps_used": 0, "retrieve_evidence_steps_used": 0})
-        self.assertEqual(env_span["final_controller_state"], {"steps_used": 2, "retrieve_evidence_steps_used": 2})
+            ev_r1 = _ev_success(5, b_r1)
+            ev_r1["data"].update({"source_sha256": sl_r1.source_sha256, "excerpt_sha256": sl_r1.excerpt_sha256, "byte_length": sl_r1.byte_count, "locator": sl_r1.locator})
+            ev_r2 = _ev_success(8, b_r2)
+            ev_r2["data"].update({"source_sha256": sl_r2.source_sha256, "excerpt_sha256": sl_r2.excerpt_sha256, "byte_length": sl_r2.byte_count, "locator": sl_r2.locator})
 
-        bs1 = _bo(task_id="T-SPAN14", decision_id="d_s1", evidence_id="ev:T-SPAN14:0001", operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
-        bs2 = _bo(task_id="T-SPAN14", decision_id="d_s2", evidence_id="ev:T-SPAN14:0002", operation="fetch_lines", sb=1, sa=2, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
-        rep_span = audit_non_m_reg_context_events(
-            events=[
-                _ev_md(1, "T-SPAN14", "d_s1", "RETRIEVE_EVIDENCE", bs1),
-                _ev_success(2, bs1),
-                {"seq": 3, "task_id": "T-SPAN14", "event_type": "checkpoint_resumed", "data": {"resumed_at_step": 1}},
-                _ev_md(4, "T-SPAN14", "d_s2", "RETRIEVE_EVIDENCE", bs2),
-                _ev_success(5, bs2),
-            ],
-            task_id="T-SPAN14",
-            tool_outcomes=[],
-            independent_budget_observations=env_span,
-            require_independent_budget_observation=True,
-            budget_observation_session=obs_span,
-            expected_controller=c_seg2,
-        )
-        self.assertTrue(rep_span["valid"], msg=f"Spanning crash->resume failed: {rep_span['errors']}")
-        self.assertEqual(rep_span["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
-        self.assertTrue(rep_span["official_real_runtime_budget_verified"])
+            events_rec = [
+                _ev_md(1, "T-REC14", "d_pre_crash", "RETRIEVE_EVIDENCE", b_pre),
+                _ev_success(2, b_pre),
+                {"seq": 3, "task_id": "T-REC14", "event_type": "checkpoint_resumed", "data": {"resumed_at_step": 3}},
+                _ev_md(4, "T-REC14", "d_r1", "RETRIEVE_EVIDENCE", b_r1),
+                ev_r1,
+                _ev_md(6, "T-REC14", "d_ord", "TOOL_CALL"),
+                _ev_md(7, "T-REC14", "d_r2", "RETRIEVE_EVIDENCE", b_r2),
+                ev_r2,
+            ]
+            rep_rec = audit_non_m_reg_context_events(
+                events=events_rec,
+                task_id="T-REC14",
+                tool_outcomes=[],
+                independent_budget_observations=env_rec,
+                require_independent_budget_observation=True,
+                budget_observation_session=obs_rec,
+                expected_controller=ctrl_rec,
+                expected_context_manager=cm_rec,
+            )
+            self.assertTrue(rep_rec["valid"], msg=f"WAL non-zero recovery failed: {rep_rec['errors']}")
+            self.assertEqual(rep_rec["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
+            self.assertTrue(rep_rec["official_real_runtime_budget_verified"])
+
+            # Case B: Spanning crash -> resume across two segments on same observer (resumed=False -> resumed=True)
+            t_sp = TaskSpec(
+                task_id="T-SPAN14", title="span", category="C4_FAULT_RECOVERY", split="dev_public",
+                risk_tier=RiskTier.R0_READONLY, goal="span", constraints=[], allowed_tools=["read_file"],
+                sandbox_root=str(root), sandbox_mount_mode="READ_ONLY", budget=Budget(max_steps=6, timeout_sec=60),
+            )
+            cm_sp = RealA04ContextManager(RealA04TaskContract.from_task_spec(t_sp), root / "ev_span")
+            sp1, _ = cm_sp.evidence_store.put_raw(step=1, call_id="cs1", tool_name="read_file", source_ref="s1.txt", payload="s1\ns2\n")
+            sp2, _ = cm_sp.evidence_store.put_raw(step=2, call_id="cs2", tool_name="read_file", source_ref="s2.txt", payload="t1\nt2\n")
+
+            c_seg1 = _make_controller(max_steps=6, steps_used=0, retrieve_evidence_steps_used=0)
+            obs_span = create_production_budget_observer(context_manager=cm_sp)
+            obs_span.attach_controller(task_id="T-SPAN14", controller=c_seg1, resumed=False)
+            obs_span.on_model_decision(task_id="T-SPAN14", decision_id="d_s1", action="RETRIEVE_EVIDENCE", evidence_id=sp1.evidence_id, operation="fetch_lines")
+            c_seg1.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 0->1, 0->1
+            sl_s1 = cm_sp.retrieve_evidence("fetch_lines", sp1.evidence_id, supports_context_packet=True, request_task_id="T-SPAN14", budget_controller=None, security_policy=None, require_budget_controller=False, max_bytes=256, start_line=1, end_line=2, decision_id="d_s1", emit_trace=False)
+            obs_span.on_retrieve_evidence_finished(task_id="T-SPAN14", decision_id="d_s1", read_succeeded=True)
+            # Crash occurs -> resume with new controller at baseline (1, 1)
+            c_seg2 = _make_controller(max_steps=6, steps_used=1, retrieve_evidence_steps_used=1)
+            obs_span.attach_controller(task_id="T-SPAN14", controller=c_seg2, resumed=True)
+            obs_span.on_model_decision(task_id="T-SPAN14", decision_id="d_s2", action="RETRIEVE_EVIDENCE", evidence_id=sp2.evidence_id, operation="fetch_lines")
+            c_seg2.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 1->2, 1->2
+            sl_s2 = cm_sp.retrieve_evidence("fetch_lines", sp2.evidence_id, supports_context_packet=True, request_task_id="T-SPAN14", budget_controller=None, security_policy=None, require_budget_controller=False, max_bytes=256, start_line=1, end_line=2, decision_id="d_s2", emit_trace=False)
+            obs_span.on_retrieve_evidence_finished(task_id="T-SPAN14", decision_id="d_s2", read_succeeded=True)
+            env_span = obs_span.finalize_observations(task_id="T-SPAN14")
+
+            self.assertEqual(len(env_span["controller_lifecycle_segments"]), 2)
+            self.assertEqual(env_span["initial_controller_state"], {"steps_used": 0, "retrieve_evidence_steps_used": 0})
+            self.assertEqual(env_span["final_controller_state"], {"steps_used": 2, "retrieve_evidence_steps_used": 2})
+
+            bs1 = _bo(task_id="T-SPAN14", decision_id="d_s1", evidence_id=sp1.evidence_id, operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            bs2 = _bo(task_id="T-SPAN14", decision_id="d_s2", evidence_id=sp2.evidence_id, operation="fetch_lines", sb=1, sa=2, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS", controller_class=ccls)
+            ev_s1 = _ev_success(2, bs1)
+            ev_s1["data"].update({"source_sha256": sl_s1.source_sha256, "excerpt_sha256": sl_s1.excerpt_sha256, "byte_length": sl_s1.byte_count, "locator": sl_s1.locator})
+            ev_s2 = _ev_success(5, bs2)
+            ev_s2["data"].update({"source_sha256": sl_s2.source_sha256, "excerpt_sha256": sl_s2.excerpt_sha256, "byte_length": sl_s2.byte_count, "locator": sl_s2.locator})
+
+            rep_span = audit_non_m_reg_context_events(
+                events=[
+                    _ev_md(1, "T-SPAN14", "d_s1", "RETRIEVE_EVIDENCE", bs1),
+                    ev_s1,
+                    {"seq": 3, "task_id": "T-SPAN14", "event_type": "checkpoint_resumed", "data": {"resumed_at_step": 1}},
+                    _ev_md(4, "T-SPAN14", "d_s2", "RETRIEVE_EVIDENCE", bs2),
+                    ev_s2,
+                ],
+                task_id="T-SPAN14",
+                tool_outcomes=[],
+                independent_budget_observations=env_span,
+                require_independent_budget_observation=True,
+                budget_observation_session=obs_span,
+                expected_controller=c_seg2,
+                expected_context_manager=cm_sp,
+            )
+            self.assertTrue(rep_span["valid"], msg=f"Spanning crash->resume failed: {rep_span['errors']}")
+            self.assertEqual(rep_span["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
+            self.assertTrue(rep_span["official_real_runtime_budget_verified"])
 
     # =========================================================================
     # Counterexample 15: Exception Abort, Existing Profiler Conflict, & Cleanup Restoration

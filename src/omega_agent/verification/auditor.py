@@ -757,14 +757,17 @@ class IndependentAuditor:
         require_independent_budget_observation: bool = True,
         budget_observation_session: Any | None = None,
         expected_controller: Any | None = None,
+        expected_context_manager: Any | None = None,
         consume_observation_session: bool = True,
         session_now_monotonic: float | None = None,
     ) -> TECRChainVerificationResult:
-        """Lossless A01 IndependentAuditProtocol finalization hook delegating directly to audit_single_task_evidence (R3-C02).
+        """Lossless A01 IndependentAuditProtocol finalization hook delegating directly to audit_single_task_evidence (R3-A05-R1).
 
         Preserves exact `trace_path`, `checkpoint_path`, and `wal_path` (never silently dropping WAL/checkpoint),
         enforces `require_independent_budget_observation=True` by default on the formal Runtime finalization path,
-        and requires an A05-owned live `budget_observation_session` bound to `expected_controller` for `OFFICIAL_LIVE`.
+        requires an A05-owned live `budget_observation_session` bound to `expected_controller` (and optional
+        `expected_context_manager`) with atomic single-use session consumption (`consume_observation_session=True`)
+        for `OFFICIAL_LIVE`.
         """
         risk_val = task.risk_tier.value if hasattr(task.risk_tier, "value") else str(task.risk_tier)
         prereg_spec = {
@@ -793,6 +796,7 @@ class IndependentAuditor:
             require_independent_budget_observation=require_independent_budget_observation,
             budget_observation_session=budget_observation_session,
             expected_controller=expected_controller,
+            expected_context_manager=expected_context_manager,
             consume_observation_session=consume_observation_session,
             session_now_monotonic=session_now_monotonic,
         )

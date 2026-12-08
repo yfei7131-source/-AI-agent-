@@ -25,6 +25,7 @@ from .budget_observer import (
     IndependentBudgetControllerObserver,
     SESSION_MODE_DIRECT_SCOPED_OBSERVE,
     SESSION_MODE_PRODUCTION_LIFECYCLE,
+    commit_live_observation_session_consumption,
     create_production_budget_observer,
     invalidate_observation_session,
     verify_live_observation_session,
@@ -32,6 +33,7 @@ from .budget_observer import (
 from .classification import audit_blocked_batch_record, classify_batch_and_tasks
 from .constants import (
     BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY,
+    BUDGET_STATUS_DIAGNOSTIC_NON_CONSUMING_PRECHECK,
     BUDGET_STATUS_FAILED_RECONCILIATION,
     BUDGET_STATUS_OFFICIAL_LIVE_VERIFIED,
     BUDGET_STATUS_OFFICIAL_NO_RETRIEVAL_CONFIRMED,
@@ -134,6 +136,7 @@ __all__ = [
     "A01_TYPES_READY_VERIFIED",
     "AuditIsolationViolationError",
     "BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY",
+    "BUDGET_STATUS_DIAGNOSTIC_NON_CONSUMING_PRECHECK",
     "BUDGET_STATUS_FAILED_RECONCILIATION",
     "BUDGET_STATUS_OFFICIAL_LIVE_VERIFIED",
     "BUDGET_STATUS_OFFICIAL_NO_RETRIEVAL_CONFIRMED",
@@ -200,6 +203,7 @@ __all__ = [
     "canonical_payload_sha256",
     "canonical_sha256",
     "classify_batch_and_tasks",
+    "commit_live_observation_session_consumption",
     "compute_nearest_rank_summary",
     "create_production_budget_observer",
     "evaluate_dual_safe_path_contract",

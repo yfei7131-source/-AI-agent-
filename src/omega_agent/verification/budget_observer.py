@@ -1,4 +1,5 @@
-"""Production independent A02 budget controller observer & A05-owned live session proof (P05-IC01-R3 / R3-C01 / R3-C02).
+"""Production independent A02 budget controller & A04 evidence read observer + atomic A05 live session proof
+(P05-IC01-R3-A05-R1 / R3-GPT-01 / R3-GPT-02).
 
 Strictly pure Python 3 standard library with ZERO imports into runtime/security/planning/tools/context/storage.
 
@@ -8,13 +9,26 @@ Implements A01's authoritative `IndependentBudgetObserverProtocol` (protocols.py
   - on_retrieve_evidence_finished(*, task_id: str, decision_id: str, read_succeeded: bool, cancelled: bool = False, diagnostic_code: str | None = None) -> None
   - finalize_observations(*, task_id: str) -> dict[str, Any]
 
+R3-GPT-01 Independent Read Authenticity Invariants:
+  - Independently intercepts authorized A04 `omega_agent.context.manager.ContextManager.retrieve_evidence`
+    calls via CPython `sys.setprofile`, verifying bound method code, authorized A04 reader class & live
+    object identity (`is`), active task_id / request_task_id / evidence_id / operation / decision_id
+    correlation, actual returned `EvidenceSlice` / `list[EvidenceSlice]` hashes & byte length, and real
+    exception/cancellation exit (`arg is None` / `cancel_token.is_cancelled()`).
+  - Lifecycle callbacks (`on_retrieve_evidence_finished`) are correlation signals ONLY; claiming
+    `read_succeeded=True` without an independently observed authorized A04 read returning valid slice(s)
+    (or when the actual read raised/failed) FAILS CLOSED and NEVER yields `OFFICIAL_LIVE`.
+
+R3-GPT-02 Atomic Single-Use Session Consumption Invariants:
+  - `consume_observation_session=False` is strictly non-consuming diagnostics / scoped precheck ONLY;
+    it NEVER reserves/consumes the session and NEVER returns `official_real_runtime_budget_verified=True`.
+  - Official live verification uses an atomic two-phase reservation & commit state machine under
+    `_REGISTRY_LOCK` (`AVAILABLE` -> `IN_FLIGHT_OFFICIAL_AUDIT` -> `CONSUMED_OFFICIAL_PASS` /
+    `CONSUMED_FAILED_ATTEMPT`), eliminating check-vs-consume races and rejecting replay, expiry, and
+    concurrent duplicate consumption fail-closed.
+
 Honest threat model (R3-C02):
-  - Uses non-mutating CPython `sys.setprofile` call-chain interception + live Python object identity (`is`)
-    + an A05-owned in-process completed session registry (`_LIVE_SESSION_REGISTRY`).
-  - Plain serialized dicts (even with every plausible provenance/identity/counter field) NEVER establish
-    `OFFICIAL_LIVE` verification; only a completed, unconsumed, non-expired A05 production session bound
-    to the actual live controller object (`is`), task, and decision coverage can do so.
-  - Explicitly does NOT claim security against arbitrary malicious code running in the same Python process,
+  - Does NOT claim security against arbitrary malicious code running in the same Python process,
     and does NOT invent fake cryptographic signatures or an external trust root.
 """
 
@@ -22,6 +36,8 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
+import json
 import sys
 import threading
 import time
@@ -33,6 +49,17 @@ from .constants import IN_PROCESS_OBSERVER_THREAT_MODEL
 SESSION_MODE_PRODUCTION_LIFECYCLE: str = "PRODUCTION_RUNTIME_LIFECYCLE"
 SESSION_MODE_DIRECT_SCOPED_OBSERVE: str = "DIRECT_SCOPED_OBSERVE"
 
+AUTHORIZED_A04_CONTEXT_MANAGER_MODULE: str = "omega_agent.context.manager"
+AUTHORIZED_A04_CONTEXT_MANAGER_CLASS: str = "ContextManager"
+AUTHORIZED_A04_EVIDENCE_SLICE_MODULE: str = "omega_agent.context.models"
+AUTHORIZED_A04_EVIDENCE_SLICE_CLASS: str = "EvidenceSlice"
+
+SESSION_STATE_AVAILABLE: str = "AVAILABLE"
+SESSION_STATE_IN_FLIGHT: str = "IN_FLIGHT_OFFICIAL_AUDIT"
+SESSION_STATE_CONSUMED_PASS: str = "CONSUMED_OFFICIAL_PASS"
+SESSION_STATE_CONSUMED_FAIL: str = "CONSUMED_FAILED_ATTEMPT"
+SESSION_STATE_EXPIRED: str = "EXPIRED"
+
 _SESSION_ISSUER_SENTINEL = object()
 _REGISTRY_LOCK = threading.Lock()
 _SESSION_SEQ = 0
@@ -40,6 +67,20 @@ _SESSION_SEQ = 0
 
 def _is_strict_int(v: Any) -> bool:
     return type(v) is int
+
+
+def _is_sha64(v: Any) -> bool:
+    return isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
+
+
+def _canonical_json_bytes_local(obj: Any) -> bytes:
+    return json.dumps(
+        obj,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 def _read_controller_counters(controller: Any) -> tuple[int, int]:
@@ -62,11 +103,25 @@ def _validate_controller_contract(controller: Any) -> tuple[int, int]:
     return _read_controller_counters(controller)
 
 
-def _frame_matches_bound_consume_method(frame: Any, bound_obj: Any) -> bool:
-    """Verify the profiled frame actually executes the bound object's consume_retrieve_evidence_step code."""
-    fn = getattr(type(bound_obj), "consume_retrieve_evidence_step", None)
+def _is_authorized_a04_context_manager(obj: Any) -> bool:
+    """Verify obj is a real A04 production ContextManager instance without importing omega_agent.context."""
+    if obj is None:
+        return False
+    cls = type(obj)
+    if cls.__module__ != AUTHORIZED_A04_CONTEXT_MANAGER_MODULE or cls.__name__ != AUTHORIZED_A04_CONTEXT_MANAGER_CLASS:
+        return False
+    if not callable(getattr(obj, "retrieve_evidence", None)):
+        return False
+    if getattr(obj, "task_contract", None) is None or getattr(obj, "evidence_store", None) is None:
+        return False
+    return True
+
+
+def _frame_matches_bound_method(frame: Any, bound_obj: Any, method_name: str) -> bool:
+    """Verify the profiled frame actually executes the bound object's method code object."""
+    fn = getattr(type(bound_obj), method_name, None)
     if fn is None:
-        fn = getattr(bound_obj, "consume_retrieve_evidence_step", None)
+        fn = getattr(bound_obj, method_name, None)
     seen: set[int] = set()
     cur = fn
     while cur is not None and id(cur) not in seen:
@@ -78,8 +133,147 @@ def _frame_matches_bound_consume_method(frame: Any, bound_obj: Any) -> bool:
     return False
 
 
+def _is_authentic_evidence_slice(obj: Any) -> bool:
+    if obj is None or isinstance(obj, dict):
+        return False
+    cls = type(obj)
+    if cls.__module__ != AUTHORIZED_A04_EVIDENCE_SLICE_MODULE or cls.__name__ != AUTHORIZED_A04_EVIDENCE_SLICE_CLASS:
+        return False
+    eid = getattr(obj, "evidence_id", None)
+    src_sha = getattr(obj, "source_sha256", None)
+    ex_sha = getattr(obj, "excerpt_sha256", None)
+    loc = getattr(obj, "locator", None)
+    bc = getattr(obj, "byte_count", None)
+    content = getattr(obj, "content", None)
+    return bool(
+        isinstance(eid, str)
+        and eid.strip()
+        and _is_sha64(src_sha)
+        and _is_sha64(ex_sha)
+        and isinstance(loc, str)
+        and loc.strip()
+        and _is_strict_int(bc)
+        and bc >= 0
+        and isinstance(content, str)
+    )
+
+
+def _extract_read_return_facts(
+    ret_val: Any,
+    *,
+    reader_obj: Any,
+    operation: str | None,
+    evidence_id: str | None,
+) -> dict[str, Any]:
+    """Extract authentic read-return facts from real A04 ContextManager.retrieve_evidence return value.
+
+    On exception unwind under CPython sys.setprofile, `ret_val` is `None` -> `read_succeeded_observed=False`.
+    """
+    if _is_authentic_evidence_slice(ret_val):
+        return {
+            "read_succeeded_observed": True,
+            "return_kind": "EvidenceSlice",
+            "slice_count": 1,
+            "evidence_id": str(ret_val.evidence_id),
+            "source_sha256": str(ret_val.source_sha256),
+            "excerpt_sha256": str(ret_val.excerpt_sha256),
+            "locator": str(ret_val.locator),
+            "byte_length": int(ret_val.byte_count),
+        }
+
+    if isinstance(ret_val, list):
+        if len(ret_val) == 0:
+            if operation != "search":
+                return {
+                    "read_succeeded_observed": False,
+                    "return_kind": "EMPTY_LIST_NON_SEARCH",
+                    "slice_count": 0,
+                }
+            # 0-hit search is a valid read ONLY if disk record verifies on evidence_store
+            src_sha: str | None = None
+            ev_store = getattr(reader_obj, "evidence_store", None)
+            verify_fn = getattr(ev_store, "verify_record_on_disk", None)
+            if callable(verify_fn) and isinstance(evidence_id, str) and evidence_id:
+                try:
+                    rec = verify_fn(evidence_id)
+                    cand = getattr(rec, "raw_sha256", None)
+                    if _is_sha64(cand):
+                        src_sha = cand
+                except Exception:
+                    src_sha = None
+            if not _is_sha64(src_sha):
+                return {
+                    "read_succeeded_observed": False,
+                    "return_kind": "EMPTY_SEARCH_UNVERIFIED_SOURCE",
+                    "slice_count": 0,
+                }
+            return {
+                "read_succeeded_observed": True,
+                "return_kind": "list[EvidenceSlice]:0_hits",
+                "slice_count": 0,
+                "evidence_id": evidence_id,
+                "source_sha256": src_sha,
+                "excerpt_sha256": hashlib.sha256(b"").hexdigest(),
+                "locator": f"{operation}:0_hits",
+                "byte_length": 0,
+            }
+
+        if not all(_is_authentic_evidence_slice(item) for item in ret_val):
+            return {
+                "read_succeeded_observed": False,
+                "return_kind": "INVALID_LIST_ITEMS",
+                "slice_count": len(ret_val),
+            }
+
+        eids = {str(item.evidence_id) for item in ret_val}
+        srcs = {str(item.source_sha256) for item in ret_val}
+        if len(eids) != 1 or len(srcs) != 1:
+            return {
+                "read_succeeded_observed": False,
+                "return_kind": "INCONSISTENT_SLICE_IDENTITIES",
+                "slice_count": len(ret_val),
+            }
+        total_bytes = sum(int(item.byte_count) for item in ret_val)
+        if len(ret_val) == 1:
+            agg_excerpt = str(ret_val[0].excerpt_sha256)
+            agg_locator = str(ret_val[0].locator)
+        else:
+            agg_excerpt = hashlib.sha256(
+                _canonical_json_bytes_local([str(item.excerpt_sha256) for item in ret_val])
+            ).hexdigest()
+            agg_locator = f"multi_slice:{len(ret_val)}:[{','.join(str(item.locator) for item in ret_val)}]"
+        return {
+            "read_succeeded_observed": True,
+            "return_kind": "list[EvidenceSlice]",
+            "slice_count": len(ret_val),
+            "evidence_id": next(iter(eids)),
+            "source_sha256": next(iter(srcs)),
+            "excerpt_sha256": agg_excerpt,
+            "locator": agg_locator,
+            "byte_length": total_bytes,
+        }
+
+    return {
+        "read_succeeded_observed": False,
+        "return_kind": "NONE_OR_EXCEPTION_UNWIND" if ret_val is None else f"INVALID_RETURN_TYPE:{type(ret_val).__name__}",
+        "slice_count": 0,
+    }
+
+
+def _check_cancel_token_cancelled(token: Any) -> bool:
+    if token is None:
+        return False
+    fn = getattr(token, "is_cancelled", None)
+    if callable(fn):
+        try:
+            return bool(fn())
+        except Exception:
+            return False
+    return bool(getattr(token, "cancelled", False))
+
+
 class CompletedBudgetObservationSession:
-    """Immutable A05-owned live handle representing one finalized in-process budget observation session.
+    """Immutable A05-owned live handle representing one finalized in-process budget & read observation session.
 
     Cannot be constructed directly by external callers or reconstructed from serialized dicts.
     """
@@ -100,6 +294,7 @@ class CompletedBudgetObservationSession:
         "_total_model_decisions_observed",
         "_retrieve_evidence_decisions_observed",
         "_total_consume_calls_observed",
+        "_total_authorized_read_calls_observed",
         "_completed_at_monotonic",
         "_max_age_sec",
     )
@@ -123,6 +318,7 @@ class CompletedBudgetObservationSession:
         total_model_decisions_observed: int,
         retrieve_evidence_decisions_observed: int,
         total_consume_calls_observed: int,
+        total_authorized_read_calls_observed: int = 0,
         completed_at_monotonic: float,
         max_age_sec: float,
     ) -> None:
@@ -146,6 +342,7 @@ class CompletedBudgetObservationSession:
         self._total_model_decisions_observed = int(total_model_decisions_observed)
         self._retrieve_evidence_decisions_observed = int(retrieve_evidence_decisions_observed)
         self._total_consume_calls_observed = int(total_consume_calls_observed)
+        self._total_authorized_read_calls_observed = int(total_authorized_read_calls_observed)
         self._completed_at_monotonic = float(completed_at_monotonic)
         self._max_age_sec = float(max_age_sec)
 
@@ -210,6 +407,10 @@ class CompletedBudgetObservationSession:
         return self._total_consume_calls_observed
 
     @property
+    def total_authorized_read_calls_observed(self) -> int:
+        return self._total_authorized_read_calls_observed
+
+    @property
     def completed_at_monotonic(self) -> float:
         return self._completed_at_monotonic
 
@@ -219,7 +420,7 @@ class CompletedBudgetObservationSession:
 
 
 class _RegisteredLiveSession:
-    """Private in-process registry record binding session handle to live controller object reference."""
+    """Private in-process registry record binding session handle to live controller & A04 reader references."""
 
     __slots__ = (
         "session",
@@ -227,6 +428,8 @@ class _RegisteredLiveSession:
         "task_id",
         "bound_controller",
         "segment_controllers",
+        "bound_context_manager",
+        "observed_reader_objects",
         "session_mode",
         "is_test_only_probe",
         "initial_controller_state",
@@ -235,8 +438,12 @@ class _RegisteredLiveSession:
         "observed_decision_ids",
         "observed_ordinary_decision_ids",
         "observed_retrieve_decision_ids",
+        "observed_read_by_decision",
         "shadow_controller_invocations",
         "untracked_consume_calls",
+        "shadow_reader_invocations",
+        "unauthorized_reader_invocations",
+        "untracked_read_calls",
         "integrity_violations",
         "channel_trusted",
         "call_chain_complete",
@@ -245,6 +452,8 @@ class _RegisteredLiveSession:
         "resumed_from_checkpoint",
         "completed_at_monotonic",
         "max_age_sec",
+        "state",
+        "reservation_token",
         "consumed_for_official_audit",
         "invalidated",
     )
@@ -257,6 +466,8 @@ class _RegisteredLiveSession:
         task_id: str,
         bound_controller: Any,
         segment_controllers: tuple[Any, ...],
+        bound_context_manager: Any | None,
+        observed_reader_objects: tuple[Any, ...],
         session_mode: str,
         is_test_only_probe: bool,
         initial_controller_state: dict[str, int],
@@ -265,8 +476,12 @@ class _RegisteredLiveSession:
         observed_decision_ids: tuple[str, ...],
         observed_ordinary_decision_ids: tuple[str, ...],
         observed_retrieve_decision_ids: tuple[str, ...],
+        observed_read_by_decision: dict[str, dict[str, Any]],
         shadow_controller_invocations: tuple[dict[str, Any], ...],
         untracked_consume_calls: tuple[dict[str, Any], ...],
+        shadow_reader_invocations: tuple[dict[str, Any], ...],
+        unauthorized_reader_invocations: tuple[dict[str, Any], ...],
+        untracked_read_calls: tuple[dict[str, Any], ...],
         integrity_violations: tuple[str, ...],
         channel_trusted: bool,
         call_chain_complete: bool,
@@ -281,6 +496,8 @@ class _RegisteredLiveSession:
         self.task_id = task_id
         self.bound_controller = bound_controller
         self.segment_controllers = segment_controllers
+        self.bound_context_manager = bound_context_manager
+        self.observed_reader_objects = observed_reader_objects
         self.session_mode = session_mode
         self.is_test_only_probe = bool(is_test_only_probe)
         self.initial_controller_state = dict(initial_controller_state)
@@ -289,8 +506,12 @@ class _RegisteredLiveSession:
         self.observed_decision_ids = observed_decision_ids
         self.observed_ordinary_decision_ids = observed_ordinary_decision_ids
         self.observed_retrieve_decision_ids = observed_retrieve_decision_ids
+        self.observed_read_by_decision = copy.deepcopy(observed_read_by_decision)
         self.shadow_controller_invocations = shadow_controller_invocations
         self.untracked_consume_calls = untracked_consume_calls
+        self.shadow_reader_invocations = shadow_reader_invocations
+        self.unauthorized_reader_invocations = unauthorized_reader_invocations
+        self.untracked_read_calls = untracked_read_calls
         self.integrity_violations = integrity_violations
         self.channel_trusted = bool(channel_trusted)
         self.call_chain_complete = bool(call_chain_complete)
@@ -299,6 +520,8 @@ class _RegisteredLiveSession:
         self.resumed_from_checkpoint = bool(resumed_from_checkpoint)
         self.completed_at_monotonic = float(completed_at_monotonic)
         self.max_age_sec = float(max_age_sec)
+        self.state = SESSION_STATE_AVAILABLE
+        self.reservation_token: Any | None = None
         self.consumed_for_official_audit = False
         self.invalidated = False
 
@@ -314,19 +537,34 @@ def _next_session_id() -> str:
     return f"a05-live-obs-{seq:06d}-{uuid.uuid4().hex[:12]}"
 
 
+def _resolve_session_handle(session_or_observer: Any) -> tuple[CompletedBudgetObservationSession | None, list[str]]:
+    errors: list[str] = []
+    if isinstance(session_or_observer, CompletedBudgetObservationSession):
+        return session_or_observer, errors
+    if isinstance(session_or_observer, IndependentBudgetControllerObserver):
+        if session_or_observer.aborted:
+            errors.append("CF07_BUDGET_OBSERVATION_SESSION_ABORTED")
+        elif session_or_observer.active and not session_or_observer.finalized:
+            errors.append("CF07_BUDGET_OBSERVATION_SESSION_NOT_FINALIZED")
+        sess = session_or_observer.completed_session
+        if sess is None and not errors:
+            errors.append("CF07_BUDGET_OBSERVATION_SESSION_NOT_FINALIZED")
+        return sess, errors
+    errors.append("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION")
+    return None, errors
+
+
 def invalidate_observation_session(session_or_observer: Any) -> bool:
     """Explicitly invalidate/expire a registered A05 live observation session."""
-    sess: CompletedBudgetObservationSession | None = None
-    if isinstance(session_or_observer, CompletedBudgetObservationSession):
-        sess = session_or_observer
-    elif isinstance(session_or_observer, IndependentBudgetControllerObserver):
-        sess = session_or_observer.completed_session
+    sess, _ = _resolve_session_handle(session_or_observer)
     if sess is None:
         return False
     with _REGISTRY_LOCK:
         reg = _LIVE_SESSION_REGISTRY.get(sess.session_id)
         if reg is not None and reg.session is sess:
             reg.invalidated = True
+            reg.state = SESSION_STATE_EXPIRED
+            reg.reservation_token = None
             return True
     return False
 
@@ -336,54 +574,58 @@ def verify_live_observation_session(
     session_or_observer: Any,
     task_id: str,
     expected_controller: Any | None = None,
+    expected_context_manager: Any | None = None,
     envelope: dict[str, Any] | None = None,
     require_production_lifecycle: bool = True,
     consume_session: bool = True,
+    atomic_two_phase: bool = False,
     now_monotonic: float | None = None,
 ) -> dict[str, Any]:
-    """Verify an A05-owned live completed observation session against task, controller identity, & freshness.
+    """Verify an A05-owned live completed observation session against task, controller/reader identity, & freshness.
 
-    NEVER accepts plain dicts, strings, or self-declared tokens.
+    R3-GPT-02 Atomic Consumption Rules:
+      - NEVER accepts plain dicts, strings, or self-declared tokens.
+      - When `consume_session=False`: diagnostic/precheck mode ONLY; NEVER reserves/consumes the session,
+        and `official_consumption_granted` is ALWAYS `False` (callers MUST NOT grant `OFFICIAL_LIVE`).
+      - When `consume_session=True`: atomically transitions `AVAILABLE` -> `IN_FLIGHT_OFFICIAL_AUDIT` (if
+        `atomic_two_phase=True`, requiring `commit_live_observation_session_consumption(...)` to finish)
+        or directly `CONSUMED_OFFICIAL_PASS`/`CONSUMED_FAILED_ATTEMPT` under `_REGISTRY_LOCK`.
+        Concurrent duplicate official attempts receive `CF07_BUDGET_OBSERVATION_SESSION_CONCURRENT_USE`.
     """
     errors: list[str] = []
     blocked = False
     blocked_reason: str | None = None
+    reservation_token: Any | None = None
     meta: dict[str, Any] = {
         "session_present": session_or_observer is not None,
         "session_registered": False,
         "session_id": None,
         "session_mode": None,
+        "session_state": None,
         "is_test_only_probe": None,
         "controller_identity_verified": False,
         "controller_counters_post_finalize_matched": False,
+        "reader_identity_verified": True,
         "channel_trusted": False,
         "call_chain_complete": False,
         "uncovered_thread_detected": False,
         "blocked": False,
         "blocked_reason": None,
         "consumed_now": False,
+        "official_consumption_granted": False,
+        "diagnostic_non_consuming_only": not bool(consume_session),
+        "reservation_token": None,
         "threat_model_scope": IN_PROCESS_OBSERVER_THREAT_MODEL,
         "observed_decision_ids": [],
         "observed_ordinary_decision_ids": [],
         "observed_retrieve_decision_ids": [],
+        "observed_read_by_decision": {},
         "resumed_from_checkpoint": False,
         "authoritative_envelope": None,
     }
 
-    sess: CompletedBudgetObservationSession | None = None
-    if isinstance(session_or_observer, CompletedBudgetObservationSession):
-        sess = session_or_observer
-    elif isinstance(session_or_observer, IndependentBudgetControllerObserver):
-        if session_or_observer.aborted:
-            errors.append("CF07_BUDGET_OBSERVATION_SESSION_ABORTED")
-        elif session_or_observer.active and not session_or_observer.finalized:
-            errors.append("CF07_BUDGET_OBSERVATION_SESSION_NOT_FINALIZED")
-        sess = session_or_observer.completed_session
-        if sess is None and not errors:
-            errors.append("CF07_BUDGET_OBSERVATION_SESSION_NOT_FINALIZED")
-    else:
-        errors.append("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION")
-
+    sess, resolve_errs = _resolve_session_handle(session_or_observer)
+    errors.extend(resolve_errs)
     if sess is None or errors:
         return {"valid": False, "errors": errors, "blocked": blocked, "meta": meta}
 
@@ -397,6 +639,7 @@ def verify_live_observation_session(
         meta["session_registered"] = True
         meta["session_id"] = reg.session.session_id
         meta["session_mode"] = reg.session_mode
+        meta["session_state"] = reg.state
         meta["is_test_only_probe"] = reg.is_test_only_probe
         meta["channel_trusted"] = reg.channel_trusted
         meta["call_chain_complete"] = reg.call_chain_complete
@@ -405,25 +648,41 @@ def verify_live_observation_session(
         meta["observed_decision_ids"] = list(reg.observed_decision_ids)
         meta["observed_ordinary_decision_ids"] = list(reg.observed_ordinary_decision_ids)
         meta["observed_retrieve_decision_ids"] = list(reg.observed_retrieve_decision_ids)
+        meta["observed_read_by_decision"] = copy.deepcopy(reg.observed_read_by_decision)
         meta["resumed_from_checkpoint"] = reg.resumed_from_checkpoint
         meta["authoritative_envelope"] = copy.deepcopy(reg.envelope_snapshot)
 
-        if reg.invalidated:
+        # 1. Freshness, concurrency, and single-use checks under exclusive lock
+        expired_now = False
+        if reg.invalidated or reg.state == SESSION_STATE_EXPIRED:
+            expired_now = True
             errors.append(f"CF07_BUDGET_OBSERVATION_SESSION_EXPIRED:invalidated:{reg.session.session_id}")
         elif (now - reg.completed_at_monotonic) > reg.max_age_sec or (now < reg.completed_at_monotonic - 1e-6):
+            expired_now = True
             reg.invalidated = True
+            reg.state = SESSION_STATE_EXPIRED
+            reg.reservation_token = None
             errors.append(
                 f"CF07_BUDGET_OBSERVATION_SESSION_EXPIRED:age={round(now - reg.completed_at_monotonic, 4)}s>max={reg.max_age_sec}s"
             )
 
-        if reg.consumed_for_official_audit:
+        already_in_flight = reg.state == SESSION_STATE_IN_FLIGHT
+        already_consumed = reg.consumed_for_official_audit or reg.state in (
+            SESSION_STATE_CONSUMED_PASS,
+            SESSION_STATE_CONSUMED_FAIL,
+        )
+        if already_in_flight:
+            errors.append(f"CF07_BUDGET_OBSERVATION_SESSION_CONCURRENT_USE:{reg.session.session_id}")
+        elif already_consumed:
             errors.append(f"CF07_BUDGET_OBSERVATION_SESSION_REUSED:{reg.session.session_id}")
 
+        # 2. Task identity
         if reg.task_id != task_id:
             errors.append(
                 f"CF07_BUDGET_OBSERVATION_SESSION_TASK_MISMATCH:session_task={reg.task_id!r},expected={task_id!r}"
             )
 
+        # 3. Production lifecycle & non-TEST_ONLY requirement
         if require_production_lifecycle:
             if reg.is_test_only_probe:
                 errors.append("CF07_BUDGET_TEST_ONLY_OBSERVER_REJECTED_FOR_OFFICIAL_LIVE")
@@ -432,7 +691,7 @@ def verify_live_observation_session(
                     f"CF07_BUDGET_DIRECT_OBSERVE_NOT_PRODUCTION_LIFECYCLE:mode={reg.session_mode}"
                 )
 
-        # Actual Python object identity check (`is`), NOT numeric id() string/int!
+        # 4. Actual bound controller Python object identity (`is`) & post-finalize immutability
         if expected_controller is None:
             if require_production_lifecycle:
                 errors.append("CF07_BUDGET_MISSING_EXPECTED_CONTROLLER_OBJECT")
@@ -459,7 +718,22 @@ def verify_live_observation_session(
                     else:
                         meta["controller_counters_post_finalize_matched"] = True
 
-        # Boundary / call-chain / thread coverage checks (fail-closed -> BLOCKED)
+        # 5. Actual A04 reader object identity (`is`) when expected_context_manager is supplied
+        if expected_context_manager is not None:
+            if not _is_authorized_a04_context_manager(expected_context_manager):
+                meta["reader_identity_verified"] = False
+                errors.append(
+                    f"CF07_BUDGET_UNAUTHORIZED_EXPECTED_READER_CLASS:"
+                    f"{type(expected_context_manager).__module__}.{type(expected_context_manager).__name__}"
+                )
+            elif reg.bound_context_manager is not None and expected_context_manager is not reg.bound_context_manager:
+                meta["reader_identity_verified"] = False
+                errors.append("CF07_BUDGET_READER_OBJECT_IDENTITY_MISMATCH:bound_context_manager")
+            elif reg.observed_reader_objects and any(r is not expected_context_manager for r in reg.observed_reader_objects):
+                meta["reader_identity_verified"] = False
+                errors.append("CF07_BUDGET_READER_OBJECT_IDENTITY_MISMATCH:observed_read_object")
+
+        # 6. Observer boundary, thread, shadow controller/reader, & read integrity checks
         if reg.uncovered_thread_detected or not reg.call_chain_complete or reg.blocked_reason is not None:
             blocked = True
             blocked_reason = reg.blocked_reason or "UNCOVERED_THREAD_OR_INCOMPLETE_CALL_CHAIN"
@@ -473,10 +747,20 @@ def verify_live_observation_session(
             errors.append(f"CF07_BUDGET_SHADOW_CONTROLLER_INVOKED:count={len(reg.shadow_controller_invocations)}")
         if reg.untracked_consume_calls:
             errors.append(f"CF07_BUDGET_UNTRACKED_HIDDEN_CONSUME_CALLS:count={len(reg.untracked_consume_calls)}")
+        if reg.shadow_reader_invocations:
+            meta["reader_identity_verified"] = False
+            errors.append(f"CF07_BUDGET_SHADOW_OR_WRONG_READER_OBJECT:count={len(reg.shadow_reader_invocations)}")
+        if reg.unauthorized_reader_invocations:
+            meta["reader_identity_verified"] = False
+            errors.append(
+                f"CF07_BUDGET_UNAUTHORIZED_READER_INVOKED:count={len(reg.unauthorized_reader_invocations)}"
+            )
+        if reg.untracked_read_calls:
+            errors.append(f"CF07_BUDGET_UNTRACKED_HIDDEN_READ_CALLS:count={len(reg.untracked_read_calls)}")
         for viol in reg.integrity_violations:
             errors.append(f"CF07_BUDGET_SESSION_INTEGRITY_VIOLATION:{viol}")
 
-        # Envelope tampering check against sealed authoritative session snapshot
+        # 7. Envelope tampering check against sealed authoritative session snapshot
         if envelope is not None:
             if not isinstance(envelope, dict):
                 errors.append("CF07_BUDGET_ENVELOPE_TAMPERED_VS_LIVE_SESSION:non_dict")
@@ -488,6 +772,7 @@ def verify_live_observation_session(
                     "final_controller_state",
                     "observations",
                     "total_consume_calls_observed",
+                    "total_authorized_read_calls_observed",
                     "total_model_decisions_observed",
                     "retrieve_evidence_decisions_observed",
                     "channel_trusted",
@@ -497,10 +782,40 @@ def verify_live_observation_session(
                     if key in auth and envelope.get(key) != auth.get(key):
                         errors.append(f"CF07_BUDGET_ENVELOPE_TAMPERED_VS_LIVE_SESSION:field={key}")
 
-        # Consume session on official audit verification attempt so it cannot be replayed
-        if consume_session and not reg.consumed_for_official_audit and not reg.invalidated:
-            reg.consumed_for_official_audit = True
-            meta["consumed_now"] = True
+        # 8. Atomic state transition under _REGISTRY_LOCK (R3-GPT-02)
+        if consume_session and not expired_now and not already_in_flight and not already_consumed:
+            if atomic_two_phase:
+                if len(errors) == 0:
+                    # Atomically claim exclusive IN_FLIGHT_OFFICIAL_AUDIT reservation before releasing lock!
+                    reservation_token = object()
+                    reg.state = SESSION_STATE_IN_FLIGHT
+                    reg.reservation_token = reservation_token
+                    meta["reservation_token"] = reservation_token
+                    meta["session_state"] = reg.state
+                else:
+                    # Official consumption attempt failed pre-checks -> consume as failed attempt (safe failure lifecycle)
+                    reg.state = SESSION_STATE_CONSUMED_FAIL
+                    reg.consumed_for_official_audit = True
+                    reg.reservation_token = None
+                    meta["consumed_now"] = True
+                    meta["session_state"] = reg.state
+            else:
+                if len(errors) == 0:
+                    reg.state = SESSION_STATE_CONSUMED_PASS
+                    reg.consumed_for_official_audit = True
+                    meta["consumed_now"] = True
+                    meta["official_consumption_granted"] = True
+                else:
+                    reg.state = SESSION_STATE_CONSUMED_FAIL
+                    reg.consumed_for_official_audit = True
+                    meta["consumed_now"] = True
+                    meta["official_consumption_granted"] = False
+                meta["session_state"] = reg.state
+        elif not consume_session:
+            # Non-consuming diagnostic mode NEVER consumes and NEVER grants official consumption!
+            meta["consumed_now"] = False
+            meta["official_consumption_granted"] = False
+            meta["session_state"] = reg.state
 
     return {
         "valid": len(errors) == 0,
@@ -510,20 +825,96 @@ def verify_live_observation_session(
     }
 
 
-class IndependentBudgetControllerObserver:
-    """Production A05 independent A02 budget controller observer implementing A01's 4-method ABI.
+def commit_live_observation_session_consumption(
+    *,
+    session_or_observer: Any,
+    reservation_token: Any,
+    audit_succeeded: bool,
+    expected_controller: Any | None = None,
+    now_monotonic: float | None = None,
+) -> dict[str, Any]:
+    """Phase 2 atomic commit/abort of an exclusive IN_FLIGHT_OFFICIAL_AUDIT reservation (R3-GPT-02).
 
-    Supports:
-    1. Production Runtime lifecycle (R3-C01, exact A01 IndependentBudgetObserverProtocol ABI):
-         observer = create_production_budget_observer()  # or IndependentBudgetControllerObserver()
-         observer.attach_controller(task_id=..., controller=budget, resumed=...)
-         observer.on_model_decision(task_id=..., decision_id=..., action=..., evidence_id=..., operation=...)
-         observer.on_retrieve_evidence_finished(task_id=..., decision_id=..., read_succeeded=..., cancelled=..., diagnostic_code=...)
-         envelope = observer.finalize_observations(task_id=...)
-         # Cleanup guarantee on exception/cancellation:
-         observer.abort_observation(task_id=..., reason=...)  # or use `with observer:`
-    2. Legacy direct scoped diagnostics (`observe()` / `observe_retrieval_decision()` / `observe_run()`):
-         Preserved for scoped diagnostics/regression only; NEVER automatically grants `OFFICIAL_LIVE`.
+    Called inside a `finally:` block by `audit_non_m_reg_context_events` so the session NEVER leaks
+    in `IN_FLIGHT_OFFICIAL_AUDIT` state even on exception, and `official_consumption_granted=True`
+    is returned ONLY if the reservation is still valid, unexpired, unmutated, and `audit_succeeded=True`.
+    """
+    errors: list[str] = []
+    sess, resolve_errs = _resolve_session_handle(session_or_observer)
+    if sess is None or resolve_errs or reservation_token is None:
+        return {"official_consumption_granted": False, "consumed_now": False, "errors": resolve_errs}
+
+    now = time.monotonic() if now_monotonic is None else float(now_monotonic)
+    with _REGISTRY_LOCK:
+        reg = _LIVE_SESSION_REGISTRY.get(sess.session_id)
+        if reg is None or reg.session is not sess:
+            return {
+                "official_consumption_granted": False,
+                "consumed_now": False,
+                "errors": ["CF07_BUDGET_UNREGISTERED_OR_FORGED_OBSERVATION_SESSION"],
+            }
+        if reg.state != SESSION_STATE_IN_FLIGHT or reg.reservation_token is not reservation_token:
+            return {
+                "official_consumption_granted": False,
+                "consumed_now": False,
+                "errors": [f"CF07_BUDGET_OBSERVATION_SESSION_RESERVATION_LOST:{reg.session.session_id}"],
+            }
+
+        # Re-check freshness & live controller immutability atomically at commit time
+        if reg.invalidated or (now - reg.completed_at_monotonic) > reg.max_age_sec or (
+            now < reg.completed_at_monotonic - 1e-6
+        ):
+            reg.invalidated = True
+            reg.state = SESSION_STATE_EXPIRED
+            reg.reservation_token = None
+            reg.consumed_for_official_audit = True
+            errors.append(f"CF07_BUDGET_OBSERVATION_SESSION_EXPIRED:commit_time:{reg.session.session_id}")
+            return {"official_consumption_granted": False, "consumed_now": True, "errors": errors}
+
+        if expected_controller is not None:
+            if expected_controller is not reg.bound_controller:
+                errors.append("CF07_BUDGET_CONTROLLER_OBJECT_IDENTITY_MISMATCH:commit_time")
+            else:
+                try:
+                    live_s, live_r = _read_controller_counters(expected_controller)
+                except TypeError as exc:
+                    errors.append(f"CF07_BUDGET_EXPECTED_CONTROLLER_INVALID_COUNTERS:{exc}")
+                else:
+                    exp_s = reg.final_controller_state["steps_used"]
+                    exp_r = reg.final_controller_state["retrieve_evidence_steps_used"]
+                    if live_s != exp_s or live_r != exp_r:
+                        errors.append(
+                            f"CF07_BUDGET_POST_FINALIZE_CONTROLLER_MUTATION:commit_time:"
+                            f"live=({live_s},{live_r})!=finalized=({exp_s},{exp_r})"
+                        )
+
+        reg.reservation_token = None
+        reg.consumed_for_official_audit = True
+        if audit_succeeded and len(errors) == 0:
+            reg.state = SESSION_STATE_CONSUMED_PASS
+            return {
+                "official_consumption_granted": True,
+                "consumed_now": True,
+                "session_state": reg.state,
+                "errors": [],
+            }
+        reg.state = SESSION_STATE_CONSUMED_FAIL
+        return {
+            "official_consumption_granted": False,
+            "consumed_now": True,
+            "session_state": reg.state,
+            "errors": errors,
+        }
+
+
+class IndependentBudgetControllerObserver:
+    """Production A05 independent A02 budget & A04 read observer implementing A01's 4-method ABI.
+
+    Preserves exact A01 IndependentBudgetObserverProtocol ABI verbatim:
+      - attach_controller(*, task_id: str, controller: Any, resumed: bool = False) -> None
+      - on_model_decision(*, task_id: str, decision_id: str, action: str, evidence_id: str | None = None, operation: str | None = None) -> None
+      - on_retrieve_evidence_finished(*, task_id: str, decision_id: str, read_succeeded: bool, cancelled: bool = False, diagnostic_code: str | None = None) -> None
+      - finalize_observations(*, task_id: str) -> dict[str, Any]
     """
 
     def __init__(
@@ -531,6 +922,7 @@ class IndependentBudgetControllerObserver:
         *,
         task_id: str | None = None,
         controller: Any | None = None,
+        context_manager: Any | None = None,
         is_test_only_probe: bool = False,
         session_max_age_sec: float = 300.0,
     ) -> None:
@@ -551,6 +943,14 @@ class IndependentBudgetControllerObserver:
             self._prebound_task_id = task_id
             self._prebound_controller = controller
 
+        self._bound_context_manager: Any | None = None
+        if context_manager is not None:
+            if not _is_authorized_a04_context_manager(context_manager):
+                raise TypeError(
+                    "context_manager must be a real A04 omega_agent.context.manager.ContextManager instance"
+                )
+            self._bound_context_manager = context_manager
+
         self.task_id: str | None = self._prebound_task_id
         self.controller: Any | None = self._prebound_controller
         self.controller_object_id: int | None = id(controller) if controller is not None else None
@@ -563,19 +963,27 @@ class IndependentBudgetControllerObserver:
         self.initial_controller_state: dict[str, int] | None = None
         self.final_controller_state: dict[str, int] | None = None
         self.consume_events: list[dict[str, Any]] = []
+        self.read_events: list[dict[str, Any]] = []
         self.decision_observations: list[dict[str, Any]] = []
         self.shadow_controller_invocations: list[dict[str, Any]] = []
         self.untracked_consume_calls: list[dict[str, Any]] = []
+        self.shadow_reader_invocations: list[dict[str, Any]] = []
+        self.unauthorized_reader_invocations: list[dict[str, Any]] = []
+        self.untracked_read_calls: list[dict[str, Any]] = []
         self.integrity_violations: list[str] = []
 
         self._segments: list[dict[str, Any]] = []
         self._segment_controllers: list[Any] = []
+        self._observed_reader_objects: list[Any] = []
+        self._observed_read_by_decision: dict[str, dict[str, Any]] = {}
         self._active_segment: dict[str, Any] | None = None
         self._model_decisions: list[dict[str, Any]] = []
         self._seen_decision_ids: set[str] = set()
         self._active_retrieval_decision: dict[str, Any] | None = None
 
         self._active_consume_stack: list[dict[str, Any]] = []
+        self._active_read_stack: list[dict[str, Any]] = []
+        self._event_seq: int = 0
         self._active_decision_context: dict[str, Any] | None = None
         self._observing: bool = False
         self._finalized: bool = False
@@ -594,6 +1002,24 @@ class IndependentBudgetControllerObserver:
         self._blocked_reason: str | None = None
         self._completed_session: CompletedBudgetObservationSession | None = None
 
+    def bind_context_manager(self, *, context_manager: Any) -> None:
+        """Optionally pin the expected real A04 ContextManager object (`is` identity) for this observation session."""
+        if self._finalized or self._aborted:
+            raise RuntimeError("Cannot bind context_manager to finalized or aborted observer")
+        if not _is_authorized_a04_context_manager(context_manager):
+            self._channel_trusted = False
+            self.integrity_violations.append(
+                f"UNAUTHORIZED_BOUND_READER_CLASS:{type(context_manager).__module__}.{type(context_manager).__name__}"
+            )
+            raise TypeError(
+                "context_manager must be a real A04 omega_agent.context.manager.ContextManager instance"
+            )
+        if self._bound_context_manager is not None and context_manager is not self._bound_context_manager:
+            self._channel_trusted = False
+            self.integrity_violations.append("UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
+            raise RuntimeError("OBSERVER_UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
+        self._bound_context_manager = context_manager
+
     @property
     def active(self) -> bool:
         return self._observing
@@ -609,6 +1035,10 @@ class IndependentBudgetControllerObserver:
     @property
     def completed_session(self) -> CompletedBudgetObservationSession | None:
         return self._completed_session
+
+    def _next_event_seq(self) -> int:
+        self._event_seq += 1
+        return self._event_seq
 
     def _restore_profiler(self) -> None:
         if self._profiler_installed:
@@ -637,17 +1067,11 @@ class IndependentBudgetControllerObserver:
         sys.setprofile(prof_fn)
         self._profiler_installed = True
 
-    def _profiler(self, frame: Any, event: str, arg: Any) -> None:
-        del arg
-        if frame.f_code.co_name != "consume_retrieve_evidence_step":
-            return
-
+    def _handle_consume_profile_event(self, frame: Any, event: str) -> None:
         f_self = frame.f_locals.get("self")
         if f_self is None:
             return
-
-        # Verify actual bound method code object (prevents unrelated free-function name collision)
-        if not _frame_matches_bound_consume_method(frame, f_self):
+        if not _frame_matches_bound_method(frame, f_self, "consume_retrieve_evidence_step"):
             return
 
         if f_self is not self.controller:
@@ -672,6 +1096,9 @@ class IndependentBudgetControllerObserver:
             return
 
         if event == "call":
+            if self._active_consume_stack:
+                self._channel_trusted = False
+                self.integrity_violations.append("REENTRANT_CONSUME_RETRIEVE_EVIDENCE_STEP")
             sb, rb = _read_controller_counters(self.controller)
             dec_id = None
             ev_id = None
@@ -705,6 +1132,7 @@ class IndependentBudgetControllerObserver:
             self._active_consume_stack.append(
                 {
                     "frame_id": id(frame),
+                    "call_seq": self._next_event_seq(),
                     "decision_id": dec_id,
                     "evidence_id": ev_id,
                     "operation": op_name,
@@ -740,6 +1168,8 @@ class IndependentBudgetControllerObserver:
                 "consumption_attempted": True,
                 "consumed": (s_delta == 1 and r_delta == 1),
                 "caller": rec["caller"],
+                "call_seq": rec["call_seq"],
+                "return_seq": self._next_event_seq(),
             }
             self.consume_events.append(entry)
             if self._active_retrieval_decision is not None:
@@ -747,9 +1177,164 @@ class IndependentBudgetControllerObserver:
             elif self._active_decision_context is not None:
                 self._active_decision_context.setdefault("consume_calls", []).append(entry)
             elif self._session_mode == SESSION_MODE_PRODUCTION_LIFECYCLE:
-                # Production lifecycle requires every consume_retrieve_evidence_step to be inside an on_model_decision boundary!
                 self._channel_trusted = False
                 self.untracked_consume_calls.append(entry)
+
+    def _handle_retrieve_evidence_profile_event(self, frame: Any, event: str, arg: Any) -> None:
+        """Independently intercept & verify real A04 ContextManager.retrieve_evidence calls (R3-GPT-01)."""
+        f_self = frame.f_locals.get("self")
+        if f_self is None:
+            return
+        if not _frame_matches_bound_method(frame, f_self, "retrieve_evidence"):
+            return
+
+        if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
+            self._uncovered_thread_detected = True
+            self._call_chain_complete = False
+            self._channel_trusted = False
+            self._blocked_reason = "UNCOVERED_THREAD_READ_CALL"
+            return
+
+        # 1. Verify authorized A04 production ContextManager class (rejects fake/test-double readers!)
+        if not _is_authorized_a04_context_manager(f_self):
+            if event == "call":
+                self._channel_trusted = False
+                self.unauthorized_reader_invocations.append(
+                    {
+                        "function": "retrieve_evidence",
+                        "observed_object_id": id(f_self),
+                        "observed_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
+                        "caller": frame.f_back.f_code.co_name if frame.f_back is not None else "<root>",
+                    }
+                )
+            return
+
+        # 2. Verify live reader object identity (`is`) against bound/prior ContextManager
+        if event == "call":
+            if self._bound_context_manager is not None and f_self is not self._bound_context_manager:
+                self._channel_trusted = False
+                self.shadow_reader_invocations.append(
+                    {
+                        "reason": "DIFFERS_FROM_BOUND_CONTEXT_MANAGER",
+                        "observed_object_id": id(f_self),
+                        "expected_object_id": id(self._bound_context_manager),
+                        "observed_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
+                    }
+                )
+                return
+            if (
+                self._bound_context_manager is None
+                and self._observed_reader_objects
+                and not self._resumed_seen
+                and f_self is not self._observed_reader_objects[-1]
+            ):
+                self._channel_trusted = False
+                self.shadow_reader_invocations.append(
+                    {
+                        "reason": "MULTIPLE_DISTINCT_CONTEXT_MANAGERS_IN_SINGLE_RUN",
+                        "observed_object_id": id(f_self),
+                        "prior_object_id": id(self._observed_reader_objects[-1]),
+                        "observed_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
+                    }
+                )
+                return
+
+            if self._active_read_stack:
+                self._channel_trusted = False
+                self.integrity_violations.append("REENTRANT_RETRIEVE_EVIDENCE_READ")
+
+            loc = frame.f_locals
+            reader_task_id = getattr(getattr(f_self, "task_contract", None), "task_id", None)
+            req_task_id = loc.get("request_task_id")
+            read_op = loc.get("operation")
+            read_eid = loc.get("evidence_id")
+            read_dec_id = loc.get("decision_id")
+            cancel_tok = loc.get("cancel_token")
+
+            if f_self not in self._observed_reader_objects:
+                self._observed_reader_objects.append(f_self)
+
+            self._active_read_stack.append(
+                {
+                    "frame_id": id(frame),
+                    "call_seq": self._next_event_seq(),
+                    "reader_obj": f_self,
+                    "reader_object_id": id(f_self),
+                    "reader_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
+                    "reader_task_id": str(reader_task_id) if reader_task_id is not None else None,
+                    "request_task_id": str(req_task_id) if req_task_id is not None else None,
+                    "operation": str(read_op) if isinstance(read_op, str) else None,
+                    "evidence_id": str(read_eid) if isinstance(read_eid, str) else None,
+                    "decision_id_arg": str(read_dec_id).strip() if isinstance(read_dec_id, str) and read_dec_id.strip() else None,
+                    "cancel_token": cancel_tok,
+                    "cancelled_before_call": _check_cancel_token_cancelled(cancel_tok),
+                    "caller": frame.f_back.f_code.co_name if frame.f_back is not None else "<root>",
+                }
+            )
+        elif event == "return":
+            if not self._active_read_stack:
+                return
+            if self._active_read_stack[-1]["frame_id"] != id(frame):
+                # Unmatched frame (e.g., shadow reader rejected on call)
+                return
+            rec = self._active_read_stack.pop()
+            facts = _extract_read_return_facts(
+                arg,
+                reader_obj=rec["reader_obj"],
+                operation=rec["operation"],
+                evidence_id=rec["evidence_id"],
+            )
+            cancelled_after = _check_cancel_token_cancelled(rec["cancel_token"])
+            loc_exc = frame.f_locals.get("exc")
+            exc_type_name = type(loc_exc).__name__ if isinstance(loc_exc, BaseException) else None
+            exc_code = (
+                str(getattr(loc_exc, "error_code", None) or getattr(loc_exc, "code", None))
+                if isinstance(loc_exc, BaseException)
+                and (getattr(loc_exc, "error_code", None) or getattr(loc_exc, "code", None))
+                else None
+            )
+
+            entry: dict[str, Any] = {
+                "task_id": self.task_id,
+                "reader_object_id": rec["reader_object_id"],
+                "reader_class": rec["reader_class"],
+                "reader_task_id": rec["reader_task_id"],
+                "request_task_id": rec["request_task_id"],
+                "operation": rec["operation"],
+                "evidence_id_arg": rec["evidence_id"],
+                "decision_id_arg": rec["decision_id_arg"],
+                "caller": rec["caller"],
+                "call_seq": rec["call_seq"],
+                "return_seq": self._next_event_seq(),
+                "read_succeeded_observed": bool(facts["read_succeeded_observed"]),
+                "return_kind": facts["return_kind"],
+                "slice_count": facts["slice_count"],
+                "observed_evidence_id": facts.get("evidence_id"),
+                "observed_source_sha256": facts.get("source_sha256"),
+                "observed_excerpt_sha256": facts.get("excerpt_sha256"),
+                "observed_locator": facts.get("locator"),
+                "observed_byte_length": facts.get("byte_length"),
+                "cancelled_before_call": bool(rec["cancelled_before_call"]),
+                "cancelled_at_return": bool(cancelled_after or exc_code == "TASK_CANCELLED"),
+                "observed_exception_type": exc_type_name,
+                "observed_error_code": exc_code,
+            }
+            self.read_events.append(entry)
+
+            if self._active_retrieval_decision is not None:
+                self._active_retrieval_decision["read_calls"].append(entry)
+            elif self._active_decision_context is not None:
+                self._active_decision_context.setdefault("read_calls", []).append(entry)
+            elif self._session_mode == SESSION_MODE_PRODUCTION_LIFECYCLE:
+                self._channel_trusted = False
+                self.untracked_read_calls.append(entry)
+
+    def _profiler(self, frame: Any, event: str, arg: Any) -> None:
+        fn_name = frame.f_code.co_name
+        if fn_name == "consume_retrieve_evidence_step":
+            self._handle_consume_profile_event(frame, event)
+        elif fn_name == "retrieve_evidence":
+            self._handle_retrieve_evidence_profile_event(frame, event, arg)
 
     # =========================================================================
     # Authoritative A01 IndependentBudgetObserverProtocol ABI (4 keyword-only methods)
@@ -801,7 +1386,6 @@ class IndependentBudgetControllerObserver:
                 raise RuntimeError(
                     "OBSERVER_UNFINISHED_RETRIEVE_DECISION_ON_RESUME: cannot resume with open RETRIEVE_EVIDENCE decision"
                 )
-            # Close prior pre-crash segment cleanly and verify monotonic resumed baseline
             prev_s, prev_r = _read_controller_counters(self.controller)
             if init_s < prev_s or init_r < prev_r:
                 self.integrity_violations.append(
@@ -921,6 +1505,7 @@ class IndependentBudgetControllerObserver:
                 "steps_used_before": sb,
                 "retrieve_evidence_steps_before": rb,
                 "consume_calls": [],
+                "read_calls": [],
             }
 
     def on_retrieve_evidence_finished(
@@ -932,7 +1517,7 @@ class IndependentBudgetControllerObserver:
         cancelled: bool = False,
         diagnostic_code: str | None = None,
     ) -> None:
-        """Correlate independently observed authoritative consume calls & live counters with outcome signal."""
+        """Correlate independently observed authoritative A02 consume + A04 read calls with outcome signal (R3-GPT-01)."""
         if not self._observing or self._finalized or self._aborted:
             self.integrity_violations.append("ON_RETRIEVE_FINISHED_OUTSIDE_ACTIVE_SESSION")
             raise RuntimeError("OBSERVER_NOT_ACTIVE: on_retrieve_evidence_finished requires an active attached session")
@@ -976,10 +1561,10 @@ class IndependentBudgetControllerObserver:
         sd = sa - sb
         rd = ra - rb
         calls = list(act["consume_calls"])
+        read_calls = list(act["read_calls"])
         prof_sd = sum(int(c["steps_used_delta"]) for c in calls)
         prof_rd = sum(int(c["retrieve_evidence_steps_delta"]) for c in calls)
 
-        # Verify live counter delta matches profiler-intercepted call chain on covered thread!
         call_chain_matched = (sd == prof_sd) and (rd == prof_rd)
         if not call_chain_matched:
             self._call_chain_complete = False
@@ -990,25 +1575,114 @@ class IndependentBudgetControllerObserver:
                 f"UNOBSERVED_COUNTER_DELTA:decision={dec_key}:live=({sd},{rd})!=profiler=({prof_sd},{prof_rd})"
             )
 
-        # Independently determine retrieval phase & consumption facts (Runtime booleans are correlation signals only!)
+        # Evaluate independently observed A04 read calls for this decision (R3-GPT-01)
+        read_correlation_errors: list[str] = []
+        valid_succeeded_reads: list[dict[str, Any]] = []
+        any_read_cancelled = False
+        for rcall in read_calls:
+            if rcall["cancelled_before_call"] or rcall["cancelled_at_return"]:
+                any_read_cancelled = True
+            if rcall["reader_task_id"] != task_id:
+                read_correlation_errors.append(
+                    f"READ_CROSS_TASK_CONTEXT_MANAGER:reader_task={rcall['reader_task_id']!r}!=task={task_id!r}"
+                )
+            if rcall["request_task_id"] is not None and rcall["request_task_id"] != task_id:
+                read_correlation_errors.append(
+                    f"READ_CROSS_TASK_REQUEST:request_task={rcall['request_task_id']!r}!=task={task_id!r}"
+                )
+            if act["evidence_id"] is not None and rcall["evidence_id_arg"] != act["evidence_id"]:
+                read_correlation_errors.append(
+                    f"READ_EVIDENCE_ID_MISMATCH:arg={rcall['evidence_id_arg']!r}!=decision={act['evidence_id']!r}"
+                )
+            if act["operation"] is not None and rcall["operation"] != act["operation"]:
+                read_correlation_errors.append(
+                    f"READ_OPERATION_MISMATCH:arg={rcall['operation']!r}!=decision={act['operation']!r}"
+                )
+            if rcall["decision_id_arg"] is not None and rcall["decision_id_arg"] != dec_key:
+                read_correlation_errors.append(
+                    f"READ_DECISION_ID_MISMATCH:arg={rcall['decision_id_arg']!r}!=decision={dec_key!r}"
+                )
+            if rcall["read_succeeded_observed"]:
+                obs_eid = rcall.get("observed_evidence_id")
+                if act["evidence_id"] is not None and obs_eid != act["evidence_id"]:
+                    read_correlation_errors.append(
+                        f"READ_RETURNED_EVIDENCE_ID_MISMATCH:returned={obs_eid!r}!=decision={act['evidence_id']!r}"
+                    )
+                if isinstance(obs_eid, str) and obs_eid.startswith("ev:"):
+                    parts = obs_eid.split(":")
+                    if len(parts) >= 3 and parts[1] != task_id:
+                        read_correlation_errors.append(
+                            f"READ_RETURNED_CROSS_TASK_EVIDENCE_ID:returned={obs_eid!r},task={task_id!r}"
+                        )
+                if calls and rcall["return_seq"] < calls[0]["return_seq"]:
+                    read_correlation_errors.append("READ_COMPLETED_BEFORE_BUDGET_CONSUMPTION")
+                valid_succeeded_reads.append(rcall)
+
+        if len(valid_succeeded_reads) > 1:
+            read_correlation_errors.append(f"MULTIPLE_SUCCEEDED_READS_FOR_SINGLE_DECISION:count={len(valid_succeeded_reads)}")
+
+        if read_correlation_errors:
+            self._channel_trusted = False
+            for rerr in read_correlation_errors:
+                self.integrity_violations.append(f"{rerr}:decision={dec_key}")
+
+        read_actually_succeeded = (len(valid_succeeded_reads) == 1) and (len(read_correlation_errors) == 0)
+        primary_read = valid_succeeded_reads[0] if len(valid_succeeded_reads) == 1 else (read_calls[-1] if read_calls else None)
+        effective_cancelled = bool(cancelled or any_read_cancelled)
+
+        # Independently determine retrieval phase & consumption facts (NEVER trust read_succeeded=True alone!)
         if not call_chain_matched:
             phase = "ANOMALOUS_CONSUMPTION"
             consumption_outcome = "UNOBSERVED_OR_UNCOVERED_THREAD_MUTATION"
             consumption_attempted = len(calls) > 0
         elif sd == 1 and rd == 1:
             consumption_attempted = True
-            if cancelled:
+            if effective_cancelled:
                 phase = "POST_CONSUMPTION_READ_FAILURE"
                 consumption_outcome = "CONSUMED_THEN_CANCELLED"
+                if read_succeeded:
+                    self._channel_trusted = False
+                    self.integrity_violations.append(
+                        f"CALLBACK_CLAIMED_SUCCESS_DESPITE_CANCELLATION:decision={dec_key}"
+                    )
             elif read_succeeded:
-                phase = "SUCCESS"
-                consumption_outcome = "CONSUMED_AND_READ_OK"
+                if read_actually_succeeded:
+                    phase = "SUCCESS"
+                    consumption_outcome = "CONSUMED_AND_READ_OK"
+                elif len(read_calls) == 0:
+                    # R3-GPT-01 exact counterexample: controller debited, NO real A04 read occurred, callback claimed success!
+                    phase = "UNVERIFIED_MISSING_REAL_READ"
+                    consumption_outcome = "CONSUMED_WITHOUT_OBSERVED_A04_READ"
+                    self._channel_trusted = False
+                    self.integrity_violations.append(
+                        f"CALLBACK_CLAIMED_SUCCESS_WITHOUT_REAL_A04_READ:decision={dec_key}"
+                    )
+                else:
+                    # T02: actual A04 read failed/raised/corrupted, yet callback claimed success!
+                    phase = "POST_CONSUMPTION_READ_FAILURE"
+                    consumption_outcome = "CONSUMED_BUT_READ_FAILED"
+                    self._channel_trusted = False
+                    self.integrity_violations.append(
+                        f"CALLBACK_CLAIMED_SUCCESS_DESPITE_ACTUAL_READ_FAILURE:decision={dec_key}"
+                    )
             else:
                 phase = "POST_CONSUMPTION_READ_FAILURE"
                 consumption_outcome = "CONSUMED_BUT_READ_FAILED"
         elif sd == 0 and rd == 0:
             consumption_attempted = len(calls) > 0
-            if cancelled:
+            if len(valid_succeeded_reads) > 0:
+                phase = "ANOMALOUS_CONSUMPTION"
+                consumption_outcome = "UNBILLED_REAL_READ_WITHOUT_CONSUMPTION"
+                self._channel_trusted = False
+                self.integrity_violations.append(f"UNBILLED_REAL_READ_WITHOUT_CONSUMPTION:decision={dec_key}")
+            elif read_succeeded:
+                phase = "ANOMALOUS_CONSUMPTION"
+                consumption_outcome = "CALLBACK_CLAIMED_SUCCESS_WITH_ZERO_CONSUMPTION"
+                self._channel_trusted = False
+                self.integrity_violations.append(
+                    f"CALLBACK_CLAIMED_SUCCESS_WITH_ZERO_CONSUMPTION:decision={dec_key}"
+                )
+            elif effective_cancelled:
                 phase = "UNCONSUMED"
                 consumption_outcome = "CANCELLED_BEFORE_CONSUMPTION"
             else:
@@ -1022,6 +1696,28 @@ class IndependentBudgetControllerObserver:
             consumption_attempted = len(calls) > 0
             self._channel_trusted = False
             self.integrity_violations.append(f"ANOMALOUS_CONSUMPTION_DELTA:decision={dec_key}:sd={sd},rd={rd}")
+
+        read_summary: dict[str, Any] = {
+            "decision_id": dec_key,
+            "authorized_read_calls_observed": len(read_calls),
+            "read_verified_succeeded": read_actually_succeeded,
+            "callback_claimed_read_succeeded": bool(read_succeeded),
+            "callback_claimed_cancelled": bool(cancelled),
+            "read_cancelled_observed": bool(any_read_cancelled),
+            "reader_class": primary_read["reader_class"] if primary_read is not None else None,
+            "reader_object_id": primary_read["reader_object_id"] if primary_read is not None else None,
+            "reader_task_id": primary_read["reader_task_id"] if primary_read is not None else None,
+            "observed_evidence_id": primary_read["observed_evidence_id"] if primary_read is not None else None,
+            "observed_source_sha256": primary_read["observed_source_sha256"] if primary_read is not None else None,
+            "observed_excerpt_sha256": primary_read["observed_excerpt_sha256"] if primary_read is not None else None,
+            "observed_locator": primary_read["observed_locator"] if primary_read is not None else None,
+            "observed_byte_length": primary_read["observed_byte_length"] if primary_read is not None else None,
+            "observed_return_kind": primary_read["return_kind"] if primary_read is not None else "NO_A04_READ_CALL_OBSERVED",
+            "observed_exception_type": primary_read["observed_exception_type"] if primary_read is not None else None,
+            "observed_error_code": primary_read["observed_error_code"] if primary_read is not None else None,
+            "read_correlation_errors": list(read_correlation_errors),
+        }
+        self._observed_read_by_decision[dec_key] = read_summary
 
         obs = {
             "task_id": task_id,
@@ -1039,6 +1735,11 @@ class IndependentBudgetControllerObserver:
             "retrieve_evidence_steps_delta": rd,
             "consumption_attempted": consumption_attempted,
             "consume_calls_observed": len(calls),
+            "authorized_read_calls_observed": len(read_calls),
+            "read_verified_succeeded": read_actually_succeeded,
+            "observed_source_sha256": read_summary["observed_source_sha256"],
+            "observed_excerpt_sha256": read_summary["observed_excerpt_sha256"],
+            "observed_byte_length": read_summary["observed_byte_length"],
             "consumption_outcome": consumption_outcome,
             "retrieval_outcome": phase,
             "diagnostic_code": diagnostic_code,
@@ -1081,7 +1782,6 @@ class IndependentBudgetControllerObserver:
             if self._active_segment is not None:
                 self._active_segment["final_controller_state"] = dict(self.final_controller_state)
 
-            # Verify total observed retrieval delta across all segments matches profiler-intercepted call chain
             seg_ret_delta = sum(
                 int(seg["final_controller_state"]["retrieve_evidence_steps_used"])
                 - int(seg["initial_controller_state"]["retrieve_evidence_steps_used"])
@@ -1099,7 +1799,14 @@ class IndependentBudgetControllerObserver:
                     f"SEGMENT_VS_PROFILER_RETRIEVAL_DELTA_MISMATCH:seg={seg_ret_delta}!=profiler={prof_ret_delta}"
                 )
 
-            if self.shadow_controller_invocations or self.untracked_consume_calls or self.integrity_violations:
+            if (
+                self.shadow_controller_invocations
+                or self.untracked_consume_calls
+                or self.shadow_reader_invocations
+                or self.unauthorized_reader_invocations
+                or self.untracked_read_calls
+                or self.integrity_violations
+            ):
                 self._channel_trusted = False
 
             envelope = self._build_envelope_and_register_session(session_mode=SESSION_MODE_PRODUCTION_LIFECYCLE)
@@ -1122,6 +1829,7 @@ class IndependentBudgetControllerObserver:
         self._observing = False
         self._active_retrieval_decision = None
         self._active_consume_stack.clear()
+        self._active_read_stack.clear()
         if not self._finalized:
             self._aborted = True
             self._abort_reason = reason
@@ -1140,7 +1848,6 @@ class IndependentBudgetControllerObserver:
         if exc_type is not None and not self._finalized:
             self.abort_observation(reason=f"EXCEPTION_ABORT:{exc_type.__name__}")
         else:
-            # Always guarantee profiler is restored even if caller forgot finalize_observations
             if self._observing and not self._finalized:
                 self.abort_observation(reason="CONTEXT_EXIT_WITHOUT_FINALIZE")
             else:
@@ -1180,6 +1887,9 @@ class IndependentBudgetControllerObserver:
             and self._blocked_reason is None
             and len(self.shadow_controller_invocations) == 0
             and len(self.untracked_consume_calls) == 0
+            and len(self.shadow_reader_invocations) == 0
+            and len(self.unauthorized_reader_invocations) == 0
+            and len(self.untracked_read_calls) == 0
             and len(self.integrity_violations) == 0
         )
 
@@ -1190,7 +1900,7 @@ class IndependentBudgetControllerObserver:
             "verification_provenance_note": "SERIALIZED_ENVELOPE_ALONE_CANNOT_GRANT_OFFICIAL_LIVE",
             "threat_model_scope": IN_PROCESS_OBSERVER_THREAT_MODEL,
             "observation_channel": "A05_INDEPENDENT_CONTROLLER_CALL_CHAIN_OBSERVER",
-            "observer_provenance": "LIVE_CPYTHON_SETPROFILE_BOUND_CONTROLLER_IDENTITY",
+            "observer_provenance": "LIVE_CPYTHON_SETPROFILE_BOUND_CONTROLLER_AND_A04_READ_IDENTITY",
             "observer_origin": (
                 "A05_PRODUCTION_INDEPENDENT_BUDGET_OBSERVER"
                 if not self.is_test_only_probe
@@ -1210,13 +1920,18 @@ class IndependentBudgetControllerObserver:
             "blocked_reason": self._blocked_reason,
             "shadow_controller_invocations": [dict(x) for x in self.shadow_controller_invocations],
             "untracked_consume_calls": [dict(x) for x in self.untracked_consume_calls],
+            "shadow_reader_invocations": [dict(x) for x in self.shadow_reader_invocations],
+            "unauthorized_reader_invocations": [dict(x) for x in self.unauthorized_reader_invocations],
+            "untracked_read_calls": [dict(x) for x in self.untracked_read_calls],
             "integrity_violations": list(self.integrity_violations),
             "initial_controller_state": dict(self.initial_controller_state),
             "final_controller_state": dict(self.final_controller_state),
             "total_model_decisions_observed": len(self._model_decisions),
             "retrieve_evidence_decisions_observed": len(observed_ret_ids),
             "total_consume_calls_observed": len(self.consume_events),
+            "total_authorized_read_calls_observed": len(self.read_events),
             "ordinary_non_retrieval_steps_delta": ordinary_delta,
+            "observed_read_by_decision": copy.deepcopy(self._observed_read_by_decision),
             "observations": observations,
             "all_phase_observations": [dict(o) for o in observations],
         }
@@ -1238,6 +1953,7 @@ class IndependentBudgetControllerObserver:
             total_model_decisions_observed=len(self._model_decisions),
             retrieve_evidence_decisions_observed=len(observed_ret_ids),
             total_consume_calls_observed=len(self.consume_events),
+            total_authorized_read_calls_observed=len(self.read_events),
             completed_at_monotonic=completed_at,
             max_age_sec=self.session_max_age_sec,
         )
@@ -1248,6 +1964,8 @@ class IndependentBudgetControllerObserver:
             task_id=self.task_id,
             bound_controller=self.controller,
             segment_controllers=tuple(self._segment_controllers) if self._segment_controllers else (self.controller,),
+            bound_context_manager=self._bound_context_manager,
+            observed_reader_objects=tuple(self._observed_reader_objects),
             session_mode=session_mode,
             is_test_only_probe=self.is_test_only_probe,
             initial_controller_state=self.initial_controller_state,
@@ -1256,8 +1974,12 @@ class IndependentBudgetControllerObserver:
             observed_decision_ids=observed_all_ids,
             observed_ordinary_decision_ids=observed_ord_ids,
             observed_retrieve_decision_ids=observed_ret_ids,
+            observed_read_by_decision=self._observed_read_by_decision,
             shadow_controller_invocations=tuple(dict(x) for x in self.shadow_controller_invocations),
             untracked_consume_calls=tuple(dict(x) for x in self.untracked_consume_calls),
+            shadow_reader_invocations=tuple(dict(x) for x in self.shadow_reader_invocations),
+            unauthorized_reader_invocations=tuple(dict(x) for x in self.unauthorized_reader_invocations),
+            untracked_read_calls=tuple(dict(x) for x in self.untracked_read_calls),
             integrity_violations=tuple(self.integrity_violations),
             channel_trusted=channel_trusted,
             call_chain_complete=self._call_chain_complete,
@@ -1295,6 +2017,7 @@ class IndependentBudgetControllerObserver:
             "steps_used_before": sb,
             "retrieve_evidence_steps_before": rb,
             "consume_calls": [],
+            "read_calls": [],
             "retrieval_outcome": None,
             "consumption_outcome": None,
             "diagnostic_code": None,
@@ -1382,6 +2105,7 @@ class IndependentBudgetControllerObserver:
 def create_production_budget_observer(
     *,
     session_max_age_sec: float = 300.0,
+    context_manager: Any | None = None,
 ) -> IndependentBudgetControllerObserver:
     """Authoritative A05 production factory creating a fresh IndependentBudgetControllerObserver for one A01 task run.
 
@@ -1389,20 +2113,33 @@ def create_production_budget_observer(
     - satisfy A01 `IndependentBudgetObserverProtocol` (attach_controller, on_model_decision,
       on_retrieve_evidence_finished, finalize_observations);
     - run in `PRODUCTION_RUNTIME_LIFECYCLE` mode with `is_test_only_probe=False`;
+    - independently observe both A02 `consume_retrieve_evidence_step` and authorized A04
+      `ContextManager.retrieve_evidence` calls;
     - register a single-use A05-owned `CompletedBudgetObservationSession` upon `finalize_observations(...)`.
     """
     return IndependentBudgetControllerObserver(
+        context_manager=context_manager,
         is_test_only_probe=False,
         session_max_age_sec=session_max_age_sec,
     )
 
 
 __all__ = [
+    "AUTHORIZED_A04_CONTEXT_MANAGER_CLASS",
+    "AUTHORIZED_A04_CONTEXT_MANAGER_MODULE",
+    "AUTHORIZED_A04_EVIDENCE_SLICE_CLASS",
+    "AUTHORIZED_A04_EVIDENCE_SLICE_MODULE",
     "CompletedBudgetObservationSession",
     "IN_PROCESS_OBSERVER_THREAT_MODEL",
     "IndependentBudgetControllerObserver",
     "SESSION_MODE_DIRECT_SCOPED_OBSERVE",
     "SESSION_MODE_PRODUCTION_LIFECYCLE",
+    "SESSION_STATE_AVAILABLE",
+    "SESSION_STATE_CONSUMED_FAIL",
+    "SESSION_STATE_CONSUMED_PASS",
+    "SESSION_STATE_EXPIRED",
+    "SESSION_STATE_IN_FLIGHT",
+    "commit_live_observation_session_consumption",
     "create_production_budget_observer",
     "invalidate_observation_session",
     "verify_live_observation_session",

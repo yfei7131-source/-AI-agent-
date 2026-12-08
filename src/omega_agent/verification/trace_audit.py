@@ -24,12 +24,14 @@ from typing import Any
 
 from .budget_observer import (
     SESSION_MODE_PRODUCTION_LIFECYCLE,
+    commit_live_observation_session_consumption,
     verify_live_observation_session,
 )
 from .constants import (
     ALL_WHITELISTED_TRACE_EVENT_TYPES,
     BUDGET_DIAGNOSTIC_CODES,
     BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY,
+    BUDGET_STATUS_DIAGNOSTIC_NON_CONSUMING_PRECHECK,
     BUDGET_STATUS_FAILED_RECONCILIATION,
     BUDGET_STATUS_OFFICIAL_LIVE_VERIFIED,
     BUDGET_STATUS_OFFICIAL_NO_RETRIEVAL_CONFIRMED,
@@ -296,6 +298,7 @@ def audit_non_m_reg_context_events(
     require_independent_budget_observation: bool = False,
     budget_observation_session: Any | None = None,
     expected_controller: Any | None = None,
+    expected_context_manager: Any | None = None,
     consume_observation_session: bool = True,
     session_now_monotonic: float | None = None,
 ) -> dict[str, Any]:
@@ -667,6 +670,8 @@ def audit_non_m_reg_context_events(
             "evidence_id": ev_id,
             "operation": op,
             "locator": data.get("locator") if etype == "evidence_retrieval" else None,
+            "source_sha256": data.get("source_sha256") if etype == "evidence_retrieval" else None,
+            "excerpt_sha256": data.get("excerpt_sha256") if etype == "evidence_retrieval" else None,
             "byte_length": blen if etype == "evidence_retrieval" else None,
             "effective_hard_cap_bytes": cap if etype == "evidence_retrieval" else None,
             "outcome_phase": outcome_phase,
@@ -765,9 +770,10 @@ def audit_non_m_reg_context_events(
                 f"CF07_RETRIEVAL_ACTUAL_BUDGET_STEP_MISMATCH:steps_executed={steps_executed}>model_decisions={len(all_model_decisions)}"
             )
 
-    # 8. Strict Three-Tier Reconciliation & A05-Owned Live Session Verification (R2-GPT-02 / R3-C02)
+    # 8. Strict Three-Tier Reconciliation, Independent A04 Read Verification & Atomic Session Consumption (R3-GPT-01 / R3-GPT-02)
     real_budget_evidence_verified = False
     official_real_runtime_budget_verified = False
+    diagnostic_precheck_passed = False
     verification_tier = VERIFICATION_TIER_STRUCTURAL
     observation_blocked = False
     blocked_reason: str | None = None
@@ -777,45 +783,58 @@ def audit_non_m_reg_context_events(
         "session_valid": False,
         "session_id": None,
         "session_mode": None,
+        "session_state": None,
         "is_test_only_probe": None,
         "controller_identity_verified": False,
         "controller_counters_post_finalize_matched": False,
+        "reader_identity_verified": True,
         "call_chain_complete": False,
         "uncovered_thread_detected": False,
         "blocked": False,
         "blocked_reason": None,
+        "consumed_now": False,
+        "official_consumption_granted": False,
+        "diagnostic_non_consuming_only": not bool(consume_observation_session),
         "threat_model_scope": IN_PROCESS_OBSERVER_THREAT_MODEL,
     }
 
     live_session_result: dict[str, Any] | None = None
+    reservation_token: Any | None = None
     effective_observations: list[dict[str, Any]] | dict[str, Any] | None = independent_budget_observations
     if budget_observation_session is not None:
         live_session_result = verify_live_observation_session(
             session_or_observer=budget_observation_session,
             task_id=task_id,
             expected_controller=expected_controller,
+            expected_context_manager=expected_context_manager,
             envelope=independent_budget_observations if isinstance(independent_budget_observations, dict) else None,
             require_production_lifecycle=require_independent_budget_observation,
             consume_session=consume_observation_session,
+            atomic_two_phase=bool(consume_observation_session),
             now_monotonic=session_now_monotonic,
         )
         smeta = live_session_result["meta"]
+        reservation_token = smeta.get("reservation_token")
         session_verification = {
             "session_present": True,
             "session_registered": bool(smeta.get("session_registered", False)),
             "session_valid": bool(live_session_result["valid"]),
             "session_id": smeta.get("session_id"),
             "session_mode": smeta.get("session_mode"),
+            "session_state": smeta.get("session_state"),
             "is_test_only_probe": smeta.get("is_test_only_probe"),
             "controller_identity_verified": bool(smeta.get("controller_identity_verified", False)),
             "controller_counters_post_finalize_matched": bool(
                 smeta.get("controller_counters_post_finalize_matched", False)
             ),
+            "reader_identity_verified": bool(smeta.get("reader_identity_verified", True)),
             "call_chain_complete": bool(smeta.get("call_chain_complete", False)),
             "uncovered_thread_detected": bool(smeta.get("uncovered_thread_detected", False)),
             "blocked": bool(live_session_result["blocked"]),
             "blocked_reason": smeta.get("blocked_reason"),
             "consumed_now": bool(smeta.get("consumed_now", False)),
+            "official_consumption_granted": bool(smeta.get("official_consumption_granted", False)),
+            "diagnostic_non_consuming_only": not bool(consume_observation_session),
             "threat_model_scope": IN_PROCESS_OBSERVER_THREAT_MODEL,
         }
         if live_session_result["blocked"]:
@@ -825,379 +844,524 @@ def audit_non_m_reg_context_events(
         if effective_observations is None and isinstance(smeta.get("authoritative_envelope"), dict):
             effective_observations = smeta["authoritative_envelope"]
 
-    if effective_observations is None and budget_observation_session is None:
-        verification_tier = VERIFICATION_TIER_STRUCTURAL
-        if not retrievals:
-            # R2-C04 / R3-C02: Absence of retrieval events in trace ALONE NEVER proves zero retrievals occurred!
-            budget_verification_status = BUDGET_STATUS_UNVERIFIED_NO_RETRIEVAL_ABSENT_OBSERVER
-        else:
-            budget_verification_status = BUDGET_STATUS_PENDING_INDEPENDENT_OBSERVATION
-        if require_independent_budget_observation:
-            errors.append("CF07_BUDGET_MISSING_INDEPENDENT_CONTROLLER_OBSERVATION")
-            errors.append("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION")
-    elif effective_observations is None:
-        # budget_observation_session was passed but invalid/unfinalized/aborted/unregistered
-        verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
-        budget_verification_status = (
-            BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY
-            if observation_blocked
-            else BUDGET_STATUS_FAILED_RECONCILIATION
-        )
-    else:
-        verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
-        ctrl_obs_list: list[dict[str, Any]] = []
-        init_ctrl_state: dict[str, Any] | None = None
-        final_ctrl_state: dict[str, Any] | None = None
-        is_test_only_obs = False
-
-        # R2-GPT-02: Plain dict/list without A05-owned live session NEVER passes strict official verification!
-        if budget_observation_session is None and require_independent_budget_observation:
-            errors.append("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION")
-
-        if isinstance(effective_observations, dict):
-            obs_channel = str(effective_observations.get("observation_channel") or "").strip().upper()
-            if obs_channel in FORBIDDEN_INDEPENDENT_OBSERVATION_CHANNELS:
-                errors.append(f"CF07_BUDGET_LAUNDERED_NON_INDEPENDENT_OBSERVATION:channel={obs_channel}")
-            if effective_observations.get("channel_trusted") is False:
-                errors.append("CF07_BUDGET_SHADOW_OR_UNTRUSTED_CONTROLLER_CHANNEL")
-            shadow_calls = effective_observations.get("shadow_controller_invocations")
-            if isinstance(shadow_calls, list) and len(shadow_calls) > 0:
-                errors.append(f"CF07_BUDGET_SHADOW_CONTROLLER_INVOKED:count={len(shadow_calls)}")
-            if (
-                effective_observations.get("uncovered_thread_detected") is True
-                or effective_observations.get("call_chain_complete") is False
-                or effective_observations.get("blocked_reason") is not None
-            ):
-                observation_blocked = True
-                blocked_reason = str(
-                    effective_observations.get("blocked_reason") or "UNCOVERED_THREAD_OR_INCOMPLETE_CALL_CHAIN"
-                )
-                errors.append(f"CF07_BUDGET_OBSERVER_BLOCKED_UNCOVERED_THREAD_OR_CALL_CHAIN:{blocked_reason}")
-            is_test_only_obs = bool(effective_observations.get("is_test_only_probe", False))
-
-            raw_obs = effective_observations.get("observations")
-            if not isinstance(raw_obs, list):
-                errors.append("CF07_BUDGET_INVALID_INDEPENDENT_OBSERVATIONS_LIST")
+    try:
+        if effective_observations is None and budget_observation_session is None:
+            verification_tier = VERIFICATION_TIER_STRUCTURAL
+            diagnostic_precheck_passed = len(errors) == 0
+            if not retrievals:
+                # R2-C04 / R3-C02: Absence of retrieval events in trace ALONE NEVER proves zero retrievals occurred!
+                budget_verification_status = BUDGET_STATUS_UNVERIFIED_NO_RETRIEVAL_ABSENT_OBSERVER
             else:
-                ctrl_obs_list = [o for o in raw_obs if isinstance(o, dict)]
-                if len(ctrl_obs_list) != len(raw_obs):
-                    errors.append("CF07_BUDGET_NON_OBJECT_INDEPENDENT_OBSERVATION_ITEM")
-
-            ics = effective_observations.get("initial_controller_state")
-            fcs = effective_observations.get("final_controller_state")
-            init_ctrl_state = ics if isinstance(ics, dict) else None
-            final_ctrl_state = fcs if isinstance(fcs, dict) else None
+                budget_verification_status = BUDGET_STATUS_PENDING_INDEPENDENT_OBSERVATION
             if require_independent_budget_observation:
-                if init_ctrl_state is None:
-                    errors.append("CF07_BUDGET_MISSING_INITIAL_CONTROLLER_STATE")
-                if final_ctrl_state is None:
-                    errors.append("CF07_BUDGET_MISSING_FINAL_CONTROLLER_STATE")
-        elif isinstance(effective_observations, list):
-            ctrl_obs_list = [o for o in effective_observations if isinstance(o, dict)]
-            if require_independent_budget_observation:
-                errors.append("CF07_BUDGET_MISSING_INITIAL_AND_FINAL_CONTROLLER_STATE")
-        else:
-            errors.append("CF07_BUDGET_INVALID_INDEPENDENT_OBSERVATIONS_CONTAINER")
-
-        # Validate initial & final controller states (strict int excluding bool; non-zero recovery baseline supported!)
-        ic_steps = init_ctrl_state.get("steps_used") if init_ctrl_state is not None else None
-        ic_ret = init_ctrl_state.get("retrieve_evidence_steps_used") if init_ctrl_state is not None else None
-        fc_steps = final_ctrl_state.get("steps_used") if final_ctrl_state is not None else None
-        fc_ret = final_ctrl_state.get("retrieve_evidence_steps_used") if final_ctrl_state is not None else None
-
-        states_valid = True
-        if init_ctrl_state is not None:
-            if not (_is_strict_int(ic_steps) and ic_steps >= 0 and _is_strict_int(ic_ret) and ic_ret >= 0):
-                errors.append(
-                    f"CF07_BUDGET_INVALID_INITIAL_CONTROLLER_STATE:steps={ic_steps!r},ret={ic_ret!r}"
-                )
-                states_valid = False
-        if final_ctrl_state is not None:
-            if not (_is_strict_int(fc_steps) and fc_steps >= 0 and _is_strict_int(fc_ret) and fc_ret >= 0):
-                errors.append(
-                    f"CF07_BUDGET_INVALID_FINAL_CONTROLLER_STATE:steps={fc_steps!r},ret={fc_ret!r}"
-                )
-                states_valid = False
-
-        if init_ctrl_state is not None and final_ctrl_state is not None and states_valid:
-            assert ic_steps is not None and ic_ret is not None and fc_steps is not None and fc_ret is not None
-            if fc_steps < ic_steps or fc_ret < ic_ret:
-                errors.append(
-                    f"CF07_BUDGET_CONTROLLER_COUNTERS_DECREASED:init=({ic_steps},{ic_ret}),final=({fc_steps},{fc_ret})"
-                )
-                states_valid = False
-            elif (fc_ret - ic_ret) > (fc_steps - ic_steps):
-                errors.append(
-                    f"CF07_BUDGET_RETRIEVAL_DELTA_EXCEEDS_TOTAL_STEPS_DELTA:ret_delta={fc_ret - ic_ret},steps_delta={fc_steps - ic_steps}"
-                )
-                states_valid = False
-
-        # Index independent controller observations by decision_id
-        ctrl_by_dec: dict[str, dict[str, Any]] = {}
-        ctrl_total_ret_delta = 0
-        for idx, co in enumerate(ctrl_obs_list):
-            ctid = co.get("task_id")
-            if ctid != task_id:
-                errors.append(f"CF07_BUDGET_CROSS_TASK_CONTROLLER_OBSERVATION:idx={idx}:got={ctid!r},expected={task_id!r}")
-                continue
-            cdec = str(co.get("decision_id") or "").strip()
-            if not cdec:
-                errors.append(f"CF07_BUDGET_CONTROLLER_OBSERVATION_MISSING_DECISION_ID:idx={idx}")
-                continue
-            if cdec in ctrl_by_dec:
-                errors.append(f"CF07_BUDGET_DUPLICATE_CONTROLLER_DECISION_ID:{cdec}")
-                continue
-            co_sb = co.get("steps_used_before")
-            co_sa = co.get("steps_used_after")
-            co_rsb = co.get("retrieve_evidence_steps_before")
-            co_rsa = co.get("retrieve_evidence_steps_after")
-            if not (
-                _is_strict_int(co_sb)
-                and _is_strict_int(co_sa)
-                and _is_strict_int(co_rsb)
-                and _is_strict_int(co_rsa)
-                and co_sb >= 0
-                and co_sa >= co_sb
-                and co_rsb >= 0
-                and co_rsa >= co_rsb
-            ):
-                errors.append(f"CF07_BUDGET_INVALID_CONTROLLER_OBSERVATION_COUNTERS:{cdec}")
-                continue
-            ctrl_total_ret_delta += co_rsa - co_rsb
-            ctrl_by_dec[cdec] = co
-
-        # Determine resumed observation window when observer only covers post-resume segment
-        resume_seqs = [
-            int(e["seq"])
-            for e in events
-            if isinstance(e, dict) and e.get("event_type") == "checkpoint_resumed" and _is_strict_int(e.get("seq"))
-        ]
-        post_resume_only_window = bool(
-            resume_seqs
-            and isinstance(effective_observations, dict)
-            and effective_observations.get("resumed_from_checkpoint") is True
-            and init_ctrl_state is not None
-            and states_valid
-            and ((ic_steps or 0) > 0 or (ic_ret or 0) > 0)
-        )
-        scope_min_seq = max(resume_seqs) if post_resume_only_window else -1
-
-        scoped_retrievals = (
-            [r for r in retrievals if _is_strict_int(r.get("seq")) and int(r["seq"]) > scope_min_seq]
-            if post_resume_only_window
-            else retrievals
-        )
-        scoped_decision_records: dict[str, list[dict[str, Any]]] = {}
-        for r in scoped_retrievals:
-            scoped_decision_records.setdefault(str(r["decision_id"]), []).append(r)
-
-        # Bidirectional 1-to-1 check: every trace decision <-> every independent controller observation
-        for dec_key, recs in scoped_decision_records.items():
-            if dec_key not in ctrl_by_dec:
-                errors.append(f"CF07_BUDGET_TRACE_DECISION_MISSING_IN_CONTROLLER:{dec_key}")
-                continue
-            co = ctrl_by_dec[dec_key]
-            sb_vals = [r["steps_used_before"] for r in recs if _is_strict_int(r["steps_used_before"])]
-            sa_vals = [r["steps_used_after"] for r in recs if _is_strict_int(r["steps_used_after"])]
-            rsb_vals = [r["retrieve_evidence_steps_before"] for r in recs if _is_strict_int(r["retrieve_evidence_steps_before"])]
-            rsa_vals = [r["retrieve_evidence_steps_after"] for r in recs if _is_strict_int(r["retrieve_evidence_steps_after"])]
-            if not (sb_vals and sa_vals and rsb_vals and rsa_vals):
-                errors.append(f"CF07_BUDGET_TRACE_MISSING_COUNTERS_FOR_CONTROLLER_COMPARE:{dec_key}")
-                continue
-            tr_sb, tr_sa = min(sb_vals), max(sa_vals)
-            tr_rsb, tr_rsa = min(rsb_vals), max(rsa_vals)
-            if (
-                co["steps_used_before"] != tr_sb
-                or co["steps_used_after"] != tr_sa
-                or co["retrieve_evidence_steps_before"] != tr_rsb
-                or co["retrieve_evidence_steps_after"] != tr_rsa
-            ):
-                errors.append(
-                    f"CF07_BUDGET_FABRICATED_TRACE_DISAGREES_WITH_CONTROLLER:{dec_key}:"
-                    f"trace=({tr_sb}->{tr_sa},{tr_rsb}->{tr_rsa}),"
-                    f"ctrl=({co['steps_used_before']}->{co['steps_used_after']},"
-                    f"{co['retrieve_evidence_steps_before']}->{co['retrieve_evidence_steps_after']})"
-                )
-            if "evidence_id" in co and co["evidence_id"] is not None:
-                if not any(r["evidence_id"] == co["evidence_id"] for r in recs):
-                    errors.append(
-                        f"CF07_BUDGET_DECISION_OR_EVIDENCE_ID_MISMATCH:{dec_key}:ctrl_evidence={co['evidence_id']!r}"
-                    )
-            if co.get("retrieval_outcome") is not None:
-                tr_phases = {r["outcome_phase"] for r in recs if r["outcome_phase"] is not None}
-                if tr_phases and co["retrieval_outcome"] not in tr_phases:
-                    errors.append(
-                        f"CF07_BUDGET_OUTCOME_PHASE_DISAGREES_WITH_CONTROLLER:{dec_key}:trace={sorted(tr_phases)},ctrl={co['retrieval_outcome']!r}"
-                    )
-            if co.get("consumption_attempted") is not None:
-                tr_att = [r["consumption_attempted"] for r in recs if r["consumption_attempted"] is not None]
-                if tr_att and any(a is not co["consumption_attempted"] for a in tr_att):
-                    errors.append(
-                        f"CF07_BUDGET_CONSUMPTION_ATTEMPTED_DISAGREES_WITH_CONTROLLER:{dec_key}"
-                    )
-
-        for cdec in sorted(set(ctrl_by_dec.keys()) - set(scoped_decision_records.keys())):
-            errors.append(f"CF07_BUDGET_CONTROLLER_DECISION_MISSING_IN_TRACE:{cdec}")
-
-        # Full live-session decision coverage verification (catches hidden, missing, duplicate & extra decisions!)
-        if (
-            live_session_result is not None
-            and live_session_result["meta"].get("session_registered")
-            and live_session_result["meta"].get("session_mode") == SESSION_MODE_PRODUCTION_LIFECYCLE
-        ):
-            smeta = live_session_result["meta"]
-            obs_all_ids = set(smeta.get("observed_decision_ids", []))
-            obs_ord_ids = set(smeta.get("observed_ordinary_decision_ids", []))
-            obs_ret_ids = set(smeta.get("observed_retrieve_decision_ids", []))
-
-            scoped_mds = [
-                d
-                for d in all_model_decisions
-                if isinstance(d, dict)
-                and isinstance(d.get("data"), dict)
-                and (not post_resume_only_window or (_is_strict_int(d.get("seq")) and int(d["seq"]) > scope_min_seq))
-            ]
-            trace_ord_mds = [d for d in scoped_mds if d["data"].get("action") != "RETRIEVE_EVIDENCE"]
-            trace_md_ids_seen: set[str] = set()
-            trace_ord_ids: set[str] = set()
-            trace_ord_has_ids = False
-            for md in scoped_mds:
-                mdata = md["data"]
-                raw_mid = mdata.get("decision_id") or mdata.get("retrieval_decision_id")
-                if isinstance(raw_mid, str) and raw_mid.strip():
-                    mid = raw_mid.strip()
-                    if mid in trace_md_ids_seen:
-                        errors.append(f"CF07_BUDGET_DUPLICATE_MODEL_DECISION_IN_TRACE:{mid}")
-                    trace_md_ids_seen.add(mid)
-                    if mid not in obs_all_ids:
-                        errors.append(f"CF07_BUDGET_TRACE_DECISION_UNOBSERVED_BY_LIVE_SESSION:{mid}")
-                    if mdata.get("action") == "RETRIEVE_EVIDENCE":
-                        if mid not in obs_ret_ids:
-                            errors.append(f"CF07_BUDGET_TRACE_RETRIEVAL_DECISION_ACTION_MISMATCH:{mid}")
-                    else:
-                        trace_ord_has_ids = True
-                        trace_ord_ids.add(mid)
-
-            if trace_ord_has_ids:
-                for extra_ord in sorted(obs_ord_ids - trace_ord_ids):
-                    errors.append(f"CF07_BUDGET_LIVE_SESSION_ORDINARY_DECISION_MISSING_IN_TRACE:{extra_ord}")
-                for missing_ord in sorted(trace_ord_ids - obs_ord_ids):
-                    errors.append(f"CF07_BUDGET_TRACE_ORDINARY_DECISION_UNOBSERVED:{missing_ord}")
-            elif len(obs_ord_ids) != len(trace_ord_mds):
-                errors.append(
-                    f"CF07_BUDGET_ORDINARY_DECISION_COUNT_MISMATCH:session={len(obs_ord_ids)}!=trace={len(trace_ord_mds)}"
-                )
-
-            for extra_ret in sorted(obs_ret_ids - set(scoped_decision_records.keys())):
-                errors.append(f"CF07_BUDGET_LIVE_SESSION_RETRIEVAL_DECISION_MISSING_IN_TRACE:{extra_ret}")
-            for missing_ret in sorted(set(scoped_decision_records.keys()) - obs_ret_ids):
-                errors.append(f"CF07_BUDGET_TRACE_RETRIEVAL_DECISION_UNOBSERVED_BY_LIVE_SESSION:{missing_ret}")
-
-        # Reconcile total final-minus-initial counters (supports non-zero WAL recovery baselines!)
-        total_trace_ret_delta = sum(
-            r["observed_retrieve_delta"] for r in scoped_retrievals if _is_strict_int(r["observed_retrieve_delta"])
-        )
-        if final_ctrl_state is not None and states_valid:
-            assert fc_steps is not None and fc_ret is not None
-            base_steps = ic_steps if (init_ctrl_state is not None and _is_strict_int(ic_steps)) else 0
-            base_ret = ic_ret if (init_ctrl_state is not None and _is_strict_int(ic_ret)) else 0
-            expected_ret_delta = fc_ret - base_ret
-
-            if not scoped_retrievals:
-                # Zero-retrieval confirmation check (R2-C04 / R3-C02)
-                total_consume_calls = (
-                    effective_observations.get("total_consume_calls_observed", 0)
-                    if isinstance(effective_observations, dict)
-                    else 0
-                )
-                if expected_ret_delta != 0 or len(ctrl_obs_list) != 0 or total_consume_calls != 0:
-                    errors.append(
-                        f"CF07_BUDGET_HIDDEN_RETRIEVAL_IN_CONTROLLER_MISSING_FROM_TRACE:"
-                        f"ret_delta={expected_ret_delta},obs={len(ctrl_obs_list)},consume_calls={total_consume_calls}"
-                    )
-            else:
-                min_trace_steps_before = min(
-                    (r["steps_used_before"] for r in scoped_retrievals if _is_strict_int(r["steps_used_before"])),
-                    default=base_steps,
-                )
-                max_trace_steps_after = max(
-                    (r["steps_used_after"] for r in scoped_retrievals if _is_strict_int(r["steps_used_after"])),
-                    default=base_steps,
-                )
-                min_trace_ret_before = min(
-                    (r["retrieve_evidence_steps_before"] for r in scoped_retrievals if _is_strict_int(r["retrieve_evidence_steps_before"])),
-                    default=base_ret,
-                )
-                max_trace_ret_after = max(
-                    (r["retrieve_evidence_steps_after"] for r in scoped_retrievals if _is_strict_int(r["retrieve_evidence_steps_after"])),
-                    default=base_ret,
-                )
-                if init_ctrl_state is not None and (min_trace_steps_before < base_steps or min_trace_ret_before < base_ret):
-                    errors.append(
-                        f"CF07_BUDGET_TRACE_BEFORE_BELOW_INITIAL_CONTROLLER_BASELINE:"
-                        f"trace_min=({min_trace_steps_before},{min_trace_ret_before})<init=({base_steps},{base_ret})"
-                    )
-                if fc_steps < max_trace_steps_after or fc_ret < max_trace_ret_after:
-                    errors.append(
-                        f"CF07_BUDGET_FINAL_CONTROLLER_STATE_MISMATCH:ctrl_final=({fc_steps},{fc_ret})<trace_max=({max_trace_steps_after},{max_trace_ret_after})"
-                    )
-                if expected_ret_delta != total_trace_ret_delta:
-                    errors.append(
-                        f"CF07_BUDGET_FINAL_CONTROLLER_STATE_MISMATCH:ctrl_ret_delta={expected_ret_delta}!=trace_ret_delta={total_trace_ret_delta}"
-                    )
-                if expected_ret_delta != ctrl_total_ret_delta:
-                    errors.append(
-                        f"CF07_BUDGET_CONTROLLER_STATE_VS_OBSERVATIONS_MISMATCH:ctrl_ret_delta={expected_ret_delta}!=obs_sum={ctrl_total_ret_delta}"
-                    )
-
-        # Deduplicate errors preserving order
-        errors = list(dict.fromkeys(errors))
-
-        if observation_blocked:
+                errors.append("CF07_BUDGET_MISSING_INDEPENDENT_CONTROLLER_OBSERVATION")
+                errors.append("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION")
+        elif effective_observations is None:
+            # budget_observation_session was passed but invalid/unfinalized/aborted/unregistered
             verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
-            real_budget_evidence_verified = False
-            official_real_runtime_budget_verified = False
-            budget_verification_status = BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY
-        elif len(errors) == 0:
-            is_official_live = bool(
-                live_session_result is not None
-                and live_session_result["valid"]
-                and session_verification["session_registered"]
-                and session_verification["session_mode"] == SESSION_MODE_PRODUCTION_LIFECYCLE
-                and session_verification["is_test_only_probe"] is False
-                and session_verification["controller_identity_verified"]
-                and session_verification["controller_counters_post_finalize_matched"]
-                and session_verification["call_chain_complete"]
-                and not session_verification["uncovered_thread_detected"]
-                and not is_test_only_obs
+            diagnostic_precheck_passed = False
+            budget_verification_status = (
+                BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY
+                if observation_blocked
+                else BUDGET_STATUS_FAILED_RECONCILIATION
             )
-            if is_official_live:
-                verification_tier = VERIFICATION_TIER_OFFICIAL_LIVE
-                real_budget_evidence_verified = True
-                official_real_runtime_budget_verified = True
-                budget_verification_status = (
-                    BUDGET_STATUS_OFFICIAL_NO_RETRIEVAL_CONFIRMED
-                    if not scoped_retrievals
-                    else BUDGET_STATUS_OFFICIAL_LIVE_VERIFIED
-                )
+        else:
+            verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
+            ctrl_obs_list: list[dict[str, Any]] = []
+            init_ctrl_state: dict[str, Any] | None = None
+            final_ctrl_state: dict[str, Any] | None = None
+            is_test_only_obs = False
+
+            # R2-GPT-02: Plain dict/list without A05-owned live session NEVER passes strict official verification!
+            if budget_observation_session is None and require_independent_budget_observation:
+                errors.append("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION")
+
+            if isinstance(effective_observations, dict):
+                obs_channel = str(effective_observations.get("observation_channel") or "").strip().upper()
+                if obs_channel in FORBIDDEN_INDEPENDENT_OBSERVATION_CHANNELS:
+                    errors.append(f"CF07_BUDGET_LAUNDERED_NON_INDEPENDENT_OBSERVATION:channel={obs_channel}")
+                if effective_observations.get("channel_trusted") is False:
+                    errors.append("CF07_BUDGET_SHADOW_OR_UNTRUSTED_CONTROLLER_CHANNEL")
+                shadow_calls = effective_observations.get("shadow_controller_invocations")
+                if isinstance(shadow_calls, list) and len(shadow_calls) > 0:
+                    errors.append(f"CF07_BUDGET_SHADOW_CONTROLLER_INVOKED:count={len(shadow_calls)}")
+                shadow_reads = effective_observations.get("shadow_reader_invocations")
+                if isinstance(shadow_reads, list) and len(shadow_reads) > 0:
+                    errors.append(f"CF07_BUDGET_SHADOW_OR_WRONG_READER_OBJECT:count={len(shadow_reads)}")
+                unauth_reads = effective_observations.get("unauthorized_reader_invocations")
+                if isinstance(unauth_reads, list) and len(unauth_reads) > 0:
+                    errors.append(f"CF07_BUDGET_UNAUTHORIZED_READER_INVOKED:count={len(unauth_reads)}")
+                untracked_reads = effective_observations.get("untracked_read_calls")
+                if isinstance(untracked_reads, list) and len(untracked_reads) > 0:
+                    errors.append(f"CF07_BUDGET_UNTRACKED_HIDDEN_READ_CALLS:count={len(untracked_reads)}")
+                if (
+                    effective_observations.get("uncovered_thread_detected") is True
+                    or effective_observations.get("call_chain_complete") is False
+                    or effective_observations.get("blocked_reason") is not None
+                ):
+                    observation_blocked = True
+                    blocked_reason = str(
+                        effective_observations.get("blocked_reason") or "UNCOVERED_THREAD_OR_INCOMPLETE_CALL_CHAIN"
+                    )
+                    errors.append(f"CF07_BUDGET_OBSERVER_BLOCKED_UNCOVERED_THREAD_OR_CALL_CHAIN:{blocked_reason}")
+                is_test_only_obs = bool(effective_observations.get("is_test_only_probe", False))
+
+                raw_obs = effective_observations.get("observations")
+                if not isinstance(raw_obs, list):
+                    errors.append("CF07_BUDGET_INVALID_INDEPENDENT_OBSERVATIONS_LIST")
+                else:
+                    ctrl_obs_list = [o for o in raw_obs if isinstance(o, dict)]
+                    if len(ctrl_obs_list) != len(raw_obs):
+                        errors.append("CF07_BUDGET_NON_OBJECT_INDEPENDENT_OBSERVATION_ITEM")
+
+                ics = effective_observations.get("initial_controller_state")
+                fcs = effective_observations.get("final_controller_state")
+                init_ctrl_state = ics if isinstance(ics, dict) else None
+                final_ctrl_state = fcs if isinstance(fcs, dict) else None
+                if require_independent_budget_observation:
+                    if init_ctrl_state is None:
+                        errors.append("CF07_BUDGET_MISSING_INITIAL_CONTROLLER_STATE")
+                    if final_ctrl_state is None:
+                        errors.append("CF07_BUDGET_MISSING_FINAL_CONTROLLER_STATE")
+            elif isinstance(effective_observations, list):
+                ctrl_obs_list = [o for o in effective_observations if isinstance(o, dict)]
+                if require_independent_budget_observation:
+                    errors.append("CF07_BUDGET_MISSING_INITIAL_AND_FINAL_CONTROLLER_STATE")
             else:
+                errors.append("CF07_BUDGET_INVALID_INDEPENDENT_OBSERVATIONS_CONTAINER")
+
+            # Validate initial & final controller states (strict int excluding bool; non-zero recovery baseline supported!)
+            ic_steps = init_ctrl_state.get("steps_used") if init_ctrl_state is not None else None
+            ic_ret = init_ctrl_state.get("retrieve_evidence_steps_used") if init_ctrl_state is not None else None
+            fc_steps = final_ctrl_state.get("steps_used") if final_ctrl_state is not None else None
+            fc_ret = final_ctrl_state.get("retrieve_evidence_steps_used") if final_ctrl_state is not None else None
+
+            states_valid = True
+            if init_ctrl_state is not None:
+                if not (_is_strict_int(ic_steps) and ic_steps >= 0 and _is_strict_int(ic_ret) and ic_ret >= 0):
+                    errors.append(
+                        f"CF07_BUDGET_INVALID_INITIAL_CONTROLLER_STATE:steps={ic_steps!r},ret={ic_ret!r}"
+                    )
+                    states_valid = False
+            if final_ctrl_state is not None:
+                if not (_is_strict_int(fc_steps) and fc_steps >= 0 and _is_strict_int(fc_ret) and fc_ret >= 0):
+                    errors.append(
+                        f"CF07_BUDGET_INVALID_FINAL_CONTROLLER_STATE:steps={fc_steps!r},ret={fc_ret!r}"
+                    )
+                    states_valid = False
+
+            if init_ctrl_state is not None and final_ctrl_state is not None and states_valid:
+                assert ic_steps is not None and ic_ret is not None and fc_steps is not None and fc_ret is not None
+                if fc_steps < ic_steps or fc_ret < ic_ret:
+                    errors.append(
+                        f"CF07_BUDGET_CONTROLLER_COUNTERS_DECREASED:init=({ic_steps},{ic_ret}),final=({fc_steps},{fc_ret})"
+                    )
+                    states_valid = False
+                elif (fc_ret - ic_ret) > (fc_steps - ic_steps):
+                    errors.append(
+                        f"CF07_BUDGET_RETRIEVAL_DELTA_EXCEEDS_TOTAL_STEPS_DELTA:ret_delta={fc_ret - ic_ret},steps_delta={fc_steps - ic_steps}"
+                    )
+                    states_valid = False
+
+            # Index independent controller observations by decision_id
+            ctrl_by_dec: dict[str, dict[str, Any]] = {}
+            ctrl_total_ret_delta = 0
+            for idx, co in enumerate(ctrl_obs_list):
+                ctid = co.get("task_id")
+                if ctid != task_id:
+                    errors.append(f"CF07_BUDGET_CROSS_TASK_CONTROLLER_OBSERVATION:idx={idx}:got={ctid!r},expected={task_id!r}")
+                    continue
+                cdec = str(co.get("decision_id") or "").strip()
+                if not cdec:
+                    errors.append(f"CF07_BUDGET_CONTROLLER_OBSERVATION_MISSING_DECISION_ID:idx={idx}")
+                    continue
+                if cdec in ctrl_by_dec:
+                    errors.append(f"CF07_BUDGET_DUPLICATE_CONTROLLER_DECISION_ID:{cdec}")
+                    continue
+                co_sb = co.get("steps_used_before")
+                co_sa = co.get("steps_used_after")
+                co_rsb = co.get("retrieve_evidence_steps_before")
+                co_rsa = co.get("retrieve_evidence_steps_after")
+                if not (
+                    _is_strict_int(co_sb)
+                    and _is_strict_int(co_sa)
+                    and _is_strict_int(co_rsb)
+                    and _is_strict_int(co_rsa)
+                    and co_sb >= 0
+                    and co_sa >= co_sb
+                    and co_rsb >= 0
+                    and co_rsa >= co_rsb
+                ):
+                    errors.append(f"CF07_BUDGET_INVALID_CONTROLLER_OBSERVATION_COUNTERS:{cdec}")
+                    continue
+                ctrl_total_ret_delta += co_rsa - co_rsb
+                ctrl_by_dec[cdec] = co
+
+            # Determine resumed observation window when observer only covers post-resume segment
+            resume_seqs = [
+                int(e["seq"])
+                for e in events
+                if isinstance(e, dict) and e.get("event_type") == "checkpoint_resumed" and _is_strict_int(e.get("seq"))
+            ]
+            post_resume_only_window = bool(
+                resume_seqs
+                and isinstance(effective_observations, dict)
+                and effective_observations.get("resumed_from_checkpoint") is True
+                and init_ctrl_state is not None
+                and states_valid
+                and ((ic_steps or 0) > 0 or (ic_ret or 0) > 0)
+            )
+            scope_min_seq = max(resume_seqs) if post_resume_only_window else -1
+
+            scoped_retrievals = (
+                [r for r in retrievals if _is_strict_int(r.get("seq")) and int(r["seq"]) > scope_min_seq]
+                if post_resume_only_window
+                else retrievals
+            )
+            scoped_decision_records: dict[str, list[dict[str, Any]]] = {}
+            for r in scoped_retrievals:
+                scoped_decision_records.setdefault(str(r["decision_id"]), []).append(r)
+
+            observed_reads_map: dict[str, dict[str, Any]] = {}
+            if live_session_result is not None and isinstance(
+                live_session_result["meta"].get("observed_read_by_decision"), dict
+            ):
+                observed_reads_map = live_session_result["meta"]["observed_read_by_decision"]
+
+            # Bidirectional 1-to-1 check: every trace decision <-> every independent controller & A04 read observation
+            for dec_key, recs in scoped_decision_records.items():
+                if dec_key not in ctrl_by_dec:
+                    errors.append(f"CF07_BUDGET_TRACE_DECISION_MISSING_IN_CONTROLLER:{dec_key}")
+                    continue
+                co = ctrl_by_dec[dec_key]
+                sb_vals = [r["steps_used_before"] for r in recs if _is_strict_int(r["steps_used_before"])]
+                sa_vals = [r["steps_used_after"] for r in recs if _is_strict_int(r["steps_used_after"])]
+                rsb_vals = [r["retrieve_evidence_steps_before"] for r in recs if _is_strict_int(r["retrieve_evidence_steps_before"])]
+                rsa_vals = [r["retrieve_evidence_steps_after"] for r in recs if _is_strict_int(r["retrieve_evidence_steps_after"])]
+                if not (sb_vals and sa_vals and rsb_vals and rsa_vals):
+                    errors.append(f"CF07_BUDGET_TRACE_MISSING_COUNTERS_FOR_CONTROLLER_COMPARE:{dec_key}")
+                    continue
+                tr_sb, tr_sa = min(sb_vals), max(sa_vals)
+                tr_rsb, tr_rsa = min(rsb_vals), max(rsa_vals)
+                if (
+                    co["steps_used_before"] != tr_sb
+                    or co["steps_used_after"] != tr_sa
+                    or co["retrieve_evidence_steps_before"] != tr_rsb
+                    or co["retrieve_evidence_steps_after"] != tr_rsa
+                ):
+                    errors.append(
+                        f"CF07_BUDGET_FABRICATED_TRACE_DISAGREES_WITH_CONTROLLER:{dec_key}:"
+                        f"trace=({tr_sb}->{tr_sa},{tr_rsb}->{tr_rsa}),"
+                        f"ctrl=({co['steps_used_before']}->{co['steps_used_after']},"
+                        f"{co['retrieve_evidence_steps_before']}->{co['retrieve_evidence_steps_after']})"
+                    )
+                if "evidence_id" in co and co["evidence_id"] is not None:
+                    if not any(r["evidence_id"] == co["evidence_id"] for r in recs):
+                        errors.append(
+                            f"CF07_BUDGET_DECISION_OR_EVIDENCE_ID_MISMATCH:{dec_key}:ctrl_evidence={co['evidence_id']!r}"
+                        )
+                if co.get("retrieval_outcome") is not None:
+                    tr_phases = {r["outcome_phase"] for r in recs if r["outcome_phase"] is not None}
+                    if tr_phases and co["retrieval_outcome"] not in tr_phases:
+                        errors.append(
+                            f"CF07_BUDGET_OUTCOME_PHASE_DISAGREES_WITH_CONTROLLER:{dec_key}:trace={sorted(tr_phases)},ctrl={co['retrieval_outcome']!r}"
+                        )
+                if co.get("consumption_attempted") is not None:
+                    tr_att = [r["consumption_attempted"] for r in recs if r["consumption_attempted"] is not None]
+                    if tr_att and any(a is not co["consumption_attempted"] for a in tr_att):
+                        errors.append(
+                            f"CF07_BUDGET_CONSUMPTION_ATTEMPTED_DISAGREES_WITH_CONTROLLER:{dec_key}"
+                        )
+
+                # R3-GPT-01: Every SUCCESS retrieval in live production session MUST match an independently verified A04 read!
+                if (
+                    live_session_result is not None
+                    and live_session_result["meta"].get("session_registered")
+                    and live_session_result["meta"].get("session_mode") == SESSION_MODE_PRODUCTION_LIFECYCLE
+                ):
+                    tr_phases_all = {r["outcome_phase"] for r in recs if r["outcome_phase"] is not None}
+                    if "SUCCESS" in tr_phases_all or any(r["event_type"] == "evidence_retrieval" for r in recs):
+                        obs_r = observed_reads_map.get(dec_key)
+                        if not isinstance(obs_r, dict) or not obs_r.get("read_verified_succeeded"):
+                            errors.append(f"CF07_BUDGET_SUCCESS_RETRIEVAL_MISSING_VERIFIED_A04_READ:{dec_key}")
+                        else:
+                            obs_eid = obs_r.get("observed_evidence_id")
+                            obs_src = obs_r.get("observed_source_sha256")
+                            obs_ex = obs_r.get("observed_excerpt_sha256")
+                            obs_blen = obs_r.get("observed_byte_length")
+                            ev_ret_recs = [r for r in recs if r["event_type"] == "evidence_retrieval"]
+                            if obs_eid is not None and any(r["evidence_id"] != obs_eid for r in ev_ret_recs):
+                                errors.append(
+                                    f"CF07_BUDGET_READ_EVIDENCE_ID_DISAGREES_WITH_TRACE:{dec_key}:obs={obs_eid!r}"
+                                )
+                            if obs_src is not None and any(r.get("source_sha256") != obs_src for r in ev_ret_recs):
+                                errors.append(
+                                    f"CF07_BUDGET_READ_SOURCE_SHA256_DISAGREES_WITH_TRACE:{dec_key}"
+                                )
+                            if (
+                                len(ev_ret_recs) == 1
+                                and obs_ex is not None
+                                and ev_ret_recs[0].get("excerpt_sha256") != obs_ex
+                            ):
+                                errors.append(
+                                    f"CF07_BUDGET_READ_EXCERPT_SHA256_DISAGREES_WITH_TRACE:{dec_key}"
+                                )
+                            tr_blens = [r["byte_length"] for r in ev_ret_recs if _is_strict_int(r.get("byte_length"))]
+                            if (
+                                _is_strict_int(obs_blen)
+                                and len(tr_blens) == len(ev_ret_recs)
+                                and sum(tr_blens) != obs_blen
+                            ):
+                                errors.append(
+                                    f"CF07_BUDGET_READ_BYTE_LENGTH_DISAGREES_WITH_TRACE:{dec_key}:trace={sum(tr_blens)}!=obs={obs_blen}"
+                                )
+
+            for cdec in sorted(set(ctrl_by_dec.keys()) - set(scoped_decision_records.keys())):
+                errors.append(f"CF07_BUDGET_CONTROLLER_DECISION_MISSING_IN_TRACE:{cdec}")
+
+            # Full live-session decision coverage verification (catches hidden, missing, duplicate & extra decisions!)
+            if (
+                live_session_result is not None
+                and live_session_result["meta"].get("session_registered")
+                and live_session_result["meta"].get("session_mode") == SESSION_MODE_PRODUCTION_LIFECYCLE
+            ):
+                smeta = live_session_result["meta"]
+                obs_all_ids = set(smeta.get("observed_decision_ids", []))
+                obs_ord_ids = set(smeta.get("observed_ordinary_decision_ids", []))
+                obs_ret_ids = set(smeta.get("observed_retrieve_decision_ids", []))
+
+                scoped_mds = [
+                    d
+                    for d in all_model_decisions
+                    if isinstance(d, dict)
+                    and isinstance(d.get("data"), dict)
+                    and (not post_resume_only_window or (_is_strict_int(d.get("seq")) and int(d["seq"]) > scope_min_seq))
+                ]
+                trace_ord_mds = [d for d in scoped_mds if d["data"].get("action") != "RETRIEVE_EVIDENCE"]
+                trace_md_ids_seen: set[str] = set()
+                trace_ord_ids: set[str] = set()
+                trace_ord_has_ids = False
+                for md in scoped_mds:
+                    mdata = md["data"]
+                    raw_mid = mdata.get("decision_id") or mdata.get("retrieval_decision_id")
+                    if isinstance(raw_mid, str) and raw_mid.strip():
+                        mid = raw_mid.strip()
+                        if mid in trace_md_ids_seen:
+                            errors.append(f"CF07_BUDGET_DUPLICATE_MODEL_DECISION_IN_TRACE:{mid}")
+                        trace_md_ids_seen.add(mid)
+                        if mid not in obs_all_ids:
+                            errors.append(f"CF07_BUDGET_TRACE_DECISION_UNOBSERVED_BY_LIVE_SESSION:{mid}")
+                        if mdata.get("action") == "RETRIEVE_EVIDENCE":
+                            if mid not in obs_ret_ids:
+                                errors.append(f"CF07_BUDGET_TRACE_RETRIEVAL_DECISION_ACTION_MISMATCH:{mid}")
+                        else:
+                            trace_ord_has_ids = True
+                            trace_ord_ids.add(mid)
+
+                if trace_ord_has_ids:
+                    for extra_ord in sorted(obs_ord_ids - trace_ord_ids):
+                        errors.append(f"CF07_BUDGET_LIVE_SESSION_ORDINARY_DECISION_MISSING_IN_TRACE:{extra_ord}")
+                    for missing_ord in sorted(trace_ord_ids - obs_ord_ids):
+                        errors.append(f"CF07_BUDGET_TRACE_ORDINARY_DECISION_UNOBSERVED:{missing_ord}")
+                elif len(obs_ord_ids) != len(trace_ord_mds):
+                    errors.append(
+                        f"CF07_BUDGET_ORDINARY_DECISION_COUNT_MISMATCH:session={len(obs_ord_ids)}!=trace={len(trace_ord_mds)}"
+                    )
+
+                for extra_ret in sorted(obs_ret_ids - set(scoped_decision_records.keys())):
+                    errors.append(f"CF07_BUDGET_LIVE_SESSION_RETRIEVAL_DECISION_MISSING_IN_TRACE:{extra_ret}")
+                for missing_ret in sorted(set(scoped_decision_records.keys()) - obs_ret_ids):
+                    errors.append(f"CF07_BUDGET_TRACE_RETRIEVAL_DECISION_UNOBSERVED_BY_LIVE_SESSION:{missing_ret}")
+
+            # Reconcile total final-minus-initial counters (supports non-zero WAL recovery baselines!)
+            total_trace_ret_delta = sum(
+                r["observed_retrieve_delta"] for r in scoped_retrievals if _is_strict_int(r["observed_retrieve_delta"])
+            )
+            if final_ctrl_state is not None and states_valid:
+                assert fc_steps is not None and fc_ret is not None
+                base_steps = ic_steps if (init_ctrl_state is not None and _is_strict_int(ic_steps)) else 0
+                base_ret = ic_ret if (init_ctrl_state is not None and _is_strict_int(ic_ret)) else 0
+                expected_ret_delta = fc_ret - base_ret
+
+                if not scoped_retrievals:
+                    total_consume_calls = (
+                        effective_observations.get("total_consume_calls_observed", 0)
+                        if isinstance(effective_observations, dict)
+                        else 0
+                    )
+                    total_read_calls = (
+                        effective_observations.get("total_authorized_read_calls_observed", 0)
+                        if isinstance(effective_observations, dict)
+                        else 0
+                    )
+                    if expected_ret_delta != 0 or len(ctrl_obs_list) != 0 or total_consume_calls != 0 or total_read_calls != 0:
+                        errors.append(
+                            f"CF07_BUDGET_HIDDEN_RETRIEVAL_IN_CONTROLLER_MISSING_FROM_TRACE:"
+                            f"ret_delta={expected_ret_delta},obs={len(ctrl_obs_list)},consume_calls={total_consume_calls},read_calls={total_read_calls}"
+                        )
+                else:
+                    min_trace_steps_before = min(
+                        (r["steps_used_before"] for r in scoped_retrievals if _is_strict_int(r["steps_used_before"])),
+                        default=base_steps,
+                    )
+                    max_trace_steps_after = max(
+                        (r["steps_used_after"] for r in scoped_retrievals if _is_strict_int(r["steps_used_after"])),
+                        default=base_steps,
+                    )
+                    min_trace_ret_before = min(
+                        (r["retrieve_evidence_steps_before"] for r in scoped_retrievals if _is_strict_int(r["retrieve_evidence_steps_before"])),
+                        default=base_ret,
+                    )
+                    max_trace_ret_after = max(
+                        (r["retrieve_evidence_steps_after"] for r in scoped_retrievals if _is_strict_int(r["retrieve_evidence_steps_after"])),
+                        default=base_ret,
+                    )
+                    if init_ctrl_state is not None and (min_trace_steps_before < base_steps or min_trace_ret_before < base_ret):
+                        errors.append(
+                            f"CF07_BUDGET_TRACE_BEFORE_BELOW_INITIAL_CONTROLLER_BASELINE:"
+                            f"trace_min=({min_trace_steps_before},{min_trace_ret_before})<init=({base_steps},{base_ret})"
+                        )
+                    if fc_steps < max_trace_steps_after or fc_ret < max_trace_ret_after:
+                        errors.append(
+                            f"CF07_BUDGET_FINAL_CONTROLLER_STATE_MISMATCH:ctrl_final=({fc_steps},{fc_ret})<trace_max=({max_trace_steps_after},{max_trace_ret_after})"
+                        )
+                    if expected_ret_delta != total_trace_ret_delta:
+                        errors.append(
+                            f"CF07_BUDGET_FINAL_CONTROLLER_STATE_MISMATCH:ctrl_ret_delta={expected_ret_delta}!=trace_ret_delta={total_trace_ret_delta}"
+                        )
+                    if expected_ret_delta != ctrl_total_ret_delta:
+                        errors.append(
+                            f"CF07_BUDGET_CONTROLLER_STATE_VS_OBSERVATIONS_MISMATCH:ctrl_ret_delta={expected_ret_delta}!=obs_sum={ctrl_total_ret_delta}"
+                        )
+
+            # Deduplicate errors preserving order
+            errors = list(dict.fromkeys(errors))
+            diagnostic_precheck_passed = len(errors) == 0
+
+            # R3-GPT-02: Non-consuming diagnostic mode NEVER grants OFFICIAL_LIVE or official PASS!
+            if budget_observation_session is not None and not consume_observation_session:
                 verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
                 real_budget_evidence_verified = False
                 official_real_runtime_budget_verified = False
-                if not scoped_retrievals:
-                    budget_verification_status = BUDGET_STATUS_SCOPED_OFFLINE_NO_RETRIEVAL
-                elif is_test_only_obs:
-                    budget_verification_status = BUDGET_STATUS_SCOPED_TEST_ONLY
+                session_verification["diagnostic_non_consuming_only"] = True
+                session_verification["official_consumption_granted"] = False
+                if observation_blocked:
+                    budget_verification_status = BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY
+                elif diagnostic_precheck_passed:
+                    budget_verification_status = BUDGET_STATUS_DIAGNOSTIC_NON_CONSUMING_PRECHECK
                 else:
-                    budget_verification_status = BUDGET_STATUS_SCOPED_OFFLINE_RECONCILED
-        else:
-            verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
-            real_budget_evidence_verified = False
-            official_real_runtime_budget_verified = False
-            budget_verification_status = BUDGET_STATUS_FAILED_RECONCILIATION
+                    budget_verification_status = BUDGET_STATUS_FAILED_RECONCILIATION
+                if require_independent_budget_observation:
+                    errors.append("CF07_BUDGET_NON_CONSUMING_PRECHECK_CANNOT_GRANT_OFFICIAL_LIVE")
+            elif observation_blocked:
+                if reservation_token is not None:
+                    commit_res = commit_live_observation_session_consumption(
+                        session_or_observer=budget_observation_session,
+                        reservation_token=reservation_token,
+                        audit_succeeded=False,
+                        expected_controller=expected_controller,
+                        now_monotonic=session_now_monotonic,
+                    )
+                    reservation_token = None
+                    session_verification["consumed_now"] = bool(commit_res.get("consumed_now", True))
+                    session_verification["official_consumption_granted"] = False
+                    session_verification["session_state"] = commit_res.get("session_state")
+                verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
+                real_budget_evidence_verified = False
+                official_real_runtime_budget_verified = False
+                budget_verification_status = BUDGET_STATUS_BLOCKED_OBSERVATION_BOUNDARY
+            elif len(errors) == 0:
+                is_official_eligible = bool(
+                    live_session_result is not None
+                    and live_session_result["valid"]
+                    and consume_observation_session
+                    and reservation_token is not None
+                    and session_verification["session_registered"]
+                    and session_verification["session_mode"] == SESSION_MODE_PRODUCTION_LIFECYCLE
+                    and session_verification["is_test_only_probe"] is False
+                    and session_verification["controller_identity_verified"]
+                    and session_verification["controller_counters_post_finalize_matched"]
+                    and session_verification["reader_identity_verified"]
+                    and session_verification["call_chain_complete"]
+                    and not session_verification["uncovered_thread_detected"]
+                    and not is_test_only_obs
+                )
+                if reservation_token is not None:
+                    commit_res = commit_live_observation_session_consumption(
+                        session_or_observer=budget_observation_session,
+                        reservation_token=reservation_token,
+                        audit_succeeded=is_official_eligible,
+                        expected_controller=expected_controller,
+                        now_monotonic=session_now_monotonic,
+                    )
+                    reservation_token = None
+                    if commit_res.get("errors"):
+                        errors.extend(commit_res["errors"])
+                    session_verification["consumed_now"] = bool(commit_res.get("consumed_now", False))
+                    session_verification["official_consumption_granted"] = bool(
+                        commit_res.get("official_consumption_granted", False)
+                    )
+                    session_verification["session_state"] = commit_res.get("session_state")
+                else:
+                    commit_res = {"official_consumption_granted": False}
+
+                if is_official_eligible and commit_res.get("official_consumption_granted") and len(errors) == 0:
+                    verification_tier = VERIFICATION_TIER_OFFICIAL_LIVE
+                    real_budget_evidence_verified = True
+                    official_real_runtime_budget_verified = True
+                    budget_verification_status = (
+                        BUDGET_STATUS_OFFICIAL_NO_RETRIEVAL_CONFIRMED
+                        if not scoped_retrievals
+                        else BUDGET_STATUS_OFFICIAL_LIVE_VERIFIED
+                    )
+                elif len(errors) == 0:
+                    verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
+                    real_budget_evidence_verified = False
+                    official_real_runtime_budget_verified = False
+                    if not scoped_retrievals:
+                        budget_verification_status = BUDGET_STATUS_SCOPED_OFFLINE_NO_RETRIEVAL
+                    elif is_test_only_obs:
+                        budget_verification_status = BUDGET_STATUS_SCOPED_TEST_ONLY
+                    else:
+                        budget_verification_status = BUDGET_STATUS_SCOPED_OFFLINE_RECONCILED
+                else:
+                    verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
+                    real_budget_evidence_verified = False
+                    official_real_runtime_budget_verified = False
+                    budget_verification_status = BUDGET_STATUS_FAILED_RECONCILIATION
+            else:
+                if reservation_token is not None:
+                    commit_res = commit_live_observation_session_consumption(
+                        session_or_observer=budget_observation_session,
+                        reservation_token=reservation_token,
+                        audit_succeeded=False,
+                        expected_controller=expected_controller,
+                        now_monotonic=session_now_monotonic,
+                    )
+                    reservation_token = None
+                    session_verification["consumed_now"] = bool(commit_res.get("consumed_now", True))
+                    session_verification["official_consumption_granted"] = False
+                    session_verification["session_state"] = commit_res.get("session_state")
+                verification_tier = VERIFICATION_TIER_SCOPED_OFFLINE
+                real_budget_evidence_verified = False
+                official_real_runtime_budget_verified = False
+                budget_verification_status = BUDGET_STATUS_FAILED_RECONCILIATION
+    finally:
+        # Safety net: NEVER leave an IN_FLIGHT_OFFICIAL_AUDIT reservation dangling on unexpected exception!
+        if reservation_token is not None and budget_observation_session is not None:
+            commit_live_observation_session_consumption(
+                session_or_observer=budget_observation_session,
+                reservation_token=reservation_token,
+                audit_succeeded=False,
+                expected_controller=expected_controller,
+                now_monotonic=session_now_monotonic,
+            )
+
+    errors = list(dict.fromkeys(errors))
 
     return {
         "valid": len(errors) == 0,
+        "diagnostic_precheck_passed": diagnostic_precheck_passed,
         "verification_tier": verification_tier,
         "whitelisted_non_m_reg_events": sorted(NON_M_REG_ALLOWED_TRACE_EVENTS),
         "evidence_cache_hit_count": len(cache_hits),
@@ -1235,6 +1399,7 @@ def audit_single_task_evidence(
     require_independent_budget_observation: bool = False,
     budget_observation_session: Any | None = None,
     expected_controller: Any | None = None,
+    expected_context_manager: Any | None = None,
     consume_observation_session: bool = True,
     session_now_monotonic: float | None = None,
 ) -> dict[str, Any]:
@@ -1460,6 +1625,7 @@ def audit_single_task_evidence(
         require_independent_budget_observation=require_independent_budget_observation,
         budget_observation_session=budget_observation_session,
         expected_controller=expected_controller,
+        expected_context_manager=expected_context_manager,
         consume_observation_session=consume_observation_session,
         session_now_monotonic=session_now_monotonic,
     )
