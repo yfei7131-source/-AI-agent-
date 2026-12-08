@@ -1005,7 +1005,8 @@ class TestIC01R1GPT030405Closure(unittest.TestCase):
             ],
             "final_controller_state": {"steps_used": 3, "retrieve_evidence_steps_used": 2},
         }
-        rep = audit_non_m_reg_context_events(
+        # R2-GPT-02 hardened: plain dict WITHOUT A05 live session MUST fail strict OFFICIAL_LIVE check!
+        rep_strict_plain = audit_non_m_reg_context_events(
             events=[_prior_retrieve_decision(), ev_denied, ev_uncons, ev_post_fail, ev_ok],
             task_id="T-GPT05",
             tool_outcomes=[],
@@ -1013,8 +1014,22 @@ class TestIC01R1GPT030405Closure(unittest.TestCase):
             independent_budget_observations=independent_ctrl,
             require_independent_budget_observation=True,
         )
-        self.assertTrue(rep["valid"], msg=f"Valid 4-phase consumption audit failed: {rep['errors']}")
-        self.assertTrue(rep["real_budget_evidence_verified"])
+        self.assertFalse(rep_strict_plain["valid"])
+        self.assertFalse(rep_strict_plain["official_real_runtime_budget_verified"])
+        self.assertIn("CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION", rep_strict_plain["errors"])
+
+        # Explicit SCOPED_OFFLINE 4-phase reconciliation (require_independent_budget_observation=False)
+        rep = audit_non_m_reg_context_events(
+            events=[_prior_retrieve_decision(), ev_denied, ev_uncons, ev_post_fail, ev_ok],
+            task_id="T-GPT05",
+            tool_outcomes=[],
+            model_decisions=[_prior_retrieve_decision()],
+            independent_budget_observations=independent_ctrl,
+            require_independent_budget_observation=False,
+        )
+        self.assertTrue(rep["valid"], msg=f"Valid 4-phase scoped consumption audit failed: {rep['errors']}")
+        self.assertEqual(rep["verification_tier"], "SCOPED_OFFLINE")
+        self.assertFalse(rep["real_budget_evidence_verified"])
         self.assertFalse(rep["official_real_runtime_budget_verified"])
         self.assertEqual(rep["budget_verification_status"], "VERIFIED_AGAINST_INDEPENDENT_CONTROLLER_TEST_ONLY")
         self.assertEqual(rep["retrieval_decisions_count"], 4)

@@ -67,6 +67,63 @@ from .models import (
 
 CONTEXT_PACKET_SCHEMA_VERSION = "omega.context_packet/v1-candidate"
 RETRIEVE_EVIDENCE_PERMISSION_TIER = "R0_READONLY_TASK_SCOPED_EVIDENCE_ONLY"
+BUDGET_OBSERVATION_SOURCE_A02 = "A02_CONTROLLER_COUNTERS"
+BUDGET_OBSERVATION_SOURCE_NON_A02 = "NON_A02_CONTROLLER_COUNTERS"
+BUDGET_OBSERVATION_SOURCE_EXTERNAL_CALLER = "external_caller_observation"
+RETRIEVE_EVIDENCE_VALID_OUTCOME_PHASES = frozenset(
+    {
+        "SUCCESS",
+        "POST_CONSUMPTION_READ_FAILURE",
+        "ADMISSION_DENIED",
+        "UNCONSUMED",
+    }
+)
+_PRE_READ_EXTERNAL_OUTCOME_PHASES = frozenset({"CONSUMED_PENDING_READ"})
+_FORBIDDEN_BUDGET_OBSERVATION_SOURCES = frozenset(
+    {
+        "SELF_DECLARED",
+        "UNKNOWN",
+        "NONE",
+        "ASSUMED",
+        "MODEL_DECLARED",
+        "MODEL_PROVIDED",
+        "TRACE_COPY",
+        "TRACE_EXTRACTED",
+        "RUNTIME_LAST_BUDGET_OBSERVATIONS",
+    }
+)
+_CONSUMPTION_OUTCOME_BY_PHASE: dict[str, frozenset[str]] = {
+    "SUCCESS": frozenset({"CONSUMED_AND_READ_OK", "CONSUMED", "SUCCESS"}),
+    "POST_CONSUMPTION_READ_FAILURE": frozenset(
+        {
+            "CONSUMED_BUT_READ_FAILED",
+            "CONSUMED_THEN_READ_FAILED",
+            "CONSUMED_THEN_CANCELLED",
+            "CONSUMED_BUT_CANCELLED",
+            "POST_CONSUMPTION_READ_FAILURE",
+            "POST_CONSUMPTION_CANCELLED",
+            "CONSUMED_AND_FAILED",
+        }
+    ),
+    "ADMISSION_DENIED": frozenset(
+        {
+            "DENIED_BEFORE_CONSUMPTION",
+            "ADMISSION_DENIED",
+            "REJECTED_BEFORE_CONSUMPTION",
+            "BUDGET_EXHAUSTED_BEFORE_CONSUMPTION",
+            "NOT_CONSUMED",
+        }
+    ),
+    "UNCONSUMED": frozenset(
+        {
+            "CANCELLED_BEFORE_CONSUMPTION",
+            "UNCONSUMED",
+            "ABORTED_BEFORE_CONSUMPTION",
+            "NOT_CONSUMED",
+            "DENIED_BEFORE_CONSUMPTION",
+        }
+    ),
+}
 _VALID_MUTATION_CLASSES = frozenset(
     {
         "STRICT_READONLY",
@@ -90,6 +147,19 @@ def _is_cancelled_token(cancel_token: Any) -> bool:
     return bool(getattr(cancel_token, "cancelled", False))
 
 
+def _cancel_token_reason(cancel_token: Any) -> str:
+    if cancel_token is None:
+        return "TASK_CANCELLED"
+    reason_attr = getattr(cancel_token, "reason", None)
+    if callable(reason_attr):
+        val = reason_attr()
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    elif isinstance(reason_attr, str) and reason_attr.strip():
+        return reason_attr.strip()
+    return "TASK_CANCELLED"
+
+
 def _filter_supported_kwargs(fn: Any, candidate_kwargs: dict[str, Any]) -> dict[str, Any]:
     try:
         sig = inspect.signature(fn)
@@ -105,6 +175,43 @@ def _is_strict_nonneg_int(val: Any) -> bool:
     return isinstance(val, int) and not isinstance(val, bool) and val >= 0
 
 
+def _controller_qualname(controller: Any) -> str:
+    if controller is None:
+        return "NONE"
+    return f"{type(controller).__module__}.{type(controller).__name__}"
+
+
+def _is_real_a02_budget_controller(controller: Any) -> bool:
+    """Return True ONLY when controller is an unmodified real A02 TaskBudgetController."""
+    if controller is None:
+        return False
+    try:
+        from omega_agent.security.budget import TaskBudgetController as _A02TaskBudgetController
+    except Exception:
+        return False
+    return type(controller) is _A02TaskBudgetController
+
+
+def _resolve_direct_budget_observation_source(
+    controller: Any,
+    *,
+    steps_before: int | None,
+    steps_after: int | None,
+    ret_before: int | None,
+    ret_after: int | None,
+) -> str:
+    """Assign A02_CONTROLLER_COUNTERS ONLY for real strict-int reads from genuine A02 TaskBudgetController."""
+    if (
+        _is_strict_nonneg_int(steps_before)
+        and _is_strict_nonneg_int(steps_after)
+        and _is_strict_nonneg_int(ret_before)
+        and _is_strict_nonneg_int(ret_after)
+        and _is_real_a02_budget_controller(controller)
+    ):
+        return BUDGET_OBSERVATION_SOURCE_A02
+    return BUDGET_OBSERVATION_SOURCE_NON_A02
+
+
 def _read_optional_controller_counter(controller: Any, attr_name: str) -> int | None:
     if controller is None or not hasattr(controller, attr_name):
         return None
@@ -114,38 +221,105 @@ def _read_optional_controller_counter(controller: Any, attr_name: str) -> int | 
     return None
 
 
+def _pick_consistent_obs_value(
+    obs: dict[str, Any],
+    *,
+    field_label: str,
+    keys: tuple[str, ...],
+) -> Any:
+    """Pick a consistent value across alias keys, failing closed on any conflict."""
+    found: list[tuple[str, Any]] = []
+    for k in keys:
+        if k in obs and obs[k] is not None:
+            found.append((k, obs[k]))
+    if not found:
+        return None
+    first_k, first_v = found[0]
+    for other_k, other_v in found[1:]:
+        if type(other_v) is not type(first_v) or other_v != first_v:
+            raise RetrieveEvidenceDeniedError(
+                "INVALID_BUDGET_OBSERVATION",
+                f"Budget observation alias conflict for {field_label}: {first_k}={first_v!r} != {other_k}={other_v!r}",
+            )
+    return first_v
+
+
 def _extract_counter_triple(
     obs: dict[str, Any],
     *,
-    prefix: str,
+    prefixes: tuple[str, ...],
+    field_label: str,
 ) -> tuple[int | None, int | None, int | None]:
-    """Extract authentic (before, after, delta) without defaulting or fabricating missing fields."""
-    nested = obs.get(prefix)
-    if isinstance(nested, dict):
-        b = nested.get("before")
-        a = nested.get("after")
-        d = nested.get("delta")
-    else:
-        b = obs.get(f"{prefix}_before")
-        a = obs.get(f"{prefix}_after")
-        d = obs.get(f"{prefix}_delta")
+    """Extract authentic (before, after, delta) across all authorized alias keys without fabricating."""
+    b_vals: list[tuple[str, Any]] = []
+    a_vals: list[tuple[str, Any]] = []
+    d_vals: list[tuple[str, Any]] = []
 
-    for label, val in (("before", b), ("after", a), ("delta", d)):
-        if val is not None and not _is_strict_nonneg_int(val):
+    for prefix in prefixes:
+        nested = obs.get(prefix)
+        if nested is not None:
+            if not isinstance(nested, dict):
+                raise RetrieveEvidenceDeniedError(
+                    "INVALID_BUDGET_OBSERVATION",
+                    f"Budget observation nested field {prefix} must be a dict, got {type(nested).__name__}",
+                )
+            if nested.get("before") is not None:
+                b_vals.append((f"{prefix}.before", nested.get("before")))
+            if nested.get("after") is not None:
+                a_vals.append((f"{prefix}.after", nested.get("after")))
+            if nested.get("delta") is not None:
+                d_vals.append((f"{prefix}.delta", nested.get("delta")))
+        for suffix, bucket in (("before", b_vals), ("after", a_vals), ("delta", d_vals)):
+            flat_k = f"{prefix}_{suffix}"
+            if flat_k in obs and obs[flat_k] is not None:
+                bucket.append((flat_k, obs[flat_k]))
+
+    if field_label == "steps_used":
+        for alias_k, bucket in (
+            ("step_before", b_vals),
+            ("step_after", a_vals),
+            ("step_delta", d_vals),
+            ("steps_deducted", d_vals),
+        ):
+            if alias_k in obs and obs[alias_k] is not None:
+                bucket.append((alias_k, obs[alias_k]))
+
+    def _resolve_single(label: str, items: list[tuple[str, Any]]) -> int | None:
+        if not items:
+            return None
+        first_k, first_v = items[0]
+        if not _is_strict_nonneg_int(first_v):
             raise RetrieveEvidenceDeniedError(
                 "INVALID_BUDGET_OBSERVATION",
-                f"Budget observation field {prefix}_{label} must be a non-negative strict int, got {val!r}",
+                f"Budget observation field {first_k} must be a non-negative strict int, got {first_v!r}",
             )
+        for other_k, other_v in items[1:]:
+            if not _is_strict_nonneg_int(other_v):
+                raise RetrieveEvidenceDeniedError(
+                    "INVALID_BUDGET_OBSERVATION",
+                    f"Budget observation field {other_k} must be a non-negative strict int, got {other_v!r}",
+                )
+            if other_v != first_v:
+                raise RetrieveEvidenceDeniedError(
+                    "INVALID_BUDGET_OBSERVATION",
+                    f"Budget observation alias conflict for {field_label}_{label}: {first_k}={first_v!r} != {other_k}={other_v!r}",
+                )
+        return int(first_v)
+
+    b = _resolve_single("before", b_vals)
+    a = _resolve_single("after", a_vals)
+    d = _resolve_single("delta", d_vals)
+
     if b is not None and a is not None:
         if a < b:
             raise RetrieveEvidenceDeniedError(
                 "INVALID_BUDGET_OBSERVATION",
-                f"Budget observation {prefix}_after ({a}) < {prefix}_before ({b})",
+                f"Budget observation {field_label}_after ({a}) < {field_label}_before ({b})",
             )
         if d is not None and (a - b) != d:
             raise RetrieveEvidenceDeniedError(
                 "INVALID_BUDGET_OBSERVATION",
-                f"Budget observation arithmetic mismatch for {prefix}: after-before={a - b} != delta={d}",
+                f"Budget observation arithmetic mismatch for {field_label}: after-before={a - b} != delta={d}",
             )
     return (b, a, d)
 
@@ -153,41 +327,210 @@ def _extract_counter_triple(
 def _normalize_authentic_budget_observation(
     obs: dict[str, Any],
     *,
-    observation_source: str,
+    default_observation_source: str,
+    is_direct_controller: bool = False,
 ) -> dict[str, Any]:
     """Validate and normalize an authentic budget observation WITHOUT fabricating or defaulting fields.
 
-    GPT-05 invariants:
+    GPT-05 & R2-C02/C03 / R3-C03 invariants:
       - NEVER defaults delta=1.
-      - NEVER backfills missing before/after/delta fields.
+      - NEVER backfills missing before/after/delta, controller_class, retrieval_outcome,
+        consumption_attempted, or consumption_outcome fields.
       - NEVER infers consumption from request parameters or model claims.
-      - Marks `complete=True` ONLY when BOTH `steps_used` and `retrieve_evidence_steps_used`
-        carry complete, arithmetically consistent `(before, after, delta)` triples.
+      - Preserves consistent flat & nested keys so A05 _extract_budget_observation_fields
+        sees zero alias conflicts across `steps_used_*`, `retrieve_evidence_steps_*`,
+        `retrieve_evidence_steps_used_*`, and `budget_observation_source`/`observation_source`.
+      - Accepts `CONSUMED_PENDING_READ` from external pre-read A01 observations without error.
     """
     if not isinstance(obs, dict):
         raise RetrieveEvidenceDeniedError(
             "INVALID_BUDGET_OBSERVATION",
             f"budget_observation must be a dict, got {type(obs).__name__}",
         )
-    s_before, s_after, s_delta = _extract_counter_triple(obs, prefix="steps_used")
-    r_before, r_after, r_delta = _extract_counter_triple(obs, prefix="retrieve_evidence_steps_used")
+    s_before, s_after, s_delta = _extract_counter_triple(
+        obs, prefixes=("steps_used",), field_label="steps_used"
+    )
+    r_before, r_after, r_delta = _extract_counter_triple(
+        obs,
+        prefixes=("retrieve_evidence_steps", "retrieve_evidence_steps_used"),
+        field_label="retrieve_evidence_steps",
+    )
+
+    # Validate & extract optional authentic R2-C02 metadata without fabricating absent fields
+    raw_source = _pick_consistent_obs_value(
+        obs,
+        field_label="budget_observation_source",
+        keys=("budget_observation_source", "observation_source", "controller_source"),
+    )
+    if raw_source is not None:
+        if not isinstance(raw_source, str) or not raw_source.strip():
+            raise RetrieveEvidenceDeniedError(
+                "INVALID_BUDGET_OBSERVATION",
+                f"budget_observation_source must be a non-empty string, got {raw_source!r}",
+            )
+        resolved_source = raw_source.strip()
+        if resolved_source.upper() in _FORBIDDEN_BUDGET_OBSERVATION_SOURCES:
+            raise RetrieveEvidenceDeniedError(
+                "INVALID_BUDGET_OBSERVATION",
+                f"Forbidden self-declared or laundered budget_observation_source: {resolved_source!r}",
+            )
+    else:
+        resolved_source = default_observation_source
+
+    controller_class = _pick_consistent_obs_value(
+        obs, field_label="controller_class", keys=("controller_class",)
+    )
+    if controller_class is not None and (
+        not isinstance(controller_class, str) or not controller_class.strip()
+    ):
+        raise RetrieveEvidenceDeniedError(
+            "INVALID_BUDGET_OBSERVATION",
+            f"controller_class must be a non-empty string, got {controller_class!r}",
+        )
+
+    consumption_attempted = _pick_consistent_obs_value(
+        obs, field_label="consumption_attempted", keys=("consumption_attempted",)
+    )
+    if consumption_attempted is not None and not isinstance(consumption_attempted, bool):
+        raise RetrieveEvidenceDeniedError(
+            "INVALID_BUDGET_OBSERVATION",
+            f"consumption_attempted must be bool, got {consumption_attempted!r}",
+        )
+
+    consumption_outcome = _pick_consistent_obs_value(
+        obs, field_label="consumption_outcome", keys=("consumption_outcome",)
+    )
+    if consumption_outcome is not None and (
+        not isinstance(consumption_outcome, str) or not consumption_outcome.strip()
+    ):
+        raise RetrieveEvidenceDeniedError(
+            "INVALID_BUDGET_OBSERVATION",
+            f"consumption_outcome must be a non-empty string, got {consumption_outcome!r}",
+        )
+
+    retrieval_outcome = _pick_consistent_obs_value(
+        obs, field_label="retrieval_outcome", keys=("retrieval_outcome", "consumption_phase")
+    )
+    if retrieval_outcome is not None:
+        if not isinstance(retrieval_outcome, str) or not retrieval_outcome.strip():
+            raise RetrieveEvidenceDeniedError(
+                "INVALID_BUDGET_OBSERVATION",
+                f"retrieval_outcome must be a non-empty string, got {retrieval_outcome!r}",
+            )
+        retrieval_outcome = retrieval_outcome.strip()
+        if (
+            retrieval_outcome not in RETRIEVE_EVIDENCE_VALID_OUTCOME_PHASES
+            and retrieval_outcome not in _PRE_READ_EXTERNAL_OUTCOME_PHASES
+        ):
+            raise RetrieveEvidenceDeniedError(
+                "INVALID_BUDGET_OBSERVATION",
+                f"Invalid retrieval_outcome phase: {retrieval_outcome!r}",
+            )
+        if (
+            retrieval_outcome in _CONSUMPTION_OUTCOME_BY_PHASE
+            and consumption_outcome is not None
+            and consumption_outcome.strip().upper() not in _CONSUMPTION_OUTCOME_BY_PHASE[retrieval_outcome]
+        ):
+            raise RetrieveEvidenceDeniedError(
+                "INVALID_BUDGET_OBSERVATION",
+                f"consumption_outcome={consumption_outcome!r} conflicts with retrieval_outcome={retrieval_outcome!r}",
+            )
+
+    diagnostic_code = _pick_consistent_obs_value(
+        obs, field_label="diagnostic_code", keys=("diagnostic_code",)
+    )
+    if diagnostic_code is not None and not isinstance(diagnostic_code, str):
+        raise RetrieveEvidenceDeniedError(
+            "INVALID_BUDGET_OBSERVATION",
+            f"diagnostic_code must be a string or None, got {type(diagnostic_code).__name__}",
+        )
+
+    obs_task_id = _pick_consistent_obs_value(obs, field_label="task_id", keys=("task_id",))
+    obs_decision_id = _pick_consistent_obs_value(
+        obs, field_label="decision_id", keys=("decision_id", "retrieval_decision_id")
+    )
+    obs_evidence_id = _pick_consistent_obs_value(obs, field_label="evidence_id", keys=("evidence_id",))
+    obs_operation = _pick_consistent_obs_value(obs, field_label="operation", keys=("operation",))
+    obs_requested_slice_bytes = _pick_consistent_obs_value(
+        obs, field_label="requested_slice_bytes", keys=("requested_slice_bytes",)
+    )
+    obs_effective_cap = _pick_consistent_obs_value(
+        obs, field_label="effective_hard_cap_bytes", keys=("effective_hard_cap_bytes",)
+    )
 
     steps_complete = s_before is not None and s_after is not None and s_delta is not None
     ret_complete = r_before is not None and r_after is not None and r_delta is not None
-    any_present = any(v is not None for v in (s_before, s_after, s_delta, r_before, r_after, r_delta))
+    any_present = any(
+        v is not None
+        for v in (
+            s_before,
+            s_after,
+            s_delta,
+            r_before,
+            r_after,
+            r_delta,
+            controller_class,
+            consumption_attempted,
+            consumption_outcome,
+            retrieval_outcome,
+            diagnostic_code,
+        )
+    )
     both_complete = steps_complete and ret_complete
 
     flat_fields: dict[str, Any] = {}
-    structured: dict[str, Any] = {"observation_source": observation_source}
+    structured: dict[str, Any] = {
+        "budget_observation_source": resolved_source,
+        "observation_source": resolved_source,
+    }
+    if any_present:
+        flat_fields["budget_observation_source"] = resolved_source
+        flat_fields["observation_source"] = resolved_source
+
+    if obs_task_id is not None:
+        structured["task_id"] = str(obs_task_id)
+    if obs_decision_id is not None:
+        structured["decision_id"] = str(obs_decision_id)
+    if obs_evidence_id is not None:
+        structured["evidence_id"] = str(obs_evidence_id)
+    if obs_operation is not None:
+        structured["operation"] = str(obs_operation)
+    if obs_requested_slice_bytes is not None:
+        structured["requested_slice_bytes"] = obs_requested_slice_bytes
+    if obs_effective_cap is not None:
+        structured["effective_hard_cap_bytes"] = obs_effective_cap
+
+    if controller_class is not None:
+        cc = controller_class.strip()
+        flat_fields["controller_class"] = cc
+        structured["controller_class"] = cc
+    if consumption_attempted is not None:
+        flat_fields["consumption_attempted"] = consumption_attempted
+        structured["consumption_attempted"] = consumption_attempted
+    if consumption_outcome is not None:
+        co = consumption_outcome.strip()
+        flat_fields["consumption_outcome"] = co
+        structured["consumption_outcome"] = co
+    if retrieval_outcome is not None:
+        flat_fields["retrieval_outcome"] = retrieval_outcome
+        structured["retrieval_outcome"] = retrieval_outcome
+    if "diagnostic_code" in obs:
+        flat_fields["diagnostic_code"] = diagnostic_code
+        structured["diagnostic_code"] = diagnostic_code
+
     if s_before is not None:
         flat_fields["steps_used_before"] = s_before
         flat_fields["step_before"] = s_before
+        structured["steps_used_before"] = s_before
     if s_after is not None:
         flat_fields["steps_used_after"] = s_after
         flat_fields["step_after"] = s_after
+        structured["steps_used_after"] = s_after
     if s_delta is not None:
         flat_fields["steps_used_delta"] = s_delta
         flat_fields["step_delta"] = s_delta
+        flat_fields["steps_deducted"] = s_delta
+        structured["steps_used_delta"] = s_delta
     if any(v is not None for v in (s_before, s_after, s_delta)):
         structured["steps_used"] = {
             k: v
@@ -196,11 +539,20 @@ def _normalize_authentic_budget_observation(
         }
 
     if r_before is not None:
+        flat_fields["retrieve_evidence_steps_before"] = r_before
         flat_fields["retrieve_evidence_steps_used_before"] = r_before
+        structured["retrieve_evidence_steps_before"] = r_before
+        structured["retrieve_evidence_steps_used_before"] = r_before
     if r_after is not None:
+        flat_fields["retrieve_evidence_steps_after"] = r_after
         flat_fields["retrieve_evidence_steps_used_after"] = r_after
+        structured["retrieve_evidence_steps_after"] = r_after
+        structured["retrieve_evidence_steps_used_after"] = r_after
     if r_delta is not None:
+        flat_fields["retrieve_evidence_steps_delta"] = r_delta
         flat_fields["retrieve_evidence_steps_used_delta"] = r_delta
+        structured["retrieve_evidence_steps_delta"] = r_delta
+        structured["retrieve_evidence_steps_used_delta"] = r_delta
     if any(v is not None for v in (r_before, r_after, r_delta)):
         structured["retrieve_evidence_steps_used"] = {
             k: v
@@ -213,18 +565,34 @@ def _normalize_authentic_budget_observation(
     # - When directly sampled on a controller lacking retrieve_evidence_steps_used (legacy test fixture):
     #   steps_complete with s_delta >= 1 proves step increment while complete stays False so missing
     #   retrieve_evidence_steps_used is transparently visible (never fabricated!).
-    if observation_source == "external_caller_observation":
+    if not is_direct_controller:
         step_consumed_proven = bool(both_complete and s_delta >= 1 and r_delta >= 1)
     else:
         step_consumed_proven = bool(
             (both_complete and s_delta >= 1 and r_delta >= 1)
-            or (steps_complete and not any(v is not None for v in (r_before, r_after, r_delta)) and s_delta >= 1)
+            or (
+                steps_complete
+                and not any(v is not None for v in (r_before, r_after, r_delta))
+                and s_delta >= 1
+            )
         )
 
     return {
         "present": any_present,
         "complete": both_complete,
         "step_consumed_proven": step_consumed_proven,
+        "steps_used_before": s_before,
+        "steps_used_after": s_after,
+        "steps_used_delta": s_delta,
+        "retrieve_evidence_steps_before": r_before,
+        "retrieve_evidence_steps_after": r_after,
+        "retrieve_evidence_steps_delta": r_delta,
+        "observation_source": resolved_source,
+        "controller_class": controller_class.strip() if isinstance(controller_class, str) else None,
+        "consumption_attempted": consumption_attempted,
+        "consumption_outcome": consumption_outcome.strip() if isinstance(consumption_outcome, str) else None,
+        "retrieval_outcome": retrieval_outcome,
+        "diagnostic_code": diagnostic_code,
         "flat_fields": flat_fields,
         "structured": structured if any_present else None,
     }
@@ -522,6 +890,7 @@ class ContextManager:
 
         self.pinned_facts: dict[str, PinnedFact] = {}
         self._fact_seq: int = 0
+        self._direct_retrieval_seq: int = 0
         self.envelopes: list[StructuredToolResultEnvelope] = []
         self._all_envelopes_for_legacy: list[StructuredToolResultEnvelope] = []
         self._ingested_final_outcomes: dict[str, StructuredToolResultEnvelope] = {}
@@ -870,6 +1239,171 @@ class ContextManager:
     # T02: Gated Opt-In RETRIEVE_EVIDENCE (R0 Same-Task Bounded Read-Only)
     # ------------------------------------------------------------------
 
+    def _resolve_retrieval_correlation_identity(
+        self,
+        *,
+        active_task_id: str,
+        decision_id: str | None,
+        is_external_metered: bool,
+    ) -> dict[str, Any]:
+        """Resolve authentic correlation identity without ever fabricating a model decision ID.
+
+        R3-C03:
+          - If caller supplies a non-empty decision_id, preserve it verbatim.
+          - If absent on a standalone direct ContextManager call, issue a deterministic, unique
+            standalone direct correlation ID (`direct_retrieve:<task_id>:<seq:04d>`) explicitly
+            tagged as NOT backed by a Runtime model_decision.
+        """
+        if isinstance(decision_id, str) and decision_id.strip():
+            eff_id = decision_id.strip()
+            return {
+                "decision_id": eff_id,
+                "decision_id_source": "CALLER_SUPPLIED",
+                "invocation_mode": (
+                    "EXTERNAL_METERED_CALL"
+                    if is_external_metered
+                    else "DIRECT_CONTEXT_MANAGER_CALL_WITH_CALLER_DECISION_ID"
+                ),
+                "runtime_model_decision_backed": False if not is_external_metered else None,
+            }
+        self._direct_retrieval_seq += 1
+        return {
+            "decision_id": f"direct_retrieve:{active_task_id}:{self._direct_retrieval_seq:04d}",
+            "decision_id_source": "STANDALONE_DIRECT_CORRELATION_ID_NOT_MODEL_DECISION",
+            "invocation_mode": (
+                "EXTERNAL_METERED_CALL_NO_DECISION_ID"
+                if is_external_metered
+                else "DIRECT_CONTEXT_MANAGER_STANDALONE_CALL"
+            ),
+            "runtime_model_decision_backed": False,
+        }
+
+    def _build_direct_budget_observation(
+        self,
+        *,
+        active_task_id: str,
+        correlation: dict[str, Any],
+        evidence_id: str | None,
+        operation: str | None,
+        budget_controller: Any,
+        s_before: int | None,
+        s_after: int | None,
+        r_before: int | None,
+        r_after: int | None,
+        requested_slice_bytes: int | None,
+        effective_cap: int | None,
+        consumption_attempted: bool,
+        consumption_outcome: str,
+        retrieval_outcome: str,
+        diagnostic_code: str | None,
+    ) -> dict[str, Any]:
+        """Build a normalized direct-controller observation strictly from observed before/after counters."""
+        obs_source = _resolve_direct_budget_observation_source(
+            budget_controller,
+            steps_before=s_before,
+            steps_after=s_after,
+            ret_before=r_before,
+            ret_after=r_after,
+        )
+        direct_obs: dict[str, Any] = {
+            "task_id": active_task_id,
+            "decision_id": correlation["decision_id"],
+            "evidence_id": evidence_id,
+            "operation": operation,
+            "controller_class": _controller_qualname(budget_controller),
+            "budget_observation_source": obs_source,
+            "observation_source": obs_source,
+            "requested_slice_bytes": requested_slice_bytes,
+            "effective_hard_cap_bytes": effective_cap,
+            "consumption_attempted": consumption_attempted,
+            "consumption_outcome": consumption_outcome,
+            "retrieval_outcome": retrieval_outcome,
+            "diagnostic_code": diagnostic_code,
+        }
+        if s_before is not None:
+            direct_obs["steps_used_before"] = s_before
+        if s_after is not None:
+            direct_obs["steps_used_after"] = s_after
+        if s_before is not None and s_after is not None:
+            direct_obs["steps_used_delta"] = s_after - s_before
+        if r_before is not None:
+            direct_obs["retrieve_evidence_steps_before"] = r_before
+            direct_obs["retrieve_evidence_steps_used_before"] = r_before
+        if r_after is not None:
+            direct_obs["retrieve_evidence_steps_after"] = r_after
+            direct_obs["retrieve_evidence_steps_used_after"] = r_after
+        if r_before is not None and r_after is not None:
+            direct_obs["retrieve_evidence_steps_delta"] = r_after - r_before
+            direct_obs["retrieve_evidence_steps_used_delta"] = r_after - r_before
+        return _normalize_authentic_budget_observation(
+            direct_obs,
+            default_observation_source=obs_source,
+            is_direct_controller=True,
+        )
+
+    def _emit_direct_non_success_state_transition(
+        self,
+        *,
+        emit_trace: bool,
+        active_task_id: str,
+        correlation: dict[str, Any],
+        operation: str | None,
+        evidence_id: str | None,
+        call_id: str | None,
+        state_value: str,
+        phase_label: str,
+        diagnostic_code: str,
+        normalized_budget_obs: dict[str, Any],
+        step_consumed: bool,
+        requested_task_id: str | None = None,
+        is_cancellation: bool = False,
+    ) -> None:
+        """Persist authentic non-SUCCESS retrieval outcomes on whitelisted `state_transition` (R2-C03/R3-C03).
+
+        NEVER fabricates source_sha256, excerpt_sha256, locator, or byte_length on failure/denial/cancel.
+        NEVER emits anything when emit_trace=False or state_store is None.
+        """
+        if not emit_trace or self.state_store is None or not hasattr(self.state_store, "append_trace"):
+            return
+        payload: dict[str, Any] = {
+            "state": state_value,
+            "phase": phase_label,
+            "task_id": active_task_id,
+            "decision_id": correlation["decision_id"],
+            "retrieval_decision_id": correlation["decision_id"],
+            "decision_id_source": correlation["decision_id_source"],
+            "invocation_mode": correlation["invocation_mode"],
+            "operation": operation,
+            "evidence_id": evidence_id,
+            "diagnostic_code": diagnostic_code,
+            "step_consumed": bool(step_consumed),
+            "permission_tier": RETRIEVE_EVIDENCE_PERMISSION_TIER,
+            "counts_toward_m_reg": False,
+            "forged_external_tool_outcome": False,
+            "budget_observation_present": bool(normalized_budget_obs["present"]),
+            "budget_observation_complete": bool(normalized_budget_obs["complete"]),
+        }
+        if correlation.get("runtime_model_decision_backed") is not None:
+            payload["runtime_model_decision_backed"] = correlation["runtime_model_decision_backed"]
+        if is_cancellation:
+            payload["reason"] = diagnostic_code
+            payload["cancellation_reason"] = diagnostic_code
+        if requested_task_id is not None and requested_task_id != active_task_id:
+            payload["requested_task_id"] = requested_task_id
+        if call_id is not None:
+            payload["retrieval_call_id"] = str(call_id)
+        if normalized_budget_obs["flat_fields"]:
+            payload.update(normalized_budget_obs["flat_fields"])
+        if normalized_budget_obs["structured"] is not None:
+            bo = dict(normalized_budget_obs["structured"])
+            bo["task_id"] = active_task_id
+            bo["decision_id"] = correlation["decision_id"]
+            bo["step_consumed"] = bool(step_consumed)
+            bo["decision_id_source"] = correlation["decision_id_source"]
+            bo["invocation_mode"] = correlation["invocation_mode"]
+            payload["budget_observation"] = bo
+        self._emit_non_m_reg_trace("state_transition", payload)
+
     def retrieve_evidence(
         self,
         operation: str,
@@ -891,39 +1425,37 @@ class ContextManager:
         emit_trace: bool = True,
         **kwargs: Any,
     ) -> EvidenceSlice | list[EvidenceSlice]:
-        """Execute gated opt-in R0 same-task RETRIEVE_EVIDENCE with authentic budget observation persistence.
+        """Execute gated opt-in R0 same-task RETRIEVE_EVIDENCE with authentic R2-C02/C03/R3-C03 observation.
 
-        T03/T04/GPT-05 invariants:
+        T03/T04/GPT-05/R2-GPT-04 invariants:
           - Preserves authentic TaskEvidenceStore IDs (`ev:<task_id>:<seq>`); NEVER rewrites to fake safe IDs.
           - Passes authoritative bound `active_task_id` (NEVER caller-supplied) and `request_task_id` to
             real A02 `evaluate_retrieve_evidence_admission(...)`, along with real budget/cancel/terminal state.
-          - When `budget_observation` is provided by A01 (already consumed on real A02 controller), A04 does
-            NOT consume an extra step and losslessly validates & persists ONLY the actually observed
-            `steps_used` and `retrieve_evidence_steps_used` before/after/delta values (NEVER defaults delta=1
-            and NEVER backfills missing before/after fields).
-          - When `budget_observation` is None and `budget_controller` is provided directly, A04 samples the
-            real controller counters immediately before and after the single consume call and persists ONLY
-            actually observed counters (NEVER fabricates missing counters or rolls back on read failure).
-          - Emits EXACTLY ONE `evidence_retrieval` non-M_reg trace event per call (when `emit_trace=True`),
-            carrying authentic raw `source_sha256`, `excerpt_sha256`, `locator`, `byte_length`, and all CF-07 fields.
+          - External A01-metered path (`budget_observation` supplied, typically `emit_trace=False`):
+            does NOT consume an extra step, does NOT emit trace when `emit_trace=False`, and losslessly
+            validates & preserves all caller-supplied authentic fields without fabricating missing ones.
+          - Direct path (`budget_observation` is None):
+            samples real controller counters immediately before and after authoritative consume, records
+            honest `controller_class`, `budget_observation_source`, `consumption_attempted`,
+            `consumption_outcome`, `retrieval_outcome`, and distinct standalone correlation ID (when
+            `decision_id` omitted, NEVER forging a model decision).
+          - Four-phase canonical carrier mapping (when `emit_trace=True` on direct path):
+            * `SUCCESS` -> `evidence_retrieval` (ONLY after read + SHA-256 + cap checks succeed)
+            * `POST_CONSUMPTION_READ_FAILURE` (read failure OR post-consume cancel) -> `state_transition`
+              with `step_consumed=True`, authentic `delta=1`, ZERO fabricated read hashes, NO step rollback.
+            * `ADMISSION_DENIED` -> `state_transition` with `step_consumed=False`, authentic `delta=0`,
+              ZERO fabricated read hashes.
+            * `UNCONSUMED` (pre-consume cancel or rejected at consume with `delta=0`) -> `state_transition`
+              with `step_consumed=False`, authentic `delta=0`, ZERO fabricated read hashes.
         """
-        if not supports_context_packet:
-            raise RetrieveEvidenceDeniedError(
-                "INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE",
-                "RETRIEVE_EVIDENCE requires ModelAdapter.supports_context_packet=True",
-            )
-        if _is_cancelled_token(cancel_token):
-            raise RetrieveEvidenceDeniedError(
-                "TASK_CANCELLED",
-                "Refused RETRIEVE_EVIDENCE because cooperative cancel_token is cancelled",
-            )
-
         active_task_id = self.task_contract.task_id
         effective_request_task_id = active_task_id if request_task_id is None else request_task_id
-        if effective_request_task_id != active_task_id:
-            raise CrossTaskAccessError(
-                f"CROSS_TASK_ACCESS_DENIED: request_task_id={effective_request_task_id!r} != active task {active_task_id!r}"
-            )
+        is_external_metered = budget_observation is not None
+        correlation = self._resolve_retrieval_correlation_identity(
+            active_task_id=active_task_id,
+            decision_id=decision_id,
+            is_external_metered=is_external_metered,
+        )
 
         raw_cap_hint = (
             budget_max_input_bytes
@@ -935,12 +1467,121 @@ class ContextManager:
             )
         )
         effective_cap = compute_effective_hard_cap_bytes(raw_cap_hint)
+        requested_slice_bytes_for_obs = (
+            int(max_bytes) if isinstance(max_bytes, int) and not isinstance(max_bytes, bool) else None
+        )
+
+        # Sample authentic pre-admission counters when a direct budget_controller is attached
+        pre_s_before = (
+            _read_optional_controller_counter(budget_controller, "steps_used")
+            if (not is_external_metered and budget_controller is not None)
+            else None
+        )
+        pre_r_before = (
+            _read_optional_controller_counter(budget_controller, "retrieve_evidence_steps_used")
+            if (not is_external_metered and budget_controller is not None)
+            else None
+        )
+
+        def _record_pre_consume_non_success(
+            *,
+            state_value: str,
+            retrieval_outcome: str,
+            consumption_outcome: str,
+            diagnostic_code: str,
+            is_cancellation: bool = False,
+        ) -> None:
+            if is_external_metered or not emit_trace or budget_controller is None:
+                return
+            s_now = _read_optional_controller_counter(budget_controller, "steps_used")
+            r_now = _read_optional_controller_counter(budget_controller, "retrieve_evidence_steps_used")
+            norm_obs = self._build_direct_budget_observation(
+                active_task_id=active_task_id,
+                correlation=correlation,
+                evidence_id=evidence_id,
+                operation=operation,
+                budget_controller=budget_controller,
+                s_before=pre_s_before,
+                s_after=s_now,
+                r_before=pre_r_before,
+                r_after=r_now,
+                requested_slice_bytes=requested_slice_bytes_for_obs,
+                effective_cap=effective_cap,
+                consumption_attempted=False,
+                consumption_outcome=consumption_outcome,
+                retrieval_outcome=retrieval_outcome,
+                diagnostic_code=diagnostic_code,
+            )
+            self._emit_direct_non_success_state_transition(
+                emit_trace=emit_trace,
+                active_task_id=active_task_id,
+                correlation=correlation,
+                operation=operation,
+                evidence_id=evidence_id,
+                call_id=call_id,
+                state_value=state_value,
+                phase_label="RETRIEVE_EVIDENCE",
+                diagnostic_code=diagnostic_code,
+                normalized_budget_obs=norm_obs,
+                step_consumed=False,
+                requested_task_id=effective_request_task_id,
+                is_cancellation=is_cancellation,
+            )
+
+        if not supports_context_packet:
+            _record_pre_consume_non_success(
+                state_value="FAILED",
+                retrieval_outcome="ADMISSION_DENIED",
+                consumption_outcome="DENIED_BEFORE_CONSUMPTION",
+                diagnostic_code="INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE",
+            )
+            raise RetrieveEvidenceDeniedError(
+                "INVALID_MODEL_ACTION:RETRIEVE_EVIDENCE",
+                "RETRIEVE_EVIDENCE requires ModelAdapter.supports_context_packet=True",
+            )
+        if _is_cancelled_token(cancel_token):
+            cancel_reason = _cancel_token_reason(cancel_token)
+            _record_pre_consume_non_success(
+                state_value="CANCELLED",
+                retrieval_outcome="UNCONSUMED",
+                consumption_outcome="CANCELLED_BEFORE_CONSUMPTION",
+                diagnostic_code=cancel_reason,
+                is_cancellation=True,
+            )
+            raise RetrieveEvidenceDeniedError(
+                "TASK_CANCELLED",
+                "Refused RETRIEVE_EVIDENCE because cooperative cancel_token is cancelled",
+            )
+
+        if effective_request_task_id != active_task_id:
+            _record_pre_consume_non_success(
+                state_value="FAILED",
+                retrieval_outcome="ADMISSION_DENIED",
+                consumption_outcome="DENIED_BEFORE_CONSUMPTION",
+                diagnostic_code="CROSS_TASK_ACCESS_DENIED",
+            )
+            raise CrossTaskAccessError(
+                f"CROSS_TASK_ACCESS_DENIED: request_task_id={effective_request_task_id!r} != active task {active_task_id!r}"
+            )
+
         if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+            _record_pre_consume_non_success(
+                state_value="FAILED",
+                retrieval_outcome="ADMISSION_DENIED",
+                consumption_outcome="DENIED_BEFORE_CONSUMPTION",
+                diagnostic_code="RETRIEVE_EVIDENCE_INVALID_CAP",
+            )
             raise RetrieveEvidenceDeniedError(
                 "RETRIEVE_EVIDENCE_INVALID_CAP",
                 f"max_bytes must be a positive int, got {max_bytes!r}",
             )
         if max_bytes > effective_cap:
+            _record_pre_consume_non_success(
+                state_value="FAILED",
+                retrieval_outcome="ADMISSION_DENIED",
+                consumption_outcome="DENIED_BEFORE_CONSUMPTION",
+                diagnostic_code="RETRIEVE_EVIDENCE_CAP_EXCEEDED",
+            )
             raise RetrieveEvidenceDeniedError(
                 "RETRIEVE_EVIDENCE_CAP_EXCEEDED",
                 f"Requested slice max_bytes={max_bytes} exceeds effective_hard_cap_bytes={effective_cap}",
@@ -951,13 +1592,26 @@ class ContextManager:
         if budget_observation is not None:
             normalized_budget_obs = _normalize_authentic_budget_observation(
                 budget_observation,
-                observation_source="external_caller_observation",
+                default_observation_source=BUDGET_OBSERVATION_SOURCE_EXTERNAL_CALLER,
+                is_direct_controller=False,
             )
         else:
             normalized_budget_obs = {
                 "present": False,
                 "complete": False,
                 "step_consumed_proven": False,
+                "steps_used_before": None,
+                "steps_used_after": None,
+                "steps_used_delta": None,
+                "retrieve_evidence_steps_before": None,
+                "retrieve_evidence_steps_after": None,
+                "retrieve_evidence_steps_delta": None,
+                "observation_source": None,
+                "controller_class": None,
+                "consumption_attempted": None,
+                "consumption_outcome": None,
+                "retrieval_outcome": None,
+                "diagnostic_code": None,
                 "flat_fields": {},
                 "structured": None,
             }
@@ -1002,15 +1656,30 @@ class ContextManager:
             dec = admit_fn(**admit_kwargs)
             dec_val = getattr(dec, "decision", dec.get("decision") if isinstance(dec, dict) else "DENY")
             if dec_val != "ALLOW":
-                reason = getattr(dec, "reason_code", dec.get("reason_code") if isinstance(dec, dict) else "DENIED")
+                reason = str(
+                    getattr(dec, "reason_code", dec.get("reason_code") if isinstance(dec, dict) else "DENIED")
+                )
+                is_cancel_reason = reason == "TASK_CANCELLED" or _is_cancelled_token(cancel_token)
+                _record_pre_consume_non_success(
+                    state_value="CANCELLED" if is_cancel_reason else "FAILED",
+                    retrieval_outcome="UNCONSUMED" if is_cancel_reason else "ADMISSION_DENIED",
+                    consumption_outcome=(
+                        "CANCELLED_BEFORE_CONSUMPTION" if is_cancel_reason else "DENIED_BEFORE_CONSUMPTION"
+                    ),
+                    diagnostic_code=reason,
+                    is_cancellation=is_cancel_reason,
+                )
                 raise RetrieveEvidenceDeniedError(
-                    str(reason), f"A02 SecurityPolicy denied RETRIEVE_EVIDENCE: {reason}"
+                    reason, f"A02 SecurityPolicy denied RETRIEVE_EVIDENCE: {reason}"
                 )
 
         # Direct single-step budget consumption ONLY when caller did NOT already meter & supply budget_observation
+        direct_consumed_counters: tuple[int | None, int | None, int | None, int | None] | None = None
         if budget_observation is None and budget_controller is not None:
             s_before = _read_optional_controller_counter(budget_controller, "steps_used")
             r_before = _read_optional_controller_counter(budget_controller, "retrieve_evidence_steps_used")
+            consume_exc: Exception | None = None
+            consume_err_code: str | None = None
             if hasattr(budget_controller, "consume_retrieve_evidence_step"):
                 consume_fn = budget_controller.consume_retrieve_evidence_step
                 consume_kwargs = _filter_supported_kwargs(
@@ -1018,14 +1687,17 @@ class ContextManager:
                     {
                         "requested_slice_bytes": max_bytes,
                         "pricing": pricing,
+                        "max_input_bytes": effective_cap,
                         "cancel_token": cancel_token,
                     },
                 )
                 try:
                     consume_fn(**consume_kwargs)
                 except Exception as exc:
-                    code = getattr(exc, "code", None) or getattr(exc, "error_code", None) or "L2_BUDGET_EXCEEDED"
-                    raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
+                    consume_exc = exc
+                    consume_err_code = str(
+                        getattr(exc, "code", None) or getattr(exc, "error_code", None) or "L2_BUDGET_EXCEEDED"
+                    )
             else:
                 if hasattr(budget_controller, "precheck_tool_call"):
                     pre_fn = budget_controller.precheck_tool_call
@@ -1033,96 +1705,303 @@ class ContextManager:
                     try:
                         pre_fn(5.0, **pre_kwargs)
                     except Exception as exc:
-                        code = getattr(exc, "code", None) or getattr(exc, "error_code", None) or "L2_BUDGET_EXCEEDED"
-                        raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
-                if hasattr(budget_controller, "consume_step"):
-                    try:
-                        budget_controller.consume_step()
-                    except Exception as exc:
-                        code = getattr(exc, "code", None) or getattr(exc, "error_code", None) or "MAX_STEPS_EXCEEDED"
-                        raise RetrieveEvidenceDeniedError(str(code), str(exc)) from exc
-                elif hasattr(budget_controller, "steps_used") and hasattr(budget_controller, "max_steps"):
-                    if int(budget_controller.steps_used) >= int(budget_controller.max_steps):
-                        raise RetrieveEvidenceDeniedError(
-                            "MAX_STEPS_EXCEEDED",
-                            f"Step budget exhausted ({budget_controller.steps_used}/{budget_controller.max_steps})",
+                        consume_exc = exc
+                        consume_err_code = str(
+                            getattr(exc, "code", None) or getattr(exc, "error_code", None) or "L2_BUDGET_EXCEEDED"
                         )
-                    budget_controller.steps_used = int(budget_controller.steps_used) + 1
+                if consume_exc is None:
+                    if hasattr(budget_controller, "consume_step"):
+                        try:
+                            budget_controller.consume_step()
+                        except Exception as exc:
+                            consume_exc = exc
+                            consume_err_code = str(
+                                getattr(exc, "code", None)
+                                or getattr(exc, "error_code", None)
+                                or "MAX_STEPS_EXCEEDED"
+                            )
+                    elif hasattr(budget_controller, "steps_used") and hasattr(budget_controller, "max_steps"):
+                        if int(budget_controller.steps_used) >= int(budget_controller.max_steps):
+                            consume_exc = RetrieveEvidenceDeniedError(
+                                "MAX_STEPS_EXCEEDED",
+                                f"Step budget exhausted ({budget_controller.steps_used}/{budget_controller.max_steps})",
+                            )
+                            consume_err_code = "MAX_STEPS_EXCEEDED"
+                        else:
+                            budget_controller.steps_used = int(budget_controller.steps_used) + 1
 
             s_after = _read_optional_controller_counter(budget_controller, "steps_used")
             r_after = _read_optional_controller_counter(budget_controller, "retrieve_evidence_steps_used")
-            direct_obs: dict[str, Any] = {}
-            if s_before is not None:
-                direct_obs["steps_used_before"] = s_before
-            if s_after is not None:
-                direct_obs["steps_used_after"] = s_after
-            if s_before is not None and s_after is not None:
-                direct_obs["steps_used_delta"] = s_after - s_before
-            if r_before is not None:
-                direct_obs["retrieve_evidence_steps_used_before"] = r_before
-            if r_after is not None:
-                direct_obs["retrieve_evidence_steps_used_after"] = r_after
-            if r_before is not None and r_after is not None:
-                direct_obs["retrieve_evidence_steps_used_delta"] = r_after - r_before
-            normalized_budget_obs = _normalize_authentic_budget_observation(
-                direct_obs,
-                observation_source="direct_budget_controller_observation",
+            s_delta = (s_after - s_before) if (s_before is not None and s_after is not None) else None
+            r_delta = (r_after - r_before) if (r_before is not None and r_after is not None) else None
+
+            if consume_exc is not None:
+                code = consume_err_code or "L2_BUDGET_EXCEEDED"
+                any_mutated = bool((s_delta or 0) != 0 or (r_delta or 0) != 0)
+                is_cancel_err = code == "TASK_CANCELLED" or _is_cancelled_token(cancel_token)
+                if any_mutated:
+                    # Anomalous mutation on failed consume: do NOT falsely mark UNCONSUMED
+                    raise RetrieveEvidenceDeniedError(
+                        "RETRIEVE_EVIDENCE_BUDGET_CONSUMPTION_ANOMALY",
+                        f"Budget consumption raised {code} yet mutated counters (s_delta={s_delta}, r_delta={r_delta})",
+                    ) from consume_exc
+                if emit_trace:
+                    rej_obs = self._build_direct_budget_observation(
+                        active_task_id=active_task_id,
+                        correlation=correlation,
+                        evidence_id=evidence_id,
+                        operation=operation,
+                        budget_controller=budget_controller,
+                        s_before=s_before,
+                        s_after=s_after,
+                        r_before=r_before,
+                        r_after=r_after,
+                        requested_slice_bytes=max_bytes,
+                        effective_cap=effective_cap,
+                        consumption_attempted=True,
+                        consumption_outcome=(
+                            "CANCELLED_BEFORE_CONSUMPTION" if is_cancel_err else "NOT_CONSUMED"
+                        ),
+                        retrieval_outcome="UNCONSUMED",
+                        diagnostic_code=code,
+                    )
+                    self._emit_direct_non_success_state_transition(
+                        emit_trace=emit_trace,
+                        active_task_id=active_task_id,
+                        correlation=correlation,
+                        operation=operation,
+                        evidence_id=evidence_id,
+                        call_id=call_id,
+                        state_value="CANCELLED" if is_cancel_err else "FAILED",
+                        phase_label="RETRIEVE_EVIDENCE",
+                        diagnostic_code=code,
+                        normalized_budget_obs=rej_obs,
+                        step_consumed=False,
+                        requested_task_id=effective_request_task_id,
+                        is_cancellation=is_cancel_err,
+                    )
+                if isinstance(consume_exc, RetrieveEvidenceDeniedError):
+                    raise consume_exc
+                raise RetrieveEvidenceDeniedError(code, str(consume_exc)) from consume_exc
+
+            # Verify authentic single-step consumption (fail closed on no-op or double-charge; NEVER default delta=1!)
+            if s_delta != 1 or (r_before is not None and r_delta != 1):
+                raise RetrieveEvidenceDeniedError(
+                    "RETRIEVE_EVIDENCE_BUDGET_CONSUMPTION_ANOMALY",
+                    f"Expected authentic single-step consumption delta==1, observed steps_delta={s_delta}, retrieve_delta={r_delta}",
+                )
+
+            direct_consumed_counters = (s_before, s_after, r_before, r_after)
+
+        def _record_post_consume_failure(
+            *,
+            state_value: str,
+            consumption_outcome: str,
+            diagnostic_code: str,
+            is_cancellation: bool = False,
+        ) -> None:
+            if not emit_trace:
+                return
+            if direct_consumed_counters is not None:
+                sb, sa, rb, ra = direct_consumed_counters
+                fail_obs = self._build_direct_budget_observation(
+                    active_task_id=active_task_id,
+                    correlation=correlation,
+                    evidence_id=evidence_id,
+                    operation=operation,
+                    budget_controller=budget_controller,
+                    s_before=sb,
+                    s_after=sa,
+                    r_before=rb,
+                    r_after=ra,
+                    requested_slice_bytes=max_bytes,
+                    effective_cap=effective_cap,
+                    consumption_attempted=True,
+                    consumption_outcome=consumption_outcome,
+                    retrieval_outcome="POST_CONSUMPTION_READ_FAILURE",
+                    diagnostic_code=diagnostic_code,
+                )
+            elif is_external_metered and normalized_budget_obs["step_consumed_proven"]:
+                assert budget_observation is not None
+                ext_fail = dict(budget_observation)
+                ext_fail["retrieval_outcome"] = "POST_CONSUMPTION_READ_FAILURE"
+                ext_fail["consumption_outcome"] = consumption_outcome
+                ext_fail["consumption_attempted"] = True
+                ext_fail["diagnostic_code"] = diagnostic_code
+                fail_obs = _normalize_authentic_budget_observation(
+                    ext_fail,
+                    default_observation_source=BUDGET_OBSERVATION_SOURCE_EXTERNAL_CALLER,
+                    is_direct_controller=False,
+                )
+            else:
+                return
+            self._emit_direct_non_success_state_transition(
+                emit_trace=emit_trace,
+                active_task_id=active_task_id,
+                correlation=correlation,
+                operation=operation,
+                evidence_id=evidence_id,
+                call_id=call_id,
+                state_value=state_value,
+                phase_label="RETRIEVE_EVIDENCE_POST_CONSUMPTION",
+                diagnostic_code=diagnostic_code,
+                normalized_budget_obs=fail_obs,
+                step_consumed=bool(fail_obs["step_consumed_proven"]),
+                requested_task_id=effective_request_task_id,
+                is_cancellation=is_cancellation,
             )
 
-        # Execute strictly same-task R0 read-only slice (failure preserves authentic step metering!)
-        if operation == "fetch_lines":
-            sl = self.evidence_store.fetch_lines(
-                evidence_id,
-                int(kwargs["start_line"]),
-                int(kwargs["end_line"]),
-                max_bytes=max_bytes,
+        # Post-consumption cancellation guard (R2-C03/R3-C03):
+        # If cancelled AFTER step was consumed, NEVER mislabel as UNCONSUMED!
+        if direct_consumed_counters is not None and _is_cancelled_token(cancel_token):
+            cancel_reason = _cancel_token_reason(cancel_token)
+            _record_post_consume_failure(
+                state_value="CANCELLED",
+                consumption_outcome="CONSUMED_BUT_CANCELLED",
+                diagnostic_code=cancel_reason,
+                is_cancellation=True,
             )
-            slices: list[EvidenceSlice] = [sl]
-            result: EvidenceSlice | list[EvidenceSlice] = sl
-        elif operation == "search":
-            slices = self.evidence_store.search(
-                evidence_id,
-                str(kwargs["query"]),
-                max_hits=int(kwargs.get("max_hits", 5)),
-                context_lines=int(kwargs.get("context_lines", 1)),
-                max_bytes=max_bytes,
-                case_sensitive=bool(kwargs.get("case_sensitive", False)),
+            raise RetrieveEvidenceDeniedError(
+                "TASK_CANCELLED",
+                "Cancelled RETRIEVE_EVIDENCE after single-step consumption (step preserved, NO rollback)",
             )
-            result = slices
-        elif operation == "query_json":
-            sl = self.evidence_store.query_json(
-                evidence_id, str(kwargs["json_path"]), max_bytes=max_bytes
-            )
-            slices = [sl]
-            result = sl
-        elif operation == "query_csv_row":
-            sl = self.evidence_store.query_csv_row(evidence_id, int(kwargs["row_number"]))
-            if sl.byte_count > max_bytes:
+
+        # Execute strictly same-task R0 read-only slice (failure preserves authentic step metering, NO rollback!)
+        try:
+            if operation == "fetch_lines":
+                sl = self.evidence_store.fetch_lines(
+                    evidence_id,
+                    int(kwargs["start_line"]),
+                    int(kwargs["end_line"]),
+                    max_bytes=max_bytes,
+                )
+                slices: list[EvidenceSlice] = [sl]
+                result: EvidenceSlice | list[EvidenceSlice] = sl
+            elif operation == "search":
+                slices = self.evidence_store.search(
+                    evidence_id,
+                    str(kwargs["query"]),
+                    max_hits=int(kwargs.get("max_hits", 5)),
+                    context_lines=int(kwargs.get("context_lines", 1)),
+                    max_bytes=max_bytes,
+                    case_sensitive=bool(kwargs.get("case_sensitive", False)),
+                )
+                result = slices
+            elif operation == "query_json":
+                sl = self.evidence_store.query_json(
+                    evidence_id, str(kwargs["json_path"]), max_bytes=max_bytes
+                )
+                slices = [sl]
+                result = sl
+            elif operation == "query_csv_row":
+                sl = self.evidence_store.query_csv_row(evidence_id, int(kwargs["row_number"]))
+                if sl.byte_count > max_bytes:
+                    raise RetrieveEvidenceDeniedError(
+                        "RETRIEVE_EVIDENCE_CAP_EXCEEDED",
+                        f"CSV row byte_count={sl.byte_count} exceeds max_bytes={max_bytes}",
+                    )
+                slices = [sl]
+                result = sl
+            else:
+                raise RetrieveEvidenceDeniedError(
+                    "RETRIEVE_EVIDENCE_UNSUPPORTED_OPERATION",
+                    f"Unsupported RETRIEVE_EVIDENCE operation: {operation!r}",
+                )
+
+            raw_record = self.evidence_store.verify_record_on_disk(evidence_id)
+            total_byte_length = sum(int(s.byte_count) for s in slices)
+            if total_byte_length > max_bytes or total_byte_length > effective_cap:
                 raise RetrieveEvidenceDeniedError(
                     "RETRIEVE_EVIDENCE_CAP_EXCEEDED",
-                    f"CSV row byte_count={sl.byte_count} exceeds max_bytes={max_bytes}",
+                    f"Returned total byte_length={total_byte_length} exceeds cap min({max_bytes}, {effective_cap})",
                 )
-            slices = [sl]
-            result = sl
-        else:
+        except Exception as exc:
+            if direct_consumed_counters is not None or (
+                is_external_metered and emit_trace and normalized_budget_obs["step_consumed_proven"]
+            ):
+                is_post_cancel = _is_cancelled_token(cancel_token) or (
+                    getattr(exc, "error_code", None) == "TASK_CANCELLED"
+                )
+                if is_post_cancel:
+                    cancel_reason = _cancel_token_reason(cancel_token)
+                    _record_post_consume_failure(
+                        state_value="CANCELLED",
+                        consumption_outcome="CONSUMED_BUT_CANCELLED",
+                        diagnostic_code=cancel_reason,
+                        is_cancellation=True,
+                    )
+                else:
+                    err_code = str(
+                        getattr(exc, "error_code", None)
+                        or getattr(exc, "code", None)
+                        or type(exc).__name__.upper()
+                    )
+                    _record_post_consume_failure(
+                        state_value="FAILED",
+                        consumption_outcome="CONSUMED_BUT_READ_FAILED",
+                        diagnostic_code=err_code,
+                        is_cancellation=False,
+                    )
+            raise
+
+        # Final post-read cooperative cancellation check before marking SUCCESS
+        if direct_consumed_counters is not None and _is_cancelled_token(cancel_token):
+            cancel_reason = _cancel_token_reason(cancel_token)
+            _record_post_consume_failure(
+                state_value="CANCELLED",
+                consumption_outcome="CONSUMED_BUT_CANCELLED",
+                diagnostic_code=cancel_reason,
+                is_cancellation=True,
+            )
             raise RetrieveEvidenceDeniedError(
-                "RETRIEVE_EVIDENCE_UNSUPPORTED_OPERATION",
-                f"Unsupported RETRIEVE_EVIDENCE operation: {operation!r}",
+                "TASK_CANCELLED",
+                "Cancelled RETRIEVE_EVIDENCE during/after read after single-step consumption",
             )
 
-        raw_record = self.evidence_store.verify_record_on_disk(evidence_id)
-        total_byte_length = sum(int(s.byte_count) for s in slices)
-        if total_byte_length > max_bytes or total_byte_length > effective_cap:
-            raise RetrieveEvidenceDeniedError(
-                "RETRIEVE_EVIDENCE_CAP_EXCEEDED",
-                f"Returned total byte_length={total_byte_length} exceeds cap min({max_bytes}, {effective_cap})",
+        # Build authentic SUCCESS budget observation ONLY AFTER read + on-disk SHA-256 + cap checks succeed!
+        if direct_consumed_counters is not None:
+            sb, sa, rb, ra = direct_consumed_counters
+            normalized_budget_obs = self._build_direct_budget_observation(
+                active_task_id=active_task_id,
+                correlation=correlation,
+                evidence_id=raw_record.evidence_id,
+                operation=operation,
+                budget_controller=budget_controller,
+                s_before=sb,
+                s_after=sa,
+                r_before=rb,
+                r_after=ra,
+                requested_slice_bytes=max_bytes,
+                effective_cap=effective_cap,
+                consumption_attempted=True,
+                consumption_outcome="CONSUMED_AND_READ_OK",
+                retrieval_outcome="SUCCESS",
+                diagnostic_code=None,
+            )
+        elif (
+            is_external_metered
+            and emit_trace
+            and normalized_budget_obs["retrieval_outcome"] == "CONSUMED_PENDING_READ"
+        ):
+            # External caller passed pre-read CONSUMED_PENDING_READ and asked A04 to emit_trace=True;
+            # transition cleanly to SUCCESS ONLY now that read actually succeeded.
+            assert budget_observation is not None
+            post_read_obs = dict(budget_observation)
+            post_read_obs["retrieval_outcome"] = "SUCCESS"
+            if post_read_obs.get("consumption_outcome") == "CONSUMED_PENDING_READ":
+                post_read_obs["consumption_outcome"] = "CONSUMED_AND_READ_OK"
+            post_read_obs["diagnostic_code"] = None
+            normalized_budget_obs = _normalize_authentic_budget_observation(
+                post_read_obs,
+                default_observation_source=BUDGET_OBSERVATION_SOURCE_EXTERNAL_CALLER,
+                is_direct_controller=False,
             )
 
         self.step_count += 1
         for sl_item in slices:
             self._attach_retrieved_slice(sl_item, effective_cap)
 
-        # T04/GPT-05: Emit EXACTLY ONE converged non-M_reg evidence_retrieval event per retrieval decision
+        # T04/GPT-05/R2-GPT-04: Emit EXACTLY ONE converged non-M_reg evidence_retrieval event per SUCCESS
         if len(slices) == 1:
             event_locator = slices[0].locator
             event_excerpt_sha = slices[0].excerpt_sha256
@@ -1136,14 +2015,25 @@ class ContextManager:
             event_excerpt_sha = sha256_bytes(b"")
             latency_ms = 0.0
 
+        full_source_returned = bool(
+            len(slices) == 1
+            and total_byte_length == raw_record.raw_bytes
+            and event_excerpt_sha == raw_record.raw_sha256
+        )
+
         if emit_trace:
             event_payload: dict[str, Any] = {
                 "task_id": active_task_id,
+                "decision_id": correlation["decision_id"],
+                "retrieval_decision_id": correlation["decision_id"],
+                "decision_id_source": correlation["decision_id_source"],
+                "invocation_mode": correlation["invocation_mode"],
                 "operation": operation,
                 "evidence_id": raw_record.evidence_id,
                 "locator": event_locator,
                 "source_sha256": raw_record.raw_sha256,
                 "source_byte_length": raw_record.raw_bytes,
+                "full_source_returned": full_source_returned,
                 "excerpt_sha256": event_excerpt_sha,
                 "byte_length": total_byte_length,
                 "effective_hard_cap_bytes": effective_cap,
@@ -1165,14 +2055,22 @@ class ContextManager:
                 ],
                 "retrieval_latency_ms": latency_ms,
             }
-            if decision_id is not None:
-                event_payload["decision_id"] = str(decision_id)
+            if correlation.get("runtime_model_decision_backed") is not None:
+                event_payload["runtime_model_decision_backed"] = correlation["runtime_model_decision_backed"]
             if call_id is not None:
                 event_payload["retrieval_call_id"] = str(call_id)
             if normalized_budget_obs["flat_fields"]:
                 event_payload.update(normalized_budget_obs["flat_fields"])
             if normalized_budget_obs["structured"] is not None:
-                event_payload["budget_observation"] = normalized_budget_obs["structured"]
+                bo = dict(normalized_budget_obs["structured"])
+                bo.setdefault("task_id", active_task_id)
+                bo.setdefault("decision_id", correlation["decision_id"])
+                bo.setdefault("evidence_id", raw_record.evidence_id)
+                bo.setdefault("operation", operation)
+                bo["step_consumed"] = bool(normalized_budget_obs["step_consumed_proven"])
+                bo["decision_id_source"] = correlation["decision_id_source"]
+                bo["invocation_mode"] = correlation["invocation_mode"]
+                event_payload["budget_observation"] = bo
             self._emit_non_m_reg_trace("evidence_retrieval", event_payload)
         return result
 
@@ -1210,7 +2108,8 @@ class ContextManager:
         if budget_observation is not None:
             norm = _normalize_authentic_budget_observation(
                 budget_observation,
-                observation_source="external_caller_observation",
+                default_observation_source=BUDGET_OBSERVATION_SOURCE_EXTERNAL_CALLER,
+                is_direct_controller=False,
             )
         else:
             norm = {
@@ -1227,6 +2126,9 @@ class ContextManager:
             "locator": str(locator),
             "source_sha256": raw_record.raw_sha256,
             "source_byte_length": raw_record.raw_bytes,
+            "full_source_returned": bool(
+                byte_length == raw_record.raw_bytes and str(excerpt_sha256) == raw_record.raw_sha256
+            ),
             "excerpt_sha256": str(excerpt_sha256),
             "byte_length": byte_length,
             "effective_hard_cap_bytes": eff_cap,
@@ -1241,6 +2143,7 @@ class ContextManager:
         }
         if decision_id is not None:
             payload["decision_id"] = str(decision_id)
+            payload["retrieval_decision_id"] = str(decision_id)
         if call_id is not None:
             payload["retrieval_call_id"] = str(call_id)
         if slices_meta is not None:
@@ -1249,7 +2152,14 @@ class ContextManager:
         if norm["flat_fields"]:
             payload.update(norm["flat_fields"])
         if norm["structured"] is not None:
-            payload["budget_observation"] = norm["structured"]
+            bo = dict(norm["structured"])
+            bo.setdefault("task_id", self.task_contract.task_id)
+            if decision_id is not None:
+                bo.setdefault("decision_id", str(decision_id))
+            bo.setdefault("evidence_id", raw_record.evidence_id)
+            bo.setdefault("operation", str(operation))
+            bo["step_consumed"] = bool(norm["step_consumed_proven"])
+            payload["budget_observation"] = bo
         if self.state_store is not None and hasattr(self.state_store, "append_trace"):
             return self.state_store.append_trace("evidence_retrieval", payload)
         return payload

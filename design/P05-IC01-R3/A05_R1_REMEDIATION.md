@@ -1,0 +1,17 @@
+# P05-IC01-R3-A05-R1 | approved scoped remediation contract
+DEC-07–12 approved 2026-12-08. This record is additive; prior CENTRAL_STATE.json and OBSERVER_COORDINATION.md remain historical. Do not merge main or advance formal progress. Only A05 executes. A01 waits for central acceptance and separate dispatch. A02/A03/A04 fixed.
+
+## Scope
+Only src/omega_agent/verification/ and tests/p05_a05/; prioritize budget_observer.py, trace_audit.py, auditor.py. Keep four ABI methods, production factory, actual A02 controller and A04 read implementation, public contracts and prior gates. No architecture rewrite, peer writes, invented evidence or weakened assertions.
+
+## R3-GPT-01
+Reproduce real controller debit without actual A04 evidence read; callback claiming success plus a constructed trace must not receive official live budget verification. Independently observe the actual authorized production read call and actual return/exception/cancellation, expected object identity, task, evidence ID, decision and phase. Correlate callbacks only; they cannot establish read success or cancellation independently. Do not fabricate hashes, values, events or counters. Missing, ambiguous, concurrent/reentrant, unsupported or unobservable proof fails closed. If lawful A04/A01 read-only observation is insufficient, report minimal repro and precise permission request; no peer changes. Preserve zero-delta denied, post-consumption failure and real no-retrieval semantics; do not claim same-process adversarial security.
+
+## R3-GPT-02
+consume_observation_session=False is diagnostics/scoped consistency only, never official live pass. Formal official success requires atomic single successful consumption of actual finalized session with bound controller/task and all other live checks. Reject replay, expired sessions and concurrent duplicate use; define safe failure lifecycle without losing diagnostic functionality. Keep bare and decorated dictionary rejection; no TEST_ONLY as official evidence.
+
+## Required checks
+1 real debit/no actual read; 2 callback says success/actual read fails; 3 wrong actual object; 4 cross-task/wrong evidence ID; 5 actual successful read positive; 6 cancellation before and after consumption; 7 post-consumption read failure; 8 non-consuming diagnostic never official; 9 official consume succeeds once; 10 replay/expiry/duplicate/concurrent consume; 11 real no retrieval; 12 bare and fully fabricated dict rejection; 13 exact four production ABI methods; 14 existing real runtime positive with deterministic driver; 15 necessary D01-D04/DEF-08 regressions; 16 restore observation environment on exceptions. Actual production objects, real outcomes and counters; baseline repro before fix; relevant regression only; separate Windows and WSL2 results. Existing A01 internal wiring failures are pending peer, not A05 scope. Do not skip negative cases or count unrun cases as PASS.
+
+## Delivery
+Isolated branch from exact new joint candidate, no force push/main merge. Auto ZIP D:\OMEGA_AGENT_DELIVERY\OMEGA_AGENT_P05_IC01_R3_A05_R1.zip. Incremental source/test/diff, raw before/after results and commands, environment, README.md, ACCEPTANCE_RESULT.json, FILE_INDEX.json, SHA256SUMS.txt (no self-hash), fixed commit/tree/blob and path protection, full self-contained Git bundle; actual bundle verify, fresh offline clone, fsck --full, exact checkout/tree and necessary test launch, include needed dependencies or mark BLOCKED. No secrets/caches. Report scoped verdict, residual gates, pending peer; no claims of full P05 or live LLM.

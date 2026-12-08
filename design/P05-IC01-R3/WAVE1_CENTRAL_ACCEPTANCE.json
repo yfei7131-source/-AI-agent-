@@ -1,0 +1,116 @@
+{
+  "schema": "omega.p05-ic01-r3.wave1.central/v1",
+  "date": "2026-12-08",
+  "approved_decisions": {
+    "DEC-07": "Retain 12 verified increments; A04 PASS_SCOPED",
+    "DEC-08": "Register R3-GPT-01/02; inherit all gates",
+    "DEC-09": "Independent joint candidate, no main merge",
+    "DEC-10": "A05-R1 only, actual read observation and atomic official session consumption",
+    "DEC-11": "A01 sole final integration owner, blocked pending A05-R1 central acceptance",
+    "DEC-12": "Sync governance; PROMPT-QA-001 V1.0; automatic ZIP and full offline bundle"
+  },
+  "formal_progress_percent": 18,
+  "formal_stages_passed": 3,
+  "p05_management_percent": 10,
+  "p04": "NOT FROZEN",
+  "product": "NOT RELEASED",
+  "verdict": "CONDITIONAL / REWORK",
+  "joint_gate": "BLOCKED",
+  "main": "9022974ca64fc44665825b83da9873fe45aa3fc3",
+  "base_commit": "53281e02638a8db5e9d2386d6252037f40d5816d",
+  "base_tree": "950930092c7af7c9d9be790db04560ae90f6f7f8",
+  "source_only_joint_tree": "78d538ca559b17f353971f3574405f4a652157a7",
+  "fixed": {
+    "A01": "0ebcbe480cbc39cf2f9b27e62f81de85c772fd49",
+    "A02": "95197d7e542698c676d07ea861e11e90c00fcad7",
+    "A03": "8e651110509e308160eb6607f54c96354bf93a61",
+    "A04": "7d178d63bc8fe366ea6a484474342fe6b7162ce4",
+    "A05_input": "3521cce12d2423cefdf24fbe5c327d7d210d0979"
+  },
+  "prior_central_evidence": {
+    "provenance": "Accepted prior central handover; not a fresh test run in this session",
+    "zip": 2,
+    "files": 60,
+    "crc": "2/2",
+    "file_index": "56/56",
+    "sha256": "58/58",
+    "blobs": "12/12",
+    "offline_restore": "PASS",
+    "fsck": "PASS",
+    "historical_files_protected": 719,
+    "linux": {
+      "python": "3.13.5",
+      "A04": "48/48",
+      "A05": "78/78",
+      "A01_R2_integration": "3/6",
+      "total": "129/132",
+      "remaining_failures": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION"
+    },
+    "windows": {
+      "A04": "21 pass, 27 POSIX skips",
+      "A05": "77 pass, 1 POSIX skip"
+    },
+    "independent_counterexamples": "Separately counted, not included in 132; full P05 not run",
+    "runtime_positive": "Real A05 observer and A01 runtime, deterministic driver, SUCCEEDED, 3 steps, 1 retrieval, external audit pass; internal audit wiring pending; not live LLM"
+  },
+  "current_recheck": {
+    "remote_heads": "4/4 match",
+    "source_blob_matches": "12/12",
+    "ahead_behind": "A04/A05 each 1/0",
+    "source_only_tree": "matches prior central local tree"
+  },
+  "defects": [
+    {
+      "id": "R3-GPT-01",
+      "severity": "P0",
+      "owner": "A05",
+      "status": "OPEN",
+      "finding": "Real controller decrement + no real A04 read + success callback + constructed trace gives official budget sub-verdict true; no full harness false pass established."
+    },
+    {
+      "id": "R3-GPT-02",
+      "severity": "P1",
+      "owner": "A05",
+      "status": "OPEN",
+      "finding": "Non-consuming diagnostic path repeatedly returns official live true before legitimate consumption."
+    }
+  ],
+  "prior_defects": {
+    "R2-GPT-01": "PASS_SCOPED, joint gate pending",
+    "R2-GPT-02": "CONDITIONAL, original bare dict rejected, new authenticity issue open",
+    "R2-GPT-03": "PENDING A01",
+    "R2-GPT-04": "PASS_SCOPED",
+    "IC01-GPT-05": "OPEN"
+  },
+  "inherit": "All historical defects and gates; D001-D015 and formal residual gates unchanged; historical G-R3 CENTRAL_STATE.json and OBSERVER_COORDINATION.md retained",
+  "next": {
+    "owner": "A05",
+    "task": "P05-IC01-R3-A05-R1",
+    "allowed": [
+      "src/omega_agent/verification/",
+      "tests/p05_a05/"
+    ],
+    "A01": "WAIT; separate central dispatch only",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED/FIXED"
+  },
+  "source_manifest": {
+    "A04": {
+      "src/omega_agent/context/manager.py": "86a579016344daba2d9a4d6c74c43544108c8951",
+      "tests/p05_a04/test_ic01_r1_gpt04_gpt05_regression.py": "8c16812fd96361ed856127d55d769f296e75e497",
+      "tests/p05_a04/test_ic01_r3_direct_retrieval_authenticity.py": "16fa5fc9d4e8d020dd07121c4f83d313b731f801"
+    },
+    "A05": {
+      "src/omega_agent/verification/__init__.py": "6ce1bad6fcd558ef73c1fead48eca3fbf7afafa4",
+      "src/omega_agent/verification/auditor.py": "5e551a026898d0ae8a68de74dea007c531ad25c9",
+      "src/omega_agent/verification/budget_observer.py": "2a700c8d8eaf65e88bfe9614bd524a8c03193765",
+      "src/omega_agent/verification/constants.py": "57173ce97bd9408c7cc51648c67e5e8b8038d5b8",
+      "src/omega_agent/verification/trace_audit.py": "8ebf54cce013c9a3f4e60c9973209fa6ff287184",
+      "tests/p05_a05/test_ic01_d03_d04_and_audit_hardening.py": "27b5cbcbc135aea126f3dab59e10226c88efa425",
+      "tests/p05_a05/test_ic01_r1_gpt03_04_05_closure.py": "69bef47590cad3098b2cd626144c2f19a0ee5857",
+      "tests/p05_a05/test_ic01_r2_budget_authenticity_and_observer.py": "1511ba30e23508f4fa0f539268a8da377ebabd04",
+      "tests/p05_a05/test_ic01_r3_observer_abi_and_official_live.py": "4b19776bc1c890059180ea9753b255ce33b9f814"
+    }
+  }
+}
