@@ -53,6 +53,10 @@ AUTHORIZED_A04_CONTEXT_MANAGER_MODULE: str = "omega_agent.context.manager"
 AUTHORIZED_A04_CONTEXT_MANAGER_CLASS: str = "ContextManager"
 AUTHORIZED_A04_EVIDENCE_SLICE_MODULE: str = "omega_agent.context.models"
 AUTHORIZED_A04_EVIDENCE_SLICE_CLASS: str = "EvidenceSlice"
+AUTHORIZED_A01_CANCEL_TOKEN_MODULE: str = "omega_agent.runtime.cancellation"
+AUTHORIZED_A01_CANCEL_TOKEN_CLASS: str = "CooperativeCancellationToken"
+AUTHORIZED_A02_SECURITY_POLICY_MODULE: str = "omega_agent.security.policy"
+AUTHORIZED_A02_SECURITY_POLICY_CLASS: str = "SecurityPolicy"
 
 SESSION_STATE_AVAILABLE: str = "AVAILABLE"
 SESSION_STATE_IN_FLIGHT: str = "IN_FLIGHT_OFFICIAL_AUDIT"
@@ -62,6 +66,7 @@ SESSION_STATE_EXPIRED: str = "EXPIRED"
 
 _SESSION_ISSUER_SENTINEL = object()
 _REGISTRY_LOCK = threading.Lock()
+_MONITORING_LOCK = threading.Lock()
 _SESSION_SEQ = 0
 
 
@@ -255,21 +260,50 @@ def _extract_read_return_facts(
 
     return {
         "read_succeeded_observed": False,
-        "return_kind": "NONE_OR_EXCEPTION_UNWIND" if ret_val is None else f"INVALID_RETURN_TYPE:{type(ret_val).__name__}",
+        "return_kind": "RETURNED_NONE_WITHOUT_EXCEPTION" if ret_val is None else f"INVALID_RETURN_TYPE:{type(ret_val).__name__}",
         "slice_count": 0,
     }
 
 
-def _check_cancel_token_cancelled(token: Any) -> bool:
-    if token is None:
+def _is_authorized_cancel_token(obj: Any) -> bool:
+    """Verify obj is a real A01 CooperativeCancellationToken without importing omega_agent.runtime."""
+    if obj is None:
         return False
-    fn = getattr(token, "is_cancelled", None)
-    if callable(fn):
-        try:
-            return bool(fn())
-        except Exception:
-            return False
-    return bool(getattr(token, "cancelled", False))
+    cls = type(obj)
+    if cls.__module__ != AUTHORIZED_A01_CANCEL_TOKEN_MODULE or cls.__name__ != AUTHORIZED_A01_CANCEL_TOKEN_CLASS:
+        return False
+    return callable(getattr(obj, "is_cancelled", None)) and callable(getattr(obj, "reason", None))
+
+
+def _is_authorized_security_policy(obj: Any) -> bool:
+    """Verify obj is a real A02 SecurityPolicy without importing omega_agent.security."""
+    if obj is None:
+        return False
+    cls = type(obj)
+    if cls.__module__ != AUTHORIZED_A02_SECURITY_POLICY_MODULE or cls.__name__ != AUTHORIZED_A02_SECURITY_POLICY_CLASS:
+        return False
+    return callable(getattr(obj, "evaluate_retrieve_evidence_admission", None))
+
+
+def _check_cancel_token_cancelled(token: Any) -> bool:
+    if not _is_authorized_cancel_token(token):
+        return False
+    try:
+        return bool(token.is_cancelled())
+    except Exception:
+        return False
+
+
+def _read_cancel_token_reason(token: Any) -> str:
+    if not _is_authorized_cancel_token(token):
+        return "TASK_CANCELLED"
+    try:
+        val = token.reason()
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    except Exception:
+        pass
+    return "TASK_CANCELLED"
 
 
 class CompletedBudgetObservationSession:
@@ -923,6 +957,7 @@ class IndependentBudgetControllerObserver:
         task_id: str | None = None,
         controller: Any | None = None,
         context_manager: Any | None = None,
+        cancel_token: Any | None = None,
         is_test_only_probe: bool = False,
         session_max_age_sec: float = 300.0,
     ) -> None:
@@ -950,6 +985,14 @@ class IndependentBudgetControllerObserver:
                     "context_manager must be a real A04 omega_agent.context.manager.ContextManager instance"
                 )
             self._bound_context_manager = context_manager
+
+        self._bound_cancel_token: Any | None = None
+        if cancel_token is not None:
+            if not _is_authorized_cancel_token(cancel_token):
+                raise TypeError(
+                    "cancel_token must be a real A01 omega_agent.runtime.cancellation.CooperativeCancellationToken instance"
+                )
+            self._bound_cancel_token = cancel_token
 
         self.task_id: str | None = self._prebound_task_id
         self.controller: Any | None = self._prebound_controller
@@ -983,6 +1026,10 @@ class IndependentBudgetControllerObserver:
 
         self._active_consume_stack: list[dict[str, Any]] = []
         self._active_read_stack: list[dict[str, Any]] = []
+        self._last_consume_entry_pending_unwind: tuple[Any, dict[str, Any]] | None = None
+        self._last_read_entry_pending_unwind: tuple[Any, dict[str, Any]] | None = None
+        self._cancel_events: list[dict[str, Any]] = []
+        self._admission_events: list[dict[str, Any]] = []
         self._event_seq: int = 0
         self._active_decision_context: dict[str, Any] | None = None
         self._observing: bool = False
@@ -995,6 +1042,8 @@ class IndependentBudgetControllerObserver:
         self._prior_profiler: Any = None
         self._installed_profiler_fn: Any = None
         self._profiler_installed: bool = False
+        self._monitoring_tool_id: int | None = None
+        self._monitoring_active: bool = False
 
         self._channel_trusted: bool = True
         self._call_chain_complete: bool = True
@@ -1020,6 +1069,24 @@ class IndependentBudgetControllerObserver:
             raise RuntimeError("OBSERVER_UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
         self._bound_context_manager = context_manager
 
+    def bind_cancel_token(self, *, cancel_token: Any) -> None:
+        """Optionally pin the authorized A01 CooperativeCancellationToken for independent cancellation evidence."""
+        if self._finalized or self._aborted:
+            raise RuntimeError("Cannot bind cancel_token to finalized or aborted observer")
+        if not _is_authorized_cancel_token(cancel_token):
+            self._channel_trusted = False
+            self.integrity_violations.append(
+                f"UNAUTHORIZED_BOUND_CANCEL_TOKEN_CLASS:{type(cancel_token).__module__}.{type(cancel_token).__name__}"
+            )
+            raise TypeError(
+                "cancel_token must be a real A01 omega_agent.runtime.cancellation.CooperativeCancellationToken instance"
+            )
+        if self._bound_cancel_token is not None and cancel_token is not self._bound_cancel_token:
+            self._channel_trusted = False
+            self.integrity_violations.append("UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+            raise RuntimeError("OBSERVER_UNEXPECTED_CANCEL_TOKEN_REPLACEMENT")
+        self._bound_cancel_token = cancel_token
+
     @property
     def active(self) -> bool:
         return self._observing
@@ -1041,6 +1108,20 @@ class IndependentBudgetControllerObserver:
         return self._event_seq
 
     def _restore_profiler(self) -> None:
+        if self._monitoring_active and self._monitoring_tool_id is not None:
+            mon = getattr(sys, "monitoring", None)
+            tid = self._monitoring_tool_id
+            with _MONITORING_LOCK:
+                try:
+                    if mon is not None:
+                        mon.set_events(tid, 0)
+                        mon.register_callback(tid, mon.events.PY_UNWIND, None)
+                        mon.free_tool_id(tid)
+                except Exception:
+                    pass
+                finally:
+                    self._monitoring_active = False
+                    self._monitoring_tool_id = None
         if self._profiler_installed:
             try:
                 cur = sys.getprofile()
@@ -1050,6 +1131,8 @@ class IndependentBudgetControllerObserver:
                 self._profiler_installed = False
                 self._installed_profiler_fn = None
                 self._prior_profiler = None
+        self._last_consume_entry_pending_unwind = None
+        self._last_read_entry_pending_unwind = None
 
     def _install_profiler(self) -> None:
         existing = sys.getprofile()
@@ -1061,13 +1144,173 @@ class IndependentBudgetControllerObserver:
             raise RuntimeError(
                 "INCOMPATIBLE_EXISTING_PROFILER_ACTIVE: refusing to silently overwrite active sys.setprofile hook"
             )
+        mon = getattr(sys, "monitoring", None)
+        if mon is None:
+            self._channel_trusted = False
+            self._call_chain_complete = False
+            self._blocked_reason = "UNAVAILABLE_EXCEPTION_UNWIND_MONITORING"
+            self.integrity_violations.append("UNAVAILABLE_EXCEPTION_UNWIND_MONITORING")
+            raise RuntimeError(
+                "UNAVAILABLE_EXCEPTION_UNWIND_MONITORING: Python sys.monitoring is required to distinguish real exception unwind from return None"
+            )
+        with _MONITORING_LOCK:
+            free_tid: int | None = None
+            for cand_tid in (4, 3, 1, 5):
+                if mon.get_tool(cand_tid) is None:
+                    free_tid = cand_tid
+                    break
+            if free_tid is None:
+                self._channel_trusted = False
+                self._call_chain_complete = False
+                self._blocked_reason = "NO_FREE_MONITORING_TOOL_ID"
+                self.integrity_violations.append("NO_FREE_MONITORING_TOOL_ID")
+                raise RuntimeError("NO_FREE_MONITORING_TOOL_ID: cannot install independent PY_UNWIND hook")
+            mon.use_tool_id(free_tid, "a05_budget_observer_unwind")
+            try:
+                mon.register_callback(free_tid, mon.events.PY_UNWIND, self._on_py_unwind)
+                mon.set_events(free_tid, mon.events.PY_UNWIND)
+            except Exception:
+                try:
+                    mon.free_tool_id(free_tid)
+                except Exception:
+                    pass
+                raise
+            self._monitoring_tool_id = free_tid
+            self._monitoring_active = True
+
         self._prior_profiler = existing
         prof_fn = self._profiler
         self._installed_profiler_fn = prof_fn
-        sys.setprofile(prof_fn)
-        self._profiler_installed = True
+        try:
+            sys.setprofile(prof_fn)
+            self._profiler_installed = True
+        except Exception:
+            self._restore_profiler()
+            raise
 
-    def _handle_consume_profile_event(self, frame: Any, event: str) -> None:
+    def _record_cancel_event(self, cancel_ev: dict[str, Any]) -> None:
+        self._cancel_events.append(cancel_ev)
+        if self._active_retrieval_decision is not None:
+            self._active_retrieval_decision["cancel_events"].append(cancel_ev)
+        elif self._active_decision_context is not None:
+            self._active_decision_context.setdefault("cancel_events", []).append(cancel_ev)
+
+    def _on_py_unwind(self, code: Any, offset: int, exc: BaseException) -> None:
+        """PEP 669 PY_UNWIND hook: fires ONLY on genuine unhandled exception unwind (NEVER on normal `return None`)."""
+        del offset
+        if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
+            return
+        pending_read = self._last_read_entry_pending_unwind
+        if pending_read is not None and pending_read[0] is code:
+            entry = pending_read[1]
+            self._last_read_entry_pending_unwind = None
+            entry["exited_via_exception"] = True
+            entry["observed_exception_type"] = type(exc).__name__
+            ec = getattr(exc, "error_code", None) or getattr(exc, "code", None)
+            entry["observed_error_code"] = str(ec) if ec else None
+            entry["return_kind"] = f"EXCEPTION_UNWIND:{type(exc).__name__}"
+            if entry["observed_error_code"] == "TASK_CANCELLED":
+                entry["cancelled_via_exception"] = True
+                entry["cancelled_at_return"] = True
+                self._record_cancel_event(
+                    {
+                        "source": "A04_TASK_CANCELLED_EXCEPTION",
+                        "token_id": None,
+                        "reason": "TASK_CANCELLED",
+                        "seq": entry["return_seq"],
+                    }
+                )
+            return
+        pending_consume = self._last_consume_entry_pending_unwind
+        if pending_consume is not None and pending_consume[0] is code:
+            entry = pending_consume[1]
+            self._last_consume_entry_pending_unwind = None
+            entry["exited_via_exception"] = True
+            entry["observed_exception_type"] = type(exc).__name__
+            ec = getattr(exc, "error_code", None) or getattr(exc, "code", None)
+            entry["observed_error_code"] = str(ec) if ec else None
+            if entry["observed_error_code"] == "TASK_CANCELLED":
+                self._record_cancel_event(
+                    {
+                        "source": "A02_CONSUME_TASK_CANCELLED_EXCEPTION",
+                        "token_id": None,
+                        "reason": "TASK_CANCELLED",
+                        "seq": entry["return_seq"],
+                    }
+                )
+
+    def _handle_cancel_token_profile_event(self, frame: Any, event: str, arg: Any, *, method_name: str) -> None:
+        if event != "return":
+            return
+        f_self = frame.f_locals.get("self")
+        if not _is_authorized_cancel_token(f_self):
+            return
+        if not _frame_matches_bound_method(frame, f_self, method_name):
+            return
+        if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
+            return
+        if self._bound_cancel_token is not None and f_self is not self._bound_cancel_token:
+            return
+        if method_name == "cancel":
+            if _check_cancel_token_cancelled(f_self):
+                self._record_cancel_event(
+                    {
+                        "source": "COOPERATIVE_CANCEL_TOKEN_CANCEL",
+                        "token_id": id(f_self),
+                        "reason": _read_cancel_token_reason(f_self),
+                        "seq": self._next_event_seq(),
+                    }
+                )
+        elif method_name == "is_cancelled" and arg is True:
+            self._record_cancel_event(
+                {
+                    "source": "COOPERATIVE_CANCEL_TOKEN_IS_CANCELLED_TRUE",
+                    "token_id": id(f_self),
+                    "reason": _read_cancel_token_reason(f_self),
+                    "seq": self._next_event_seq(),
+                }
+            )
+
+    def _handle_admission_profile_event(self, frame: Any, event: str, arg: Any) -> None:
+        if event != "return":
+            return
+        f_self = frame.f_locals.get("self")
+        if not _is_authorized_security_policy(f_self):
+            return
+        if not _frame_matches_bound_method(frame, f_self, "evaluate_retrieve_evidence_admission"):
+            return
+        if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
+            return
+        decision_val = None
+        reason_code = None
+        if isinstance(arg, tuple) and len(arg) >= 2:
+            decision_val = "ALLOW" if bool(arg[0]) else "DENY"
+            reason_code = str(arg[1] or "")
+        elif hasattr(arg, "decision"):
+            decision_val = str(getattr(arg, "decision", ""))
+            reason_code = str(getattr(arg, "reason_code", ""))
+        seq = self._next_event_seq()
+        ev = {
+            "policy_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
+            "decision": decision_val,
+            "reason_code": reason_code,
+            "seq": seq,
+        }
+        self._admission_events.append(ev)
+        if self._active_retrieval_decision is not None:
+            self._active_retrieval_decision["admission_events"].append(ev)
+        cancel_tok = frame.f_locals.get("cancel_token")
+        if decision_val != "ALLOW" and (reason_code == "TASK_CANCELLED" or _check_cancel_token_cancelled(cancel_tok)):
+            self._record_cancel_event(
+                {
+                    "source": "A02_ADMISSION_TASK_CANCELLED",
+                    "token_id": id(cancel_tok) if _is_authorized_cancel_token(cancel_tok) else None,
+                    "reason": reason_code or "TASK_CANCELLED",
+                    "seq": seq,
+                }
+            )
+
+    def _handle_consume_profile_event(self, frame: Any, event: str, arg: Any) -> None:
         f_self = frame.f_locals.get("self")
         if f_self is None:
             return
@@ -1096,6 +1339,7 @@ class IndependentBudgetControllerObserver:
             return
 
         if event == "call":
+            self._last_consume_entry_pending_unwind = None
             if self._active_consume_stack:
                 self._channel_trusted = False
                 self.integrity_violations.append("REENTRANT_CONSUME_RETRIEVE_EVIDENCE_STEP")
@@ -1129,6 +1373,14 @@ class IndependentBudgetControllerObserver:
                         op_name = loc["operation"].strip()
                     cur = cur.f_back
 
+            cancel_tok = frame.f_locals.get("cancel_token")
+            if cancel_tok is not None and not _is_authorized_cancel_token(cancel_tok):
+                self._channel_trusted = False
+                self.integrity_violations.append(
+                    f"UNAUTHORIZED_CANCEL_TOKEN_CLASS:{type(cancel_tok).__module__}.{type(cancel_tok).__name__}"
+                )
+                cancel_tok = None
+
             self._active_consume_stack.append(
                 {
                     "frame_id": id(frame),
@@ -1138,6 +1390,8 @@ class IndependentBudgetControllerObserver:
                     "operation": op_name,
                     "steps_used_before": sb,
                     "retrieve_evidence_steps_before": rb,
+                    "cancel_token": cancel_tok,
+                    "cancelled_before_call": _check_cancel_token_cancelled(cancel_tok),
                     "caller": frame.f_back.f_code.co_name if frame.f_back is not None else "<root>",
                     "inside_tracked_decision": inside_tracked_decision,
                 }
@@ -1151,6 +1405,8 @@ class IndependentBudgetControllerObserver:
             rb = rec["retrieve_evidence_steps_before"]
             s_delta = sa - sb
             r_delta = ra - rb
+            ret_seq = self._next_event_seq()
+            cancelled_after = _check_cancel_token_cancelled(rec["cancel_token"])
             entry = {
                 "task_id": self.task_id,
                 "decision_id": rec["decision_id"],
@@ -1169,8 +1425,24 @@ class IndependentBudgetControllerObserver:
                 "consumed": (s_delta == 1 and r_delta == 1),
                 "caller": rec["caller"],
                 "call_seq": rec["call_seq"],
-                "return_seq": self._next_event_seq(),
+                "return_seq": ret_seq,
+                "exited_via_exception": False,
+                "observed_exception_type": None,
+                "observed_error_code": None,
+                "cancelled_before_call": bool(rec["cancelled_before_call"]),
+                "cancelled_at_return": bool(cancelled_after),
             }
+            if arg is None:
+                self._last_consume_entry_pending_unwind = (frame.f_code, entry)
+            if rec["cancelled_before_call"] or cancelled_after:
+                self._record_cancel_event(
+                    {
+                        "source": "A02_CONSUME_CANCEL_TOKEN_CANCELLED",
+                        "token_id": id(rec["cancel_token"]) if rec["cancel_token"] is not None else None,
+                        "reason": _read_cancel_token_reason(rec["cancel_token"]),
+                        "seq": rec["call_seq"] if rec["cancelled_before_call"] else ret_seq,
+                    }
+                )
             self.consume_events.append(entry)
             if self._active_retrieval_decision is not None:
                 self._active_retrieval_decision["consume_calls"].append(entry)
@@ -1239,6 +1511,7 @@ class IndependentBudgetControllerObserver:
                 )
                 return
 
+            self._last_read_entry_pending_unwind = None
             if self._active_read_stack:
                 self._channel_trusted = False
                 self.integrity_violations.append("REENTRANT_RETRIEVE_EVIDENCE_READ")
@@ -1250,6 +1523,12 @@ class IndependentBudgetControllerObserver:
             read_eid = loc.get("evidence_id")
             read_dec_id = loc.get("decision_id")
             cancel_tok = loc.get("cancel_token")
+            if cancel_tok is not None and not _is_authorized_cancel_token(cancel_tok):
+                self._channel_trusted = False
+                self.integrity_violations.append(
+                    f"UNAUTHORIZED_CANCEL_TOKEN_CLASS:{type(cancel_tok).__module__}.{type(cancel_tok).__name__}"
+                )
+                cancel_tok = None
 
             if f_self not in self._observed_reader_objects:
                 self._observed_reader_objects.append(f_self)
@@ -1284,15 +1563,8 @@ class IndependentBudgetControllerObserver:
                 operation=rec["operation"],
                 evidence_id=rec["evidence_id"],
             )
+            ret_seq = self._next_event_seq()
             cancelled_after = _check_cancel_token_cancelled(rec["cancel_token"])
-            loc_exc = frame.f_locals.get("exc")
-            exc_type_name = type(loc_exc).__name__ if isinstance(loc_exc, BaseException) else None
-            exc_code = (
-                str(getattr(loc_exc, "error_code", None) or getattr(loc_exc, "code", None))
-                if isinstance(loc_exc, BaseException)
-                and (getattr(loc_exc, "error_code", None) or getattr(loc_exc, "code", None))
-                else None
-            )
 
             entry: dict[str, Any] = {
                 "task_id": self.task_id,
@@ -1305,8 +1577,10 @@ class IndependentBudgetControllerObserver:
                 "decision_id_arg": rec["decision_id_arg"],
                 "caller": rec["caller"],
                 "call_seq": rec["call_seq"],
-                "return_seq": self._next_event_seq(),
+                "return_seq": ret_seq,
                 "read_succeeded_observed": bool(facts["read_succeeded_observed"]),
+                "exited_via_exception": False,
+                "cancelled_via_exception": False,
                 "return_kind": facts["return_kind"],
                 "slice_count": facts["slice_count"],
                 "observed_evidence_id": facts.get("evidence_id"),
@@ -1315,10 +1589,22 @@ class IndependentBudgetControllerObserver:
                 "observed_locator": facts.get("locator"),
                 "observed_byte_length": facts.get("byte_length"),
                 "cancelled_before_call": bool(rec["cancelled_before_call"]),
-                "cancelled_at_return": bool(cancelled_after or exc_code == "TASK_CANCELLED"),
-                "observed_exception_type": exc_type_name,
-                "observed_error_code": exc_code,
+                "cancelled_at_return": bool(cancelled_after),
+                "observed_exception_type": None,
+                "observed_error_code": None,
             }
+            if arg is None:
+                # Immediately followed by PEP 669 PY_UNWIND ONLY if this frame actually exited via exception!
+                self._last_read_entry_pending_unwind = (frame.f_code, entry)
+            if rec["cancelled_before_call"] or cancelled_after:
+                self._record_cancel_event(
+                    {
+                        "source": "A04_READ_CANCEL_TOKEN_CANCELLED",
+                        "token_id": id(rec["cancel_token"]) if rec["cancel_token"] is not None else None,
+                        "reason": _read_cancel_token_reason(rec["cancel_token"]),
+                        "seq": rec["call_seq"] if rec["cancelled_before_call"] else ret_seq,
+                    }
+                )
             self.read_events.append(entry)
 
             if self._active_retrieval_decision is not None:
@@ -1332,9 +1618,13 @@ class IndependentBudgetControllerObserver:
     def _profiler(self, frame: Any, event: str, arg: Any) -> None:
         fn_name = frame.f_code.co_name
         if fn_name == "consume_retrieve_evidence_step":
-            self._handle_consume_profile_event(frame, event)
+            self._handle_consume_profile_event(frame, event, arg)
         elif fn_name == "retrieve_evidence":
             self._handle_retrieve_evidence_profile_event(frame, event, arg)
+        elif fn_name == "cancel" or fn_name == "is_cancelled":
+            self._handle_cancel_token_profile_event(frame, event, arg, method_name=fn_name)
+        elif fn_name == "evaluate_retrieve_evidence_admission":
+            self._handle_admission_profile_event(frame, event, arg)
 
     # =========================================================================
     # Authoritative A01 IndependentBudgetObserverProtocol ABI (4 keyword-only methods)
@@ -1497,15 +1787,29 @@ class IndependentBudgetControllerObserver:
             }
         )
         if action == "RETRIEVE_EVIDENCE":
+            start_seq = self._next_event_seq()
+            init_cancel_events: list[dict[str, Any]] = []
+            if self._bound_cancel_token is not None and _check_cancel_token_cancelled(self._bound_cancel_token):
+                init_cancel_events.append(
+                    {
+                        "source": "BOUND_CANCEL_TOKEN_ALREADY_CANCELLED_AT_DECISION",
+                        "token_id": id(self._bound_cancel_token),
+                        "reason": _read_cancel_token_reason(self._bound_cancel_token),
+                        "seq": start_seq,
+                    }
+                )
             self._active_retrieval_decision = {
                 "task_id": task_id,
                 "decision_id": dec_key,
                 "evidence_id": evidence_id,
                 "operation": operation,
+                "start_seq": start_seq,
                 "steps_used_before": sb,
                 "retrieve_evidence_steps_before": rb,
                 "consume_calls": [],
                 "read_calls": [],
+                "cancel_events": init_cancel_events,
+                "admission_events": [],
             }
 
     def on_retrieve_evidence_finished(
@@ -1544,6 +1848,8 @@ class IndependentBudgetControllerObserver:
             )
 
         self._active_retrieval_decision = None
+        self._last_read_entry_pending_unwind = None
+        self._last_consume_entry_pending_unwind = None
 
         if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
             self._uncovered_thread_detected = True
@@ -1555,6 +1861,18 @@ class IndependentBudgetControllerObserver:
                 "OBSERVER_UNCOVERED_THREAD_BOUNDARY: on_retrieve_evidence_finished invoked on uncovered thread"
             )
 
+        if self._bound_cancel_token is not None and _check_cancel_token_cancelled(self._bound_cancel_token):
+            tok_id = id(self._bound_cancel_token)
+            if not any(ce.get("token_id") == tok_id for ce in act["cancel_events"]):
+                act["cancel_events"].append(
+                    {
+                        "source": "BOUND_CANCEL_TOKEN_CANCELLED_BY_FINISH",
+                        "token_id": tok_id,
+                        "reason": _read_cancel_token_reason(self._bound_cancel_token),
+                        "seq": self._next_event_seq(),
+                    }
+                )
+
         sa, ra = _read_controller_counters(self.controller)
         sb = act["steps_used_before"]
         rb = act["retrieve_evidence_steps_before"]
@@ -1562,6 +1880,8 @@ class IndependentBudgetControllerObserver:
         rd = ra - rb
         calls = list(act["consume_calls"])
         read_calls = list(act["read_calls"])
+        cancel_events = list(act["cancel_events"])
+        admission_events = list(act["admission_events"])
         prof_sd = sum(int(c["steps_used_delta"]) for c in calls)
         prof_rd = sum(int(c["retrieve_evidence_steps_delta"]) for c in calls)
 
@@ -1575,12 +1895,13 @@ class IndependentBudgetControllerObserver:
                 f"UNOBSERVED_COUNTER_DELTA:decision={dec_key}:live=({sd},{rd})!=profiler=({prof_sd},{prof_rd})"
             )
 
-        # Evaluate independently observed A04 read calls for this decision (R3-GPT-01)
+        # Evaluate independently observed A04 read calls for this decision (R3-GPT-01 & R3-R1-GPT-01)
         read_correlation_errors: list[str] = []
         valid_succeeded_reads: list[dict[str, Any]] = []
+        verified_failed_reads: list[dict[str, Any]] = []
         any_read_cancelled = False
         for rcall in read_calls:
-            if rcall["cancelled_before_call"] or rcall["cancelled_at_return"]:
+            if rcall["cancelled_before_call"] or rcall["cancelled_at_return"] or rcall["cancelled_via_exception"]:
                 any_read_cancelled = True
             if rcall["reader_task_id"] != task_id:
                 read_correlation_errors.append(
@@ -1617,6 +1938,10 @@ class IndependentBudgetControllerObserver:
                 if calls and rcall["return_seq"] < calls[0]["return_seq"]:
                     read_correlation_errors.append("READ_COMPLETED_BEFORE_BUDGET_CONSUMPTION")
                 valid_succeeded_reads.append(rcall)
+            elif rcall["exited_via_exception"] and not rcall["cancelled_via_exception"] and not rcall["cancelled_at_return"]:
+                if calls and rcall["return_seq"] < calls[0]["return_seq"]:
+                    read_correlation_errors.append("READ_FAILED_BEFORE_BUDGET_CONSUMPTION")
+                verified_failed_reads.append(rcall)
 
         if len(valid_succeeded_reads) > 1:
             read_correlation_errors.append(f"MULTIPLE_SUCCEEDED_READS_FOR_SINGLE_DECISION:count={len(valid_succeeded_reads)}")
@@ -1627,49 +1952,155 @@ class IndependentBudgetControllerObserver:
                 self.integrity_violations.append(f"{rerr}:decision={dec_key}")
 
         read_actually_succeeded = (len(valid_succeeded_reads) == 1) and (len(read_correlation_errors) == 0)
+        read_actually_failed = (
+            (not read_actually_succeeded)
+            and (len(verified_failed_reads) >= 1)
+            and (len(read_correlation_errors) == 0)
+        )
         primary_read = valid_succeeded_reads[0] if len(valid_succeeded_reads) == 1 else (read_calls[-1] if read_calls else None)
-        effective_cancelled = bool(cancelled or any_read_cancelled)
 
-        # Independently determine retrieval phase & consumption facts (NEVER trust read_succeeded=True alone!)
+        # Independent cancellation & ordering determination (R3-R1-GPT-01: NEVER trust bare `cancelled=True`!)
+        independent_cancel_verified = False
+        cancellation_order: str | None = None
+
+        # Independently determine retrieval phase & consumption facts from verified production evidence ONLY
         if not call_chain_matched:
             phase = "ANOMALOUS_CONSUMPTION"
             consumption_outcome = "UNOBSERVED_OR_UNCOVERED_THREAD_MUTATION"
             consumption_attempted = len(calls) > 0
         elif sd == 1 and rd == 1:
             consumption_attempted = True
-            if effective_cancelled:
-                phase = "POST_CONSUMPTION_READ_FAILURE"
-                consumption_outcome = "CONSUMED_THEN_CANCELLED"
-                if read_succeeded:
-                    self._channel_trusted = False
-                    self.integrity_violations.append(
-                        f"CALLBACK_CLAIMED_SUCCESS_DESPITE_CANCELLATION:decision={dec_key}"
-                    )
-            elif read_succeeded:
-                if read_actually_succeeded:
+            consume_ret_seq = calls[0]["return_seq"] if calls else act["start_seq"]
+            post_consume_cancel_events = [ce for ce in cancel_events if ce["seq"] >= consume_ret_seq]
+            post_consume_cancel_verified = len(post_consume_cancel_events) > 0
+
+            if read_actually_succeeded:
+                sread = valid_succeeded_reads[0]
+                post_read_cancel_events = [
+                    ce for ce in post_consume_cancel_events if ce["seq"] > sread["call_seq"]
+                ]
+                post_read_cancel_verified = (
+                    len(post_read_cancel_events) > 0 and not bool(sread["cancelled_before_call"])
+                )
+                strictly_after_read_return = any(
+                    ce["seq"] > sread["return_seq"] for ce in post_read_cancel_events
+                )
+
+                if cancelled:
+                    if post_read_cancel_verified:
+                        # Category E2: Genuine cancellation independently observed AFTER verified A04 read
+                        independent_cancel_verified = True
+                        cancellation_order = (
+                            "POST_VERIFIED_READ_SUCCESS_AFTER_RETURN"
+                            if strictly_after_read_return
+                            else "POST_VERIFIED_READ_SUCCESS_DURING_READ"
+                        )
+                        phase = "POST_CONSUMPTION_READ_FAILURE"
+                        consumption_outcome = "CONSUMED_THEN_CANCELLED"
+                        if read_succeeded:
+                            self._channel_trusted = False
+                            self.integrity_violations.append(
+                                f"CALLBACK_CLAIMED_SUCCESS_DESPITE_CANCELLATION:decision={dec_key}"
+                            )
+                    else:
+                        # NC-03: Real A04 read succeeded, NO independent cancellation observed, yet callback claimed cancelled!
+                        phase = "SUCCESS"
+                        consumption_outcome = "CONSUMED_AND_READ_OK"
+                        self._channel_trusted = False
+                        self.integrity_violations.append(
+                            f"CALLBACK_CLAIMED_CANCELLED_WITHOUT_INDEPENDENT_CANCELLATION_EVIDENCE:decision={dec_key}"
+                        )
+                        self.integrity_violations.append(
+                            f"CALLBACK_CONTRADICTS_VERIFIED_A04_READ_SUCCESS:decision={dec_key}"
+                        )
+                elif read_succeeded:
+                    # Category A: Real A04 read succeeded & callback agrees
                     phase = "SUCCESS"
                     consumption_outcome = "CONSUMED_AND_READ_OK"
+                    if post_read_cancel_verified:
+                        independent_cancel_verified = True
+                        cancellation_order = (
+                            "POST_VERIFIED_READ_SUCCESS_AFTER_RETURN"
+                            if strictly_after_read_return
+                            else "POST_VERIFIED_READ_SUCCESS_DURING_READ"
+                        )
+                        self._channel_trusted = False
+                        self.integrity_violations.append(
+                            f"CALLBACK_CLAIMED_SUCCESS_DESPITE_INDEPENDENT_CANCELLATION:decision={dec_key}"
+                        )
+                else:
+                    # NC-01: Real A04 read succeeded, yet callback claimed read failure! NEVER relabel as read failure!
+                    phase = "SUCCESS"
+                    consumption_outcome = "CONSUMED_AND_READ_OK"
+                    self._channel_trusted = False
+                    self.integrity_violations.append(
+                        f"CALLBACK_CLAIMED_FAILURE_DESPITE_VERIFIED_A04_READ_SUCCESS:decision={dec_key}"
+                    )
+            else:
+                if post_consume_cancel_verified:
+                    # Category E1: Genuine post-consumption cancellation independently observed (before or during read)
+                    independent_cancel_verified = True
+                    cancellation_order = "POST_CONSUMPTION_PRE_OR_DURING_READ"
+                    phase = "POST_CONSUMPTION_READ_FAILURE"
+                    consumption_outcome = "CONSUMED_THEN_CANCELLED"
+                    if read_succeeded:
+                        self._channel_trusted = False
+                        self.integrity_violations.append(
+                            f"CALLBACK_CLAIMED_SUCCESS_DESPITE_CANCELLATION:decision={dec_key}"
+                        )
+                    elif not cancelled:
+                        self._channel_trusted = False
+                        self.integrity_violations.append(
+                            f"CALLBACK_OMITTED_INDEPENDENT_CANCELLATION:decision={dec_key}"
+                        )
+                elif cancelled:
+                    # Callback claimed cancellation after consumption WITHOUT independent cancellation evidence!
+                    phase = "UNVERIFIED_CANCELLATION_CLAIM"
+                    consumption_outcome = "UNVERIFIED_CANCELLATION_WITHOUT_INDEPENDENT_EVIDENCE"
+                    self._channel_trusted = False
+                    self.integrity_violations.append(
+                        f"CALLBACK_CLAIMED_CANCELLED_WITHOUT_INDEPENDENT_CANCELLATION_EVIDENCE:decision={dec_key}"
+                    )
+                elif read_actually_failed:
+                    # Category B: Genuine exception-backed A04 read failure
+                    phase = "POST_CONSUMPTION_READ_FAILURE"
+                    consumption_outcome = "CONSUMED_BUT_READ_FAILED"
+                    if read_succeeded:
+                        self._channel_trusted = False
+                        self.integrity_violations.append(
+                            f"CALLBACK_CLAIMED_SUCCESS_DESPITE_ACTUAL_READ_FAILURE:decision={dec_key}"
+                        )
                 elif len(read_calls) == 0:
-                    # R3-GPT-01 exact counterexample: controller debited, NO real A04 read occurred, callback claimed success!
+                    # Category C: Controller debited, ZERO authorized A04 read occurred!
                     phase = "UNVERIFIED_MISSING_REAL_READ"
                     consumption_outcome = "CONSUMED_WITHOUT_OBSERVED_A04_READ"
                     self._channel_trusted = False
-                    self.integrity_violations.append(
-                        f"CALLBACK_CLAIMED_SUCCESS_WITHOUT_REAL_A04_READ:decision={dec_key}"
-                    )
+                    if read_succeeded:
+                        # Original R3-GPT-01 counterexample
+                        self.integrity_violations.append(
+                            f"CALLBACK_CLAIMED_SUCCESS_WITHOUT_REAL_A04_READ:decision={dec_key}"
+                        )
+                    else:
+                        # NC-02 exact counterexample: no A04 read occurred, callback claimed failure!
+                        self.integrity_violations.append(
+                            f"CALLBACK_CLAIMED_FAILURE_WITHOUT_REAL_A04_READ:decision={dec_key}"
+                        )
                 else:
-                    # T02: actual A04 read failed/raised/corrupted, yet callback claimed success!
-                    phase = "POST_CONSUMPTION_READ_FAILURE"
-                    consumption_outcome = "CONSUMED_BUT_READ_FAILED"
+                    # Read call occurred, did NOT return valid slice(s), and did NOT exit via genuine exception (e.g. returned None)
+                    phase = "UNVERIFIED_READ_OUTCOME"
+                    consumption_outcome = "CONSUMED_WITH_UNVERIFIED_READ_RETURN"
                     self._channel_trusted = False
-                    self.integrity_violations.append(
-                        f"CALLBACK_CLAIMED_SUCCESS_DESPITE_ACTUAL_READ_FAILURE:decision={dec_key}"
-                    )
-            else:
-                phase = "POST_CONSUMPTION_READ_FAILURE"
-                consumption_outcome = "CONSUMED_BUT_READ_FAILED"
+                    if read_succeeded:
+                        self.integrity_violations.append(
+                            f"CALLBACK_CLAIMED_SUCCESS_DESPITE_ACTUAL_READ_FAILURE:decision={dec_key}"
+                        )
+                    else:
+                        self.integrity_violations.append(
+                            f"READ_RETURNED_WITHOUT_VALID_SLICE_OR_EXCEPTION:decision={dec_key}"
+                        )
         elif sd == 0 and rd == 0:
             consumption_attempted = len(calls) > 0
+            pre_consume_cancel_verified = len(cancel_events) > 0
             if len(valid_succeeded_reads) > 0:
                 phase = "ANOMALOUS_CONSUMPTION"
                 consumption_outcome = "UNBILLED_REAL_READ_WITHOUT_CONSUMPTION"
@@ -1682,10 +2113,27 @@ class IndependentBudgetControllerObserver:
                 self.integrity_violations.append(
                     f"CALLBACK_CLAIMED_SUCCESS_WITH_ZERO_CONSUMPTION:decision={dec_key}"
                 )
-            elif effective_cancelled:
+            elif pre_consume_cancel_verified:
+                # Category D: Pre-consumption cancellation independently verified
+                independent_cancel_verified = True
+                cancellation_order = "PRE_CONSUMPTION"
                 phase = "UNCONSUMED"
                 consumption_outcome = "CANCELLED_BEFORE_CONSUMPTION"
+                if not cancelled:
+                    self._channel_trusted = False
+                    self.integrity_violations.append(
+                        f"CALLBACK_OMITTED_INDEPENDENT_CANCELLATION:decision={dec_key}"
+                    )
+            elif cancelled:
+                # Bare cancelled=True before consumption WITHOUT independent cancellation evidence!
+                phase = "UNVERIFIED_CANCELLATION_CLAIM"
+                consumption_outcome = "UNVERIFIED_PRE_CONSUMPTION_CANCELLATION"
+                self._channel_trusted = False
+                self.integrity_violations.append(
+                    f"CALLBACK_CLAIMED_CANCELLED_WITHOUT_INDEPENDENT_CANCELLATION_EVIDENCE:decision={dec_key}"
+                )
             else:
+                # Category F: Genuine admission denial (or pre-consumption budget exhaustion with delta=0)
                 phase = "ADMISSION_DENIED"
                 consumption_outcome = (
                     "BUDGET_EXHAUSTED_BEFORE_CONSUMPTION" if len(calls) > 0 else "DENIED_BEFORE_CONSUMPTION"
@@ -1701,9 +2149,16 @@ class IndependentBudgetControllerObserver:
             "decision_id": dec_key,
             "authorized_read_calls_observed": len(read_calls),
             "read_verified_succeeded": read_actually_succeeded,
+            "read_failure_verified": read_actually_failed,
+            "exited_via_exception": bool(primary_read["exited_via_exception"]) if primary_read is not None else False,
             "callback_claimed_read_succeeded": bool(read_succeeded),
             "callback_claimed_cancelled": bool(cancelled),
-            "read_cancelled_observed": bool(any_read_cancelled),
+            "read_cancelled_observed": bool(any_read_cancelled or independent_cancel_verified),
+            "independent_cancellation_verified": independent_cancel_verified,
+            "cancellation_order": cancellation_order,
+            "observed_cancel_events_count": len(cancel_events),
+            "observed_cancel_sources": [ce["source"] for ce in cancel_events],
+            "admission_denial_observed": any(ae.get("decision") != "ALLOW" for ae in admission_events),
             "reader_class": primary_read["reader_class"] if primary_read is not None else None,
             "reader_object_id": primary_read["reader_object_id"] if primary_read is not None else None,
             "reader_task_id": primary_read["reader_task_id"] if primary_read is not None else None,
@@ -2106,6 +2561,7 @@ def create_production_budget_observer(
     *,
     session_max_age_sec: float = 300.0,
     context_manager: Any | None = None,
+    cancel_token: Any | None = None,
 ) -> IndependentBudgetControllerObserver:
     """Authoritative A05 production factory creating a fresh IndependentBudgetControllerObserver for one A01 task run.
 
@@ -2113,12 +2569,14 @@ def create_production_budget_observer(
     - satisfy A01 `IndependentBudgetObserverProtocol` (attach_controller, on_model_decision,
       on_retrieve_evidence_finished, finalize_observations);
     - run in `PRODUCTION_RUNTIME_LIFECYCLE` mode with `is_test_only_probe=False`;
-    - independently observe both A02 `consume_retrieve_evidence_step` and authorized A04
-      `ContextManager.retrieve_evidence` calls;
+    - independently observe A02 `consume_retrieve_evidence_step`, authorized A04
+      `ContextManager.retrieve_evidence` calls (with PEP 669 `PY_UNWIND` exception verification),
+      and authorized A01 `CooperativeCancellationToken` cancellation signals;
     - register a single-use A05-owned `CompletedBudgetObservationSession` upon `finalize_observations(...)`.
     """
     return IndependentBudgetControllerObserver(
         context_manager=context_manager,
+        cancel_token=cancel_token,
         is_test_only_probe=False,
         session_max_age_sec=session_max_age_sec,
     )

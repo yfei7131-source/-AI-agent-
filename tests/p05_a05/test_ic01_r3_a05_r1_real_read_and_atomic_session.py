@@ -566,8 +566,10 @@ class TestIC01R3A05R1RealReadAndAtomicSession(unittest.TestCase):
             obs = create_production_budget_observer(context_manager=cm)
             obs.attach_controller(task_id=task.task_id, controller=ctrl, resumed=False)
 
-            # 1) Pre-consumption cancellation -> UNCONSUMED (delta=0)
+            # 1) Pre-consumption cancellation -> UNCONSUMED (delta=0) with REAL CooperativeCancellationToken evidence
+            pre_cancel_tok = CooperativeCancellationToken()
             obs.on_model_decision(task_id=task.task_id, decision_id="d_pre_cancel", action="RETRIEVE_EVIDENCE", evidence_id=eid, operation="fetch_lines")
+            pre_cancel_tok.cancel("TASK_CANCELLED")
             obs.on_retrieve_evidence_finished(task_id=task.task_id, decision_id="d_pre_cancel", read_succeeded=False, cancelled=True, diagnostic_code="TASK_CANCELLED")
 
             # 2) Post-consumption cancellation during real A04 read -> POST_CONSUMPTION_READ_FAILURE (delta=1 preserved!)

@@ -1073,15 +1073,41 @@ def audit_non_m_reg_context_events(
                             f"CF07_BUDGET_CONSUMPTION_ATTEMPTED_DISAGREES_WITH_CONTROLLER:{dec_key}"
                         )
 
-                # R3-GPT-01: Every SUCCESS retrieval in live production session MUST match an independently verified A04 read!
+                # R3-GPT-01 & R3-R1-GPT-01: Cross-check verified A04 read success, verified A04 read failure,
+                # and verified independent cancellation in live production sessions!
                 if (
                     live_session_result is not None
                     and live_session_result["meta"].get("session_registered")
                     and live_session_result["meta"].get("session_mode") == SESSION_MODE_PRODUCTION_LIFECYCLE
                 ):
+                    obs_r = observed_reads_map.get(dec_key)
                     tr_phases_all = {r["outcome_phase"] for r in recs if r["outcome_phase"] is not None}
+                    tr_cons_outcomes = {
+                        str(r["consumption_outcome"])
+                        for r in recs
+                        if isinstance(r.get("consumption_outcome"), str) and r["consumption_outcome"]
+                    }
+                    tr_has_cancel_claim = any(
+                        (r["event_type"] == "state_transition" and r.get("state") == "CANCELLED")
+                        or (
+                            isinstance(r.get("consumption_outcome"), str)
+                            and "CANCELLED" in str(r["consumption_outcome"])
+                        )
+                        for r in recs
+                    )
+                    tr_has_read_fail_claim = any(
+                        r.get("outcome_phase") == "POST_CONSUMPTION_READ_FAILURE"
+                        and not (
+                            (r["event_type"] == "state_transition" and r.get("state") == "CANCELLED")
+                            or (
+                                isinstance(r.get("consumption_outcome"), str)
+                                and "CANCELLED" in str(r["consumption_outcome"])
+                            )
+                        )
+                        for r in recs
+                    )
+
                     if "SUCCESS" in tr_phases_all or any(r["event_type"] == "evidence_retrieval" for r in recs):
-                        obs_r = observed_reads_map.get(dec_key)
                         if not isinstance(obs_r, dict) or not obs_r.get("read_verified_succeeded"):
                             errors.append(f"CF07_BUDGET_SUCCESS_RETRIEVAL_MISSING_VERIFIED_A04_READ:{dec_key}")
                         else:
@@ -1115,6 +1141,29 @@ def audit_non_m_reg_context_events(
                                 errors.append(
                                     f"CF07_BUDGET_READ_BYTE_LENGTH_DISAGREES_WITH_TRACE:{dec_key}:trace={sum(tr_blens)}!=obs={obs_blen}"
                                 )
+                    if tr_has_read_fail_claim:
+                        if not isinstance(obs_r, dict) or not obs_r.get("read_failure_verified") or obs_r.get("read_verified_succeeded"):
+                            errors.append(
+                                f"CF07_BUDGET_FAILED_RETRIEVAL_MISSING_VERIFIED_A04_FAILURE:{dec_key}"
+                            )
+                    if tr_has_cancel_claim:
+                        if not isinstance(obs_r, dict) or not obs_r.get("independent_cancellation_verified"):
+                            errors.append(
+                                f"CF07_BUDGET_CANCELLED_RETRIEVAL_MISSING_INDEPENDENT_CANCELLATION:{dec_key}"
+                            )
+                    co_cons = co.get("consumption_outcome")
+                    if isinstance(co_cons, str) and co_cons:
+                        if co_cons == "CONSUMED_THEN_CANCELLED" and any(
+                            o in {"CONSUMED_BUT_READ_FAILED", "CONSUMED_THEN_READ_FAILED", "CONSUMED_AND_FAILED"}
+                            for o in tr_cons_outcomes
+                        ):
+                            errors.append(
+                                f"CF07_BUDGET_CONSUMPTION_OUTCOME_DISAGREES_WITH_CONTROLLER:{dec_key}:ctrl={co_cons!r},trace={sorted(tr_cons_outcomes)}"
+                            )
+                        elif co_cons == "CONSUMED_BUT_READ_FAILED" and any("CANCELLED" in o for o in tr_cons_outcomes):
+                            errors.append(
+                                f"CF07_BUDGET_CONSUMPTION_OUTCOME_DISAGREES_WITH_CONTROLLER:{dec_key}:ctrl={co_cons!r},trace={sorted(tr_cons_outcomes)}"
+                            )
 
             for cdec in sorted(set(ctrl_by_dec.keys()) - set(scoped_decision_records.keys())):
                 errors.append(f"CF07_BUDGET_CONTROLLER_DECISION_MISSING_IN_TRACE:{cdec}")
