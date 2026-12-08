@@ -1,0 +1,134 @@
+{
+  "project": "PROJECT Ω-Agent",
+  "date": "2026-12-08",
+  "status": "APPROVED_CENTRAL_REWORK",
+  "formal_progress_percent": 18,
+  "formal_stages_closed": 3,
+  "formal_stages_total": 10,
+  "p05_management_steps_completed": 1,
+  "p05_management_steps_total": 10,
+  "previous_candidate": {
+    "commit": "694de463d991ae564d678cf108ff3caf9d1fea28",
+    "tree": "daddffbaf18756de571cc1462b4dd0f313072f81",
+    "files": 835,
+    "parent": "2dc8b5d8b0ce4e798f54bfaf13f9a3c00af698bd",
+    "branch": "agy/p05-ic01-r3-a05-r1"
+  },
+  "formal_main": "9022974ca64fc44665825b83da9873fe45aa3fc3",
+  "decisions": {
+    "DEC-13": "Accept seven engineering deltas as controlled remediation candidate; REWORK; progress 18%.",
+    "DEC-14": "Close R3-GPT-02 scoped only; retain R3-GPT-01 and all integration gates.",
+    "DEC-15": "Register R3-R1-GPT-01 P0 and R3-R1-GPT-02 P2; retain three counterexamples and patch format defect.",
+    "DEC-16": "A05-R2 minimal read failure/cancellation authenticity and fail-closed remediation plus portable patch.",
+    "DEC-17": "A01 WAIT until independent A05-R2 acceptance and subsequent dispatch decision.",
+    "DEC-18": "Append central governance in independent candidate; PROMPT-QA-001 V1.0; auto ZIP and external SHA256."
+  },
+  "accepted_blobs": {
+    "src/omega_agent/verification/__init__.py": "70b27b3aaf45872382727540959e4d30ae884f19",
+    "src/omega_agent/verification/auditor.py": "2b1927f5d94091d7f35287085b385d3906f0a85e",
+    "src/omega_agent/verification/budget_observer.py": "21296d78b649eea77fee1aa6e4084693e0342e94",
+    "src/omega_agent/verification/constants.py": "e96779641d3551f9fde9c3431bfe70c48a5a5940",
+    "src/omega_agent/verification/trace_audit.py": "7c2007e720c63dd3556bf6df2fe1db59a6f0f005",
+    "tests/p05_a05/test_ic01_r3_a05_r1_real_read_and_atomic_session.py": "686adef6c22e3556dc7f8a9180af1c331711e167",
+    "tests/p05_a05/test_ic01_r3_observer_abi_and_official_live.py": "4002060981b5d7ae3b2560648e36d06c2417d936"
+  },
+  "historical_central_evidence": {
+    "zip_sha256": "54311b3336ccc5da9ba0c5880a6ff01280d4efb38ae4e496590be7c5088303b8",
+    "central_evidence_zip_sha256": "39fea5b5fb340a28b21168436a13e56f0d2d494898616938818f935978d62a14",
+    "zip_files": 27,
+    "index_verified": 25,
+    "sha256_verified": 26,
+    "bundle_restore": "PASS",
+    "git_fsck": "PASS",
+    "linux_python": "3.13.5",
+    "A05": {
+      "pass": 87,
+      "total": 87
+    },
+    "A04": {
+      "pass": 48,
+      "total": 48
+    },
+    "A01_special": {
+      "pass": 3,
+      "total": 6,
+      "pending": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION"
+    },
+    "total": {
+      "pass": 138,
+      "total": 141
+    },
+    "additional_counterexamples_not_in_total": 3,
+    "windows_executor": {
+      "pass": 85,
+      "skip": 2
+    },
+    "wsl2_executor": {
+      "pass": 87,
+      "skip": 0
+    },
+    "original_missing_read": "Fixed original repro only",
+    "atomic_consumption": "Original repro fixed; eight-thread single official success",
+    "patch": "CRLF 234146 bytes; LF 230262 bytes; normalized exact Git diff; direct CRLF git apply --check failed; LF rebuilt identical tree"
+  },
+  "defects": [
+    {
+      "id": "R3-GPT-01",
+      "status": "REWORK",
+      "priority": "P0"
+    },
+    {
+      "id": "R3-GPT-02",
+      "status": "CLOSED_SCOPED",
+      "priority": "P1"
+    },
+    {
+      "id": "R3-R1-GPT-01",
+      "status": "OPEN",
+      "priority": "P0",
+      "counterexamples": [
+        {
+          "id": "NC-01",
+          "scenario": "success_claim_failure",
+          "actual_bytes": 10,
+          "official": true,
+          "valid": true,
+          "errors": []
+        },
+        {
+          "id": "NC-02",
+          "scenario": "no_read_claim_failure",
+          "actual_bytes": null,
+          "official": true,
+          "valid": true,
+          "errors": []
+        },
+        {
+          "id": "NC-03",
+          "scenario": "success_claim_cancel",
+          "actual_bytes": 10,
+          "observed_cancel": false,
+          "official": true,
+          "valid": true,
+          "errors": []
+        }
+      ]
+    },
+    {
+      "id": "R3-R1-GPT-02",
+      "status": "OPEN",
+      "priority": "P2",
+      "detail": "CRLF patch direct Linux application fails"
+    }
+  ],
+  "scope_limit": "Budget audit subcriterion only; no full 18-interface bypass or live LLM success demonstrated. Historical evidence not rerun during governance sync.",
+  "schedule": {
+    "A01": "WAIT",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "FIXED/PASS_SCOPED",
+    "A05": "AUTHORIZED_NOT_YET_USER_SUBMITTED",
+    "next_work_package": "P05-IC01-R3-A05-R2"
+  },
+  "inherit": "All previous governance records, D001-D015, PROMPT-QA-001 V1.0, residual gates and earlier defects unchanged. No main merge, no A01 wave2 candidate."
+}
