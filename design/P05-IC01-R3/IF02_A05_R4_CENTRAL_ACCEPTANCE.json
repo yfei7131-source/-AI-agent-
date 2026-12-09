@@ -1,0 +1,186 @@
+{
+  "schema": "omega-agent.central-acceptance.IF02-A05-R4.v1",
+  "date": "2026-12-09",
+  "task": "P05-IC01-R3-IF02-A05-R4",
+  "central_verdict": "REWORK",
+  "executor_verdict": "PASS_SCOPED",
+  "formal_progress_percent": 18,
+  "formal_stages": "3/10",
+  "p05_management": "1/10",
+  "current_step": "08",
+  "fixed_parent": {
+    "commit": "bbd4b2cc9c8dbe7a1a5c104eeb7f5b4be2895931",
+    "tree": "fa14f5fec120cc0b981613fcab9e8c8d546a9d4f",
+    "offline_files": 848
+  },
+  "accepted_candidate": {
+    "commit": "4a0e786de1490eb991888ee779137b9ddce3b853",
+    "tree": "1fa3f373f5a79b0ed338a60c3052d0ec789e0ca4",
+    "branch": "agy/p05-ic01-r3-if02-a05-r4",
+    "offline_files": 849,
+    "added_lines": 603,
+    "deleted_lines": 63,
+    "blobs": {
+      "src/omega_agent/verification/budget_observer.py": "59fc08bdcd0a1f193b4d21f59c545d7be7323574",
+      "src/omega_agent/verification/trace_audit.py": "047dc6d0b65062569b2c06e3d8748e4e03f7f5c5",
+      "tests/p05_a05/test_ic01_r3_a05_r2_failure_cancel_authenticity.py": "4255b7e735750fd08bf2506983e03ce82957287b",
+      "tests/p05_a05/test_ic01_r3_if02_a05_r4_trusted_evidence_contract.py": "5b248b8a618e918b0dc8318d37367770c98686b4",
+      "tests/p05_a05/test_ic01_r3_observer_abi_and_official_live.py": "245a319d62479077d8d498e7feb2fcdd2e7807a9"
+    }
+  },
+  "delivery": {
+    "zip": "OMEGA_AGENT_P05_IC01_R3_IF02_A05_R4.zip",
+    "computed_sha256": "c2b00c9c820f572c98e8138f723d4cb3481c5773b70260e24e39e775c93b8916",
+    "independent_expected_sha256": null,
+    "files": 29,
+    "crc": "PASS",
+    "file_index": "27/27",
+    "internal_sha256": "28/28",
+    "bundle": "PASS",
+    "patch_tree": "PASS",
+    "central_evidence_zip": "OMEGA_AGENT_IF02_A05_R4_CENTRAL_EVIDENCE.zip",
+    "central_evidence_sha256": "fcfbb36999cb29517d1dc96c6f121990645c0e87c5911dde5da412f2dca9c4ac",
+    "central_evidence_files": 12,
+    "central_evidence_manifest": "11/11",
+    "central_evidence_crc": "PASS",
+    "central_evidence_zip_uploaded_to_repo": false,
+    "logs_sha256": {
+      "base_nc3.log": "272c2d4a162a285de2c6277f4d1dfc3af43dcacf708d7374b6d9eeb859dbe2c6",
+      "repo_nc1.log": "c26121d0d80dd2c4b41d1ea4e9ed2a5ee9a64aa89961a830fcf5fc9d20875555",
+      "repo_nc2.log": "f64d461a027cbf547ff0e785ad650bf653010e7faa145c8532f2e1b097438271",
+      "repo_nc3.log": "1ff3dd8a990d36fbc9314b5dd65c63757c7765b5bab667f983493c14577c4abe",
+      "central_pytest.log": "ee72d3e85c4546e79f5231c5c61aaa49d6197031d7b3bafe1730878eb54daee1",
+      "central_a01.log": "137e3254593d6f3f6a8e95285fffe38b595a178eefd5d83bb652e8bba95a2575",
+      "central_probe.log": "d22f74d6e14d18b9eb728e6460a92b32d7c52853c033ce685f99fbc43b01b083",
+      "central_probe2.log": "cbd9edbf6e5b9e4f40cb5a247ff018e24f9eb7c58d59b8dce106074049a16dc5",
+      "CENTRAL_RUN_CONTEXT.json": "7ca15e2f68819bca7fd3ecb278034b827cd5dc250fb71b9d7487b43b65672796"
+    }
+  },
+  "tests": {
+    "central_environment": "Linux Python 3.13.5",
+    "a05": "102/102",
+    "a04": "48/48",
+    "a01": "3/6",
+    "total": "153/156",
+    "pass_rate": 98.08,
+    "subtests": 34,
+    "failures": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION (3 historical PENDING_PEER)",
+    "executor_windows_a05": "100 pass 2 skip",
+    "executor_wsl2_a05": "102/102",
+    "executor_wsl2_a04": "48/48",
+    "executor_wsl2_a01": "3/6",
+    "full_p05": "NOT_RUN",
+    "layer2": "BLOCKED",
+    "new_probes_not_counted_as_tests": true,
+    "rerun_during_governance": false
+  },
+  "protections": {
+    "historical_main": "719/719",
+    "unchanged_parent": "844/844",
+    "changed_blob": "5/5",
+    "public_protocol": "3/3",
+    "key_frozen_blobs": "8/8",
+    "original_repros": "3/3",
+    "peer_production": "UNCHANGED",
+    "unauthorized_deletions": 0
+  },
+  "originals": {
+    "NC01_06": "CLOSED_SCOPED",
+    "NC07_10": "CLOSED_SCOPED per DEC-39; pre-fix 4/4 false official PASS reproduced; post-fix 10/10 original negatives reject",
+    "overall_P0": "REWORK; no joint closure",
+    "R3_GPT_02": "CLOSED_SCOPED",
+    "R3_R1_GPT_02": "CLOSED_SCOPED"
+  },
+  "defects": [
+    {
+      "id": "IF02-GPT-01",
+      "severity": "P0",
+      "status": "OPEN",
+      "nc": "NC-11",
+      "description": "CM replacement accepts resumed flag and same task id despite different task contract and no actual WAL restore",
+      "actual": {
+        "same_task": true,
+        "contract_equal": false,
+        "old_max": 10,
+        "new_max": 20,
+        "actual_wal_restore": false,
+        "official": true,
+        "valid": true
+      },
+      "source": "budget_observer.py:1128-1169"
+    },
+    {
+      "id": "IF02-GPT-02",
+      "severity": "P1",
+      "status": "OPEN",
+      "nc": "NC-12",
+      "description": "two actual DENY calls for different request identities with same reason accepted without unique occurrence association",
+      "actual": {
+        "mode": "duplicate_denial",
+        "reasons": [
+          "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED",
+          "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED"
+        ],
+        "official": true,
+        "valid": true
+      }
+    },
+    {
+      "id": "IF02-GPT-03",
+      "severity": "P0",
+      "status": "OPEN",
+      "nc": "NC-13",
+      "description": "explicit E1 accepts real CM without prior authoritative binding",
+      "actual": {
+        "mode": "unbound_cm",
+        "official": true,
+        "valid": true
+      },
+      "source": "budget_observer.py:1514-1548"
+    },
+    {
+      "id": "IF02-GPT-04",
+      "severity": "P2",
+      "status": "OPEN",
+      "description": "README and test comments mislabel NC07-10; manual counter/segment reconstruction not full WAL recovery proof"
+    }
+  ],
+  "new_repro_files": [
+    {
+      "path": "design/P05-IC01-R3/IF02_A05_R4_CENTRAL_REPRO_WAL.py",
+      "blob": "ec149e1d7460966a3ea1e5954b18896797f87392",
+      "sha256": "4626144e0ca881d02473c3323917b6c121c6f0e97f0e7600c3cc4209532d1126",
+      "cases": [
+        "NC-11"
+      ]
+    },
+    {
+      "path": "design/P05-IC01-R3/IF02_A05_R4_CENTRAL_REPRO_ADMISSION.py",
+      "blob": "17b7901134376aa796cfb01fbef3d51cc10c354a",
+      "sha256": "732fdfd354a5bbf512b7a28e14516cd9d542cd6aad0becaab6343c92b067f8ed",
+      "cases": [
+        "NC-12",
+        "NC-13"
+      ]
+    }
+  ],
+  "decisions": {
+    "DEC-38": "Accept five effective increments and offline counts; REWORK; 18%.",
+    "DEC-39": "Close NC07–10 originals scoped; inherit NC01–06 and all overarching P0/joint gates.",
+    "DEC-40": "Register IF02-GPT-01/03 P0, 02 P1, 04 P2 and NC11–13.",
+    "DEC-41": "A05-R5 minimal E1, unique admission, WAL authority/contract and report numbering repair only. BLOCKED if real authority unavailable; no peer edits or repeated research.",
+    "DEC-42": "A01 limited wiring and formal integration WAIT; after local R5 admission propose separately approved minimum wiring; no demand that A05 independently prove full Runtime recovery.",
+    "DEC-43": "Append independent governance on R4, preserve main and existing candidate; frozen PROMPT-QA, automatic ZIP/external hash/offline verification."
+  },
+  "inherited": "DEC-01–37, all historical gates and defects including R3-R3-GPT-01/02, IF01-GPT-01–04, CF-05–08, HIST-01/02, GOV-01, UP-01/02, D001–015; no automatic expansion of closure.",
+  "next": "DEC-44",
+  "schedule": {
+    "A01_limited": "WAIT",
+    "A01_formal": "WAIT",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED/FIXED",
+    "A05_R5": "AUTHORIZED; dispatch after fixed governance verification"
+  },
+  "main": "9022974ca64fc44665825b83da9873fe45aa3fc3"
+}
