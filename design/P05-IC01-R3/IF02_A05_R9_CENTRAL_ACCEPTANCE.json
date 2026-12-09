@@ -1,0 +1,148 @@
+{
+  "schema": "OMEGA_AGENT_CENTRAL_ACCEPTANCE",
+  "task": "P05-IC01-R3-IF02-A05-R9",
+  "date": "2026-12-10",
+  "status": "REWORK_SCOPED_VALID_RESULTS_RETAINED",
+  "approval": "DEC-70—75",
+  "formal_progress_percent": 18,
+  "formal_stages": "3/10",
+  "p05_steps": "1/10",
+  "candidate": "c4d0e6f42587f59799cd1a02d4b628b77ddbbc3f",
+  "tree": "7b908f5a3872c1a489c0c29f4a2ffa62dc85d725",
+  "parent": "4ace7f54829195175337357953252ab1ea29c0f9",
+  "parent_tree": "acea9225e979ddc61e478627da91623a4eeb53c9",
+  "offline_files": {
+    "parent": 871,
+    "candidate": 872
+  },
+  "remote_files": {
+    "parent": 871,
+    "candidate": 872
+  },
+  "delta": {
+    "modified": 1,
+    "added": 1,
+    "deleted": 0,
+    "insertions": 1070,
+    "deletions": 2,
+    "blobs": {
+      "src/omega_agent/verification/budget_observer.py": "e207d6a8ac5f47c1972ff5f44ed51f852a0efdc0",
+      "tests/p05_a05/test_ic01_r3_if02_a05_r9_retired_authority_uniqueness.py": "72d2b8ca90bf87ea1592edf2226209c571c4cc17"
+    }
+  },
+  "central_tests": {
+    "environment": "Linux CPython 3.13.5",
+    "A05": [
+      128,
+      128
+    ],
+    "A04": [
+      48,
+      48
+    ],
+    "A01": [
+      3,
+      6
+    ],
+    "total": [
+      179,
+      182
+    ],
+    "skip": 0,
+    "known_failure": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION",
+    "new_failures": 0
+  },
+  "delivery": {
+    "zip": "OMEGA_AGENT_P05_IC01_R3_IF02_A05_R9.zip",
+    "members": 39,
+    "crc": "PASS",
+    "index": "37/37",
+    "sha256sums": "38/38",
+    "computed_sha256": "6d8751c53649b0c67ec4c9bc334604c291436da00aa20849cb531f2fdda39dcb",
+    "expected_external_sha256": null,
+    "IF02_R5_GPT_03": "PARTIAL_CLOSED_SCOPED; external expected SHA256 OPEN",
+    "bundle": "PASS",
+    "fsck": "PASS",
+    "patch_tree": "PASS",
+    "unchanged_parent": "870/870",
+    "unchanged_main": "719/719"
+  },
+  "original_repros": {
+    "NC01_19": "CLOSED_SCOPED",
+    "correct_rejections": 19,
+    "active_only": "OFFICIAL_LIVE",
+    "NC19": {
+      "actual_consumptions": 2,
+      "official": false,
+      "valid": false,
+      "trusted": false,
+      "scope": "detection and certification only, not physical prevention"
+    },
+    "report_consistency": "CLOSED_SCOPED",
+    "approved_closed": 19,
+    "total_registered": 20,
+    "closure_percent": 95
+  },
+  "new_defect": {
+    "id": "IF02-R9-GPT-01",
+    "severity": "P1",
+    "status": "PENDING_PEER",
+    "repro": "NC-20",
+    "file": "IF02_A05_R9_CENTRAL_REPRO_LATE_AUTHORITY.py",
+    "blob": "99ba424518368bcb2d133dd03266f028a6799a9f",
+    "sha256": "56965b8591f956ac757939a6158ab350181a12da07d3f123734afd26baf94595",
+    "bytes": 3521,
+    "mode": "late_precheck",
+    "precheck_granted_sec": 30,
+    "official": true,
+    "valid": true,
+    "trusted": true,
+    "actual_retry_consumptions": 1,
+    "after_finalize_before_audit": true,
+    "reproduced_on_parent": true,
+    "actual_tool_dispatch_not_proven": true,
+    "escalation": "Re-evaluate P0 if real Runtime illegal dispatch or budget safety bypass proven",
+    "candidate_controls": {
+      "active_only": true,
+      "live_precheck": false,
+      "late_retry": false,
+      "late_precheck": true
+    }
+  },
+  "evidence": {
+    "zip": "OMEGA_AGENT_IF02_A05_R9_CENTRAL_EVIDENCE.zip",
+    "sha256": "2c207ef4a63412ca93c4dee62440f979608fdaeb5e0482c61aeef8c9088b364c",
+    "members": 50,
+    "internal": "49/49",
+    "archive_uploaded": false,
+    "raw_member_sha256": {
+      "CENTRAL_RESULT.json": "c97ed22a81a44d07d668013e52e572beb78481bb8b20e757a908e629c1b19762",
+      "integrity.json": "9e875787d52b3ab8709b5c1bbc251cbea5d584d40a863b42146e100831495e21",
+      "coverage.json": "c9cd6524bb02ff22a0f195c62ddba6afb47f327033045318971c85323e8103ee",
+      "logs/central_late_authority.log": "f1ba044d92b9d8ba2a6bf689b24dda2db77a7874b18ff9cced9063e88696ec62",
+      "logs/parent_late_authority.log": "3971029d419f42b2d3c4efd1b15e8818126ed36d05b2548c44b9018a84e1ce2b"
+    }
+  },
+  "decisions": {
+    "DEC-70": "Accept fixed R9 scoped engineering results, preserve REWORK_SCOPED and 18%.",
+    "DEC-71": "Close NC-19 original scope and report consistency; external expected SHA256 remains OPEN.",
+    "DEC-72": "Register NC-20 P1/PENDING_PEER; preserve original probe; re-evaluate severity on real Runtime evidence.",
+    "DEC-73": "Conditionally authorize only A01 minimal lifecycle and official audit wiring; A02/A03/A04, public ABI fixed; A02-required revocation BLOCKED pending separate approval.",
+    "DEC-74": "No A05-R10; formal Runtime integration, second joint candidate and PERF-R1 WAIT; all resource and quality gates remain.",
+    "DEC-75": "Append governance files on fixed R9 candidate, verify protections and dispatch only approved work under PROMPT-QA-001 V1.0."
+  },
+  "schedule": {
+    "A01": "CONDITIONAL_AUTHORIZED_MINIMAL_INTERNAL_WIRING",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED_FIXED",
+    "A05": "R9_SCOPED_ACCEPTED_FIXED",
+    "A05_R10": "NOT_AUTHORIZED",
+    "formal_integration": "WAIT",
+    "second_joint_candidate": "WAIT",
+    "PERF_R0": "CONDITIONAL",
+    "PERF_R1": "WAIT",
+    "next_decision": "DEC-76"
+  },
+  "gate_inheritance": "All DEC-01—69, D001—D015, IF02 contracts, residual gates and PROMPT-QA-001 unchanged. Original central result retained verbatim in evidence ZIP; no full historical retest."
+}
