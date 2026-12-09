@@ -1,0 +1,206 @@
+{
+  "schema": "OMEGA_AGENT_CENTRAL_ACCEPTANCE_V1",
+  "date": "2026-12-09",
+  "work_package": "P05-IC01-R3-IF02-A05-R5",
+  "candidate": "fe03e8a53742586f10a8ca7d60723428fc6bf0b3",
+  "candidate_tree": "09c041862b16921228042b4909e87a9db5b578a2",
+  "parent": "fe29b328362cb63a6d1b1b7926213a551697712d",
+  "parent_tree": "013171f1b6040a6a5b9537b2f3787a9f8b5d0c20",
+  "parent_files_offline": 853,
+  "candidate_files_offline": 854,
+  "verdict": "REWORK",
+  "executor_verdict": "PASS_SCOPED_CANDIDATE",
+  "formal_progress_pct": 18,
+  "formal_stages_closed": 3,
+  "p05_steps_closed": 1,
+  "approved_decisions": [
+    [
+      "DEC-44",
+      "Accept R5 scoped evidence and 5 file deltas; preserve REWORK and 18%."
+    ],
+    [
+      "DEC-45",
+      "Close NC-11..13 scoped; IF02-GPT-02/03/04 scoped; IF02-GPT-01 only original NC-11, preserve full contract/recovery gates."
+    ],
+    [
+      "DEC-46",
+      "Register NC-14/15 and IF02-R5-GPT-01/02 P0; register delivery deviation P2 as IF02-R5-GPT-03."
+    ],
+    [
+      "DEC-47",
+      "Authorize A05-R6 only for effective budget/controller contract consistency, CM snapshot drift and required final audit guards; preserve same-contract segment control."
+    ],
+    [
+      "DEC-48",
+      "A01 limited wiring and formal integration WAIT; no wave2 until approval and technical gates."
+    ],
+    [
+      "DEC-49",
+      "Sync append-only governance, fixed contract, original probe and evidence hashes; no main merge; PROMPT-QA and ZIP required."
+    ],
+    [
+      "DEC-50",
+      "Approve independent P05-PERF-100X-R0 read-only research; no production code change, no added resources or weakened capability/quality/stability/security/maintainability. 100x is research objective, not achieved."
+    ]
+  ],
+  "next_decision": "DEC-51",
+  "historical_central_tests": {
+    "linux_python": "3.13.5",
+    "passed": 158,
+    "failed": 3,
+    "skipped": 0,
+    "a05": "107/107",
+    "a04": "48/48",
+    "a01": "3/6",
+    "subtests_passed_separate": 34,
+    "known_failure": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION",
+    "state": "PENDING_PEER",
+    "elapsed_seconds": 15.43
+  },
+  "accepted_delta": {
+    "files": 5,
+    "insertions": 634,
+    "deletions": 72,
+    "production_files": 1,
+    "test_files": 4,
+    "blobs": {
+      "src/omega_agent/verification/budget_observer.py": "8b2547d466410ad7bfa05b1e902d5d4cc41a3a2b",
+      "tests/p05_a05/test_ic01_r3_a05_r1_real_read_and_atomic_session.py": "0b374e0337464b309602e915252be672a1f12023",
+      "tests/p05_a05/test_ic01_r3_if02_a05_r4_trusted_evidence_contract.py": "887f10c8f4303f83cfb4af3e4fb14b73f5030d08",
+      "tests/p05_a05/test_ic01_r3_if02_a05_r5_wal_authority_and_unique_admission.py": "a7a8a5f0f516134c501defe39ed419dfef870cf1",
+      "tests/p05_a05/test_ic01_r3_observer_abi_and_official_live.py": "8e72d800b5dc9e9abbcf7ad0de2ed0b27a02f068"
+    }
+  },
+  "historical_protection": {
+    "main_files": "719/719",
+    "unchanged_parent_files": "849/849",
+    "public_types_protocols": "3/3",
+    "prior_original_probes": "5/5",
+    "delivery_protected_blobs": "11/11",
+    "unauthorized_deletes": 0
+  },
+  "counterexamples": {
+    "closed_scoped": [
+      "NC-01",
+      "NC-02",
+      "NC-03",
+      "NC-04",
+      "NC-05",
+      "NC-06",
+      "NC-07",
+      "NC-08",
+      "NC-09",
+      "NC-10",
+      "NC-11",
+      "NC-12",
+      "NC-13"
+    ],
+    "open": [
+      "NC-14",
+      "NC-15"
+    ],
+    "scoped_ratio": "13/15 = 86.67%; not formal progress",
+    "new_probe": "IF02_A05_R5_CENTRAL_REPRO_CONTRACT.py",
+    "new_probe_blob": "a4a4bf3b921a4fd6187164be1d2a72734ae2e658",
+    "new_probe_sha256": "4bbf01a898c820f382c22f9abb6fb0d2ee43d34a849c54f75e9a55feafd1304d",
+    "results": [
+      {
+        "id": "NC-14",
+        "mode": "controller_contract_mismatch",
+        "old_contract_max": 10,
+        "current_contract_max": 10,
+        "old_controller_max": 10,
+        "new_controller_max": 20,
+        "actual_steps": 11,
+        "actual_retrievals": 11,
+        "official": true,
+        "valid": true,
+        "channel_trusted": true,
+        "errors": [],
+        "violations": []
+      },
+      {
+        "id": "NC-15",
+        "mode": "same_cm_contract_drift",
+        "old_contract_max": 10,
+        "current_contract_max": 20,
+        "old_controller_max": 10,
+        "new_controller_max": 10,
+        "actual_steps": 2,
+        "actual_retrievals": 2,
+        "official": true,
+        "valid": true,
+        "channel_trusted": true,
+        "errors": [],
+        "violations": []
+      },
+      {
+        "mode": "same_contract_control",
+        "old_contract_max": 10,
+        "current_contract_max": 10,
+        "old_controller_max": 10,
+        "new_controller_max": 10,
+        "actual_steps": 2,
+        "official": true,
+        "valid": true
+      }
+    ]
+  },
+  "new_defects": [
+    {
+      "id": "IF02-R5-GPT-01",
+      "priority": "P0",
+      "state": "OPEN",
+      "counterexample": "NC-14",
+      "scope": "Effective controller budget vs trusted task contract"
+    },
+    {
+      "id": "IF02-R5-GPT-02",
+      "priority": "P0",
+      "state": "OPEN",
+      "counterexample": "NC-15",
+      "scope": "Same CM mutable contract drift in direct retrieval"
+    },
+    {
+      "id": "IF02-R5-GPT-03",
+      "priority": "P2",
+      "state": "OPEN",
+      "scope": "Missing canonical README.md, ACCEPTANCE_RESULT.json and independent expected external SHA256; correct at next delivery, no separate window"
+    }
+  ],
+  "evidence": {
+    "engineering_zip": {
+      "sha256": "518c2e9bf583db6511e4368eafc9e41f9ec22bc0b8ac1b7a60861be12aa53145",
+      "files": 26,
+      "internal": "25/25",
+      "expected_external_sha256": null
+    },
+    "central_zip": {
+      "sha256": "c58b5356cb29b316bf0946333505670659eac53ecd7c7d797016af06a317fb17",
+      "files": 10,
+      "internal": "9/9",
+      "central_tests_log": "5e926d1bada5445c361aa80ef54f948fbd3ae2f10a9290b68c8ba5803f74c8ed",
+      "base_repros_log": "954edbd5fcd746b361ac3d301933ba0e24971095df66268d2facaac14896810f",
+      "repo_repros_log": "bbdb953a8169a879447168af204e764c13eb89f7863a06e248d9f61eb4378716",
+      "fixed_helpers_repros_log": "5440232d7f58bb5145370fa941bc28fcc971f741e1e9b0226e4739ef499649a2",
+      "probe_logs": "b00a4f0ca7a58751bd6a98c9dd0d1c6ea4f0df04eb799e7a11c3a8f47e5b2f24",
+      "run_context": "d045fba3a2adc88fe8e1ed00cdf3348a2ca1fd7421d0b6516dd5217680a3ba5c"
+    },
+    "perf_zip": {
+      "sha256": "6ef847bfdaf5be61f28c2da6e6b49e739bf8ffb083f0c544d8ea1436e60b4f60",
+      "files": 13,
+      "internal": "12/12"
+    },
+    "current_sync_recheck": "All three CRC and SHA256 manifests verified, offline bundle fsck and file counts verified. No test or benchmark rerun during governance. Entire evidence ZIPs not uploaded."
+  },
+  "limits": "Direct component probes, not full Runtime WAL or real LLM; all historical gates including NC-01..13, CF-07/08, true recovery authority and frozen public ABI retained. R5 genuine recovery PENDING_PEER. Historical helpers protected. No new engineering results implied by governance.",
+  "schedule": {
+    "a05": "R6 authorized; pending manual dispatch",
+    "a01": "WAIT",
+    "a02": "FIXED",
+    "a03": "FIXED",
+    "a04": "PASS_SCOPED/FIXED",
+    "perf": "R0 approved read-only separate worktree; resource-exclusive measured runs, R6 priority; no production write"
+  },
+  "prompt_qa_blob": "ed920567b88c50a7a543ec37509189fb7f275e49"
+}
