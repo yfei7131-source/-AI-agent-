@@ -328,6 +328,21 @@ def _is_a02_policy_unset_sentinel(obj: Any) -> bool:
     return unset_sentinel is not None and obj is unset_sentinel
 
 
+def _snapshot_task_contract(cm: Any) -> tuple[bytes, str] | None:
+    """Capture immutable canonical JSON snapshot + SHA-256 of an A04 ContextManager's TaskContract (IF02-GPT-01)."""
+    tc = getattr(cm, "task_contract", None)
+    if tc is None or not callable(getattr(tc, "to_dict", None)):
+        return None
+    try:
+        raw_dict = tc.to_dict()
+    except Exception:
+        return None
+    if not isinstance(raw_dict, dict):
+        return None
+    raw_bytes = _canonical_json_bytes_local(raw_dict)
+    return raw_bytes, hashlib.sha256(raw_bytes).hexdigest()
+
+
 def _register_token_task_ownership(token: Any, task_id: str) -> str | None:
     """Bind live CooperativeCancellationToken object to task_id; return error string if already owned by a different task."""
     tid = id(token)
@@ -1043,12 +1058,21 @@ class IndependentBudgetControllerObserver:
             self._prebound_controller = controller
 
         self._bound_context_manager: Any | None = None
+        self._bound_cm_contract_snapshot: bytes | None = None
+        self._bound_cm_contract_sha256: str | None = None
+        self._pending_recovery_authority: dict[str, Any] | None = None
         if context_manager is not None:
             if not _is_authorized_a04_context_manager(context_manager):
                 raise TypeError(
                     "context_manager must be a real A04 omega_agent.context.manager.ContextManager instance"
                 )
+            cm_snap = _snapshot_task_contract(context_manager)
+            if cm_snap is None:
+                raise TypeError(
+                    "context_manager.task_contract must provide an immutable canonical to_dict() snapshot"
+                )
             self._bound_context_manager = context_manager
+            self._bound_cm_contract_snapshot, self._bound_cm_contract_sha256 = cm_snap
 
         # IF02 Section 2: Explicit 3-state token authority (UNBOUND / LOCKED_TOKEN / LOCKED_NONE)
         self._bound_cancel_token: Any | None = None
@@ -1126,7 +1150,7 @@ class IndependentBudgetControllerObserver:
         self._completed_session: CompletedBudgetObservationSession | None = None
 
     def bind_context_manager(self, *, context_manager: Any, resumed: bool = False) -> None:
-        """Bind real A04 ContextManager object (`is` identity), supporting coordinated WAL resume rebinding (IF02 Sec 5)."""
+        """Bind real A04 ContextManager object (`is` identity) with immutable TaskContract snapshot & WAL recovery authority (IF02-GPT-01)."""
         if self._finalized or self._aborted:
             raise RuntimeError("Cannot bind context_manager to finalized or aborted observer")
         if not _is_authorized_a04_context_manager(context_manager):
@@ -1136,6 +1160,13 @@ class IndependentBudgetControllerObserver:
             )
             raise TypeError(
                 "context_manager must be a real A04 omega_agent.context.manager.ContextManager instance"
+            )
+        new_snap = _snapshot_task_contract(context_manager)
+        if new_snap is None:
+            self._channel_trusted = False
+            self.integrity_violations.append("CONTEXT_MANAGER_MISSING_TASK_CONTRACT_SNAPSHOT")
+            raise TypeError(
+                "context_manager.task_contract must provide an immutable canonical to_dict() snapshot"
             )
         cm_task_id = getattr(getattr(context_manager, "task_contract", None), "task_id", None)
         if self.task_id is not None and cm_task_id != self.task_id:
@@ -1150,21 +1181,58 @@ class IndependentBudgetControllerObserver:
             self._channel_trusted = False
             self.integrity_violations.append("CONTEXT_MANAGER_REBIND_DURING_OPEN_DECISION_OR_CALL")
             raise RuntimeError("OBSERVER_CONTEXT_MANAGER_REBIND_DURING_OPEN_DECISION_OR_CALL")
-        if self._bound_context_manager is not None and context_manager is not self._bound_context_manager:
+        if self._bound_context_manager is not None:
+            if context_manager is self._bound_context_manager:
+                if self._bound_cm_contract_snapshot is None or new_snap[0] != self._bound_cm_contract_snapshot:
+                    self._channel_trusted = False
+                    self.integrity_violations.append(
+                        f"CONTEXT_MANAGER_TASK_CONTRACT_SNAPSHOT_MISMATCH:"
+                        f"expected_sha256={self._bound_cm_contract_sha256},got_sha256={new_snap[1]}"
+                    )
+                    raise RuntimeError("OBSERVER_CONTEXT_MANAGER_TASK_CONTRACT_SNAPSHOT_MISMATCH")
+                return
             if not (resumed and self._resumed_seen):
                 self._channel_trusted = False
                 self.integrity_violations.append("UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
                 raise RuntimeError("OBSERVER_UNEXPECTED_CONTEXT_MANAGER_REPLACEMENT")
+            if self._bound_cm_contract_snapshot is None or new_snap[0] != self._bound_cm_contract_snapshot:
+                self._channel_trusted = False
+                self.integrity_violations.append(
+                    f"CONTEXT_MANAGER_TASK_CONTRACT_SNAPSHOT_MISMATCH:"
+                    f"expected_sha256={self._bound_cm_contract_sha256},got_sha256={new_snap[1]}"
+                )
+                raise RuntimeError("OBSERVER_CONTEXT_MANAGER_TASK_CONTRACT_SNAPSHOT_MISMATCH")
+            # IF02-GPT-01 (NC-11): ContextManager replacement requires a single-use, independently observed
+            # authoritative WAL/checkpoint recovery record (NEVER satisfied by resumed=True or manual counter setup).
+            auth = self._pending_recovery_authority
+            if (
+                auth is None
+                or auth.get("used", True)
+                or auth.get("task_id") != self.task_id
+                or auth.get("contract_sha256") != self._bound_cm_contract_sha256
+                or auth.get("restored_cm_obj") is not context_manager
+            ):
+                self._channel_trusted = False
+                self.integrity_violations.append("MISSING_AUTHORITATIVE_WAL_RECOVERY_PROOF")
+                raise RuntimeError(
+                    "OBSERVER_MISSING_AUTHORITATIVE_WAL_RECOVERY_PROOF: "
+                    "ContextManager replacement requires independently observed authoritative WAL/checkpoint recovery "
+                    "(resumed=True and manual counter/object setup are insufficient)"
+                )
+            auth["used"] = True
+            self._pending_recovery_authority = None
             self._cm_segments.append(
                 {
                     "segment_index": len(self._segments) - 1,
                     "previous_cm_object_id": id(self._bound_context_manager),
                     "new_cm_object_id": id(context_manager),
                     "task_id": self.task_id,
+                    "contract_sha256": new_snap[1],
                     "resumed": True,
                 }
             )
         self._bound_context_manager = context_manager
+        self._bound_cm_contract_snapshot, self._bound_cm_contract_sha256 = new_snap
         if self._active_segment is not None:
             self._active_segment["context_manager_object_id"] = id(context_manager)
 
@@ -1510,21 +1578,28 @@ class IndependentBudgetControllerObserver:
                     cancel_tok, source="A02_SECURITY_POLICY_ADMISSION", allow_authoritative_bind=False
                 )
 
-            # IF02 Sec 3: E1 explicit ContextManager binding OR E2 strict nested A04 ContextManager.retrieve_evidence `_UNSET`
+            # IF02 Sec 3 + IF02-GPT-03 (NC-13): E1 explicit ContextManager binding OR E2 strict nested A04 `_UNSET`.
+            # NEVER treat `self._bound_context_manager is None` as a wildcard for either E1 or E2!
             cm_binding_mode = "UNVERIFIED_MISSING_CM"
             cm_matched = False
             e2_operation: str | None = None
             if _is_a02_policy_unset_sentinel(cm_arg):
-                # E2 strict exception: caller frame MUST be an active verified A04 ContextManager.retrieve_evidence frame!
-                if self._active_read_stack and frame.f_back is not None:
+                # E2 strict exception: caller frame MUST be an active verified A04 ContextManager.retrieve_evidence frame
+                # on the pre-bound ContextManager with matching immutable TaskContract snapshot!
+                if self._bound_context_manager is None:
+                    cm_binding_mode = "INVALID_E2_NO_PREBOUND_CONTEXT_MANAGER"
+                elif self._active_read_stack and frame.f_back is not None:
                     active_read = self._active_read_stack[-1]
                     caller_cm = active_read["reader_obj"]
+                    caller_snap = _snapshot_task_contract(caller_cm)
                     if (
                         id(frame.f_back) == active_read["frame_id"]
                         and _frame_matches_bound_method(frame.f_back, caller_cm, "retrieve_evidence")
                         and _is_authorized_a04_context_manager(caller_cm)
                         and active_read["reader_task_id"] == self.task_id
-                        and (self._bound_context_manager is None or caller_cm is self._bound_context_manager)
+                        and caller_cm is self._bound_context_manager
+                        and caller_snap is not None
+                        and caller_snap[0] == self._bound_cm_contract_snapshot
                         and active_read["evidence_id"] == ev_arg
                         and active_read["operation"] in CANONICAL_A04_RETRIEVE_OPERATIONS
                     ):
@@ -1536,12 +1611,21 @@ class IndependentBudgetControllerObserver:
                 else:
                     cm_binding_mode = "INVALID_DIRECT_A02_OMITTED_CM_NOT_E2"
             elif _is_authorized_a04_context_manager(cm_arg):
-                cm_tid = getattr(getattr(cm_arg, "task_contract", None), "task_id", None)
-                if cm_tid == self.task_id and (self._bound_context_manager is None or cm_arg is self._bound_context_manager):
-                    cm_binding_mode = "E1_EXPLICIT_BOUND_CM"
-                    cm_matched = True
+                if self._bound_context_manager is None:
+                    cm_binding_mode = "INVALID_E1_NO_PREBOUND_CONTEXT_MANAGER"
                 else:
-                    cm_binding_mode = "INVALID_E1_CM_IDENTITY_OR_TASK_MISMATCH"
+                    cm_tid = getattr(getattr(cm_arg, "task_contract", None), "task_id", None)
+                    cm_snap = _snapshot_task_contract(cm_arg)
+                    if (
+                        cm_tid == self.task_id
+                        and cm_arg is self._bound_context_manager
+                        and cm_snap is not None
+                        and cm_snap[0] == self._bound_cm_contract_snapshot
+                    ):
+                        cm_binding_mode = "E1_EXPLICIT_BOUND_CM"
+                        cm_matched = True
+                    else:
+                        cm_binding_mode = "INVALID_E1_CM_IDENTITY_OR_TASK_MISMATCH"
             elif cm_arg is None and loc.get("context_manager_attached") is False and self._bound_context_manager is None:
                 cm_binding_mode = "LEGITIMATE_UNATTACHED_CM_DENIAL"
                 cm_matched = True
@@ -1809,7 +1893,6 @@ class IndependentBudgetControllerObserver:
             if (
                 self._bound_context_manager is None
                 and self._observed_reader_objects
-                and not self._resumed_seen
                 and f_self is not self._observed_reader_objects[-1]
             ):
                 self._channel_trusted = False
@@ -2332,11 +2415,17 @@ class IndependentBudgetControllerObserver:
 
         if len(valid_policy_denials) > 0 and len(valid_policy_allows) > 0:
             admission_correlation_errors.append("CONTRADICTORY_MULTIPLE_ADMISSION_DECISIONS")
-
-        if admission_correlation_errors:
-            self._channel_trusted = False
-            for aerr in admission_correlation_errors:
-                self.integrity_violations.append(f"{aerr}:decision={dec_key}")
+        if len(valid_policy_denials) > 1:
+            admission_correlation_errors.append(
+                f"AMBIGUOUS_MULTIPLE_ADMISSION_DENIALS:count={len(valid_policy_denials)}"
+            )
+        elif len(admission_events) > 1 and not any(
+            err.startswith(("CONTRADICTORY_MULTIPLE_ADMISSION_DECISIONS", "AMBIGUOUS_MULTIPLE_ADMISSION_DENIALS"))
+            for err in admission_correlation_errors
+        ):
+            admission_correlation_errors.append(
+                f"AMBIGUOUS_MULTIPLE_ADMISSION_CALLS_IN_SINGLE_DECISION:count={len(admission_events)}"
+            )
 
         valid_consume_denials = [
             c for c in calls
@@ -2350,6 +2439,19 @@ class IndependentBudgetControllerObserver:
             and not rc.get("cancelled_via_exception")
             and len(read_correlation_errors) == 0
         ]
+        if len(valid_consume_denials) > 1:
+            admission_correlation_errors.append(
+                f"AMBIGUOUS_MULTIPLE_CONSUME_DENIALS:count={len(valid_consume_denials)}"
+            )
+        if len(valid_a04_preconsume_denials) > 1:
+            admission_correlation_errors.append(
+                f"AMBIGUOUS_MULTIPLE_A04_PRECONSUME_DENIALS:count={len(valid_a04_preconsume_denials)}"
+            )
+
+        if admission_correlation_errors:
+            self._channel_trusted = False
+            for aerr in admission_correlation_errors:
+                self.integrity_violations.append(f"{aerr}:decision={dec_key}")
 
         # IF02 Sec 4: Canonical implemented A04 operations ONLY (A02 does NOT accept `operation`)
         decision_op = act.get("operation")
@@ -2362,14 +2464,14 @@ class IndependentBudgetControllerObserver:
 
         observed_denial_reason_code: str | None = None
         admission_cm_binding_mode: str | None = None
-        if valid_policy_denials:
-            observed_denial_reason_code = str(valid_policy_denials[-1].get("reason_code") or "").strip() or None
-            admission_cm_binding_mode = valid_policy_denials[-1].get("cm_binding_mode")
-        elif valid_consume_denials:
-            observed_denial_reason_code = str(valid_consume_denials[-1].get("observed_error_code") or "").strip() or None
+        if len(valid_policy_denials) == 1 and len(admission_events) == 1:
+            observed_denial_reason_code = str(valid_policy_denials[0].get("reason_code") or "").strip() or None
+            admission_cm_binding_mode = valid_policy_denials[0].get("cm_binding_mode")
+        elif len(valid_consume_denials) == 1 and len(admission_events) == 0:
+            observed_denial_reason_code = str(valid_consume_denials[0].get("observed_error_code") or "").strip() or None
             admission_cm_binding_mode = "A02_CONTROLLER_PRECONSUME_EXCEPTION"
-        elif valid_a04_preconsume_denials:
-            observed_denial_reason_code = str(valid_a04_preconsume_denials[-1].get("observed_error_code") or "").strip() or None
+        elif len(valid_a04_preconsume_denials) == 1 and len(admission_events) == 0:
+            observed_denial_reason_code = str(valid_a04_preconsume_denials[0].get("observed_error_code") or "").strip() or None
             admission_cm_binding_mode = "A04_DIRECT_PRECONSUME_EXCEPTION"
 
         admission_denial_verified = (
@@ -2377,9 +2479,9 @@ class IndependentBudgetControllerObserver:
             and (len(admission_correlation_errors) == 0)
             and operation_is_canonical
             and (
-                (len(valid_policy_denials) > 0 and len(valid_policy_allows) == 0)
-                or len(valid_consume_denials) > 0
-                or len(valid_a04_preconsume_denials) > 0
+                (len(valid_policy_denials) == 1 and len(valid_policy_allows) == 0 and len(admission_events) == 1)
+                or (len(valid_consume_denials) == 1 and len(admission_events) == 0)
+                or (len(valid_a04_preconsume_denials) == 1 and len(admission_events) == 0)
             )
         )
         if admission_denial_verified and observed_denial_reason_code is not None:

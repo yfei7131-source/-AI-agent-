@@ -932,6 +932,7 @@ class TestIC01R3A05R1RealReadAndAtomicSession(unittest.TestCase):
                     },
                 )
             )
+            prod_obs.bind_context_manager(context_manager=bundle.context_manager)
             res = bundle.runtime.run(task)
             self.assertEqual(res.terminal_state, "SUCCEEDED")
             self.assertEqual(bundle.budget_controller.steps_used, 3)

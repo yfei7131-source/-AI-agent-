@@ -2,16 +2,17 @@
 
 Covers all IF02 verification categories (A-F):
   - Three-state Token Authority: UNBOUND, LOCKED_TOKEN, LOCKED_NONE (sentinel distinction, zero opportunistic
-    first-binding from ordinary A02/A04 calls, unrelated_prebind NC-10 rejected, LOCKED_NONE rejects later token).
+    first-binding from ordinary A02/A04 calls, unrelated_prebind NC-07 rejected, LOCKED_NONE rejects later token).
   - E1 explicit ContextManager binding & E2 strict nested A04 ContextManager.retrieve_evidence `_UNSET` exception:
-    E2 genuine positive control PASS; direct A02 omitting CM (NC-07) REJECTED; wrong CM REJECTED.
-  - Exact `reason_code` binding: real DENY reason_code must match callback & trace verbatim (NC-08 REJECTED);
+    E2 genuine positive control PASS; direct A02 omitting CM (NC-08) REJECTED; wrong CM REJECTED.
+  - Exact `reason_code` binding: real DENY reason_code must match callback & trace verbatim (NC-09 REJECTED);
     contradictory ALLOW+DENY in same decision REJECTED.
   - Canonical `operation` enforcement (`fetch_lines`, `search`, `query_json`, `query_csv_row`):
-    invalid operation (`fetch_section` NC-09 / `fetch_slice`) borrowing A02 denial REJECTED;
+    invalid operation (`fetch_section` NC-10 / `fetch_slice`) borrowing A02 denial REJECTED;
     trace operation mismatch REJECTED.
-  - WAL recovery & lifecycle protection: coordinated resumed attach + CM rebind PASS; uncoordinated CM swap
-    and open-decision CM rebind REJECTED; abort cleanup restores sys.getprofile() and sys.monitoring.
+  - WAL recovery authority & lifecycle protection (IF02-GPT-01 / NC-11): uncoordinated CM swap, open-decision
+    CM rebind, and manual resumed=True CM replacement without authoritative WAL recovery proof are ALL REJECTED;
+    abort cleanup restores sys.getprofile() and sys.monitoring.
 """
 
 from __future__ import annotations
@@ -47,13 +48,13 @@ class TestIC01R3IF02A05R4TrustedEvidenceContract(unittest.TestCase):
     """Comprehensive verification of IF02 Unified Trusted Evidence Contract (R3-R3-GPT-01 & R3-R3-GPT-02)."""
 
     def test_r4_01_three_state_token_authority_unbound_locked_none_and_unrelated_prebind(self) -> None:
-        """IF02 Sec 2: Omitted -> UNBOUND (cannot first-bind from ordinary calls, rejects NC-10 unrelated_prebind);
+        """IF02 Sec 2: Omitted -> UNBOUND (cannot first-bind from ordinary calls, rejects NC-07 unrelated_prebind);
         explicit cancel_token=None -> LOCKED_NONE (rejects any later non-None token & cancellation)."""
         with tempfile.TemporaryDirectory(prefix="if02_r4_tok_") as td:
             root = pathlib.Path(td)
             policy = SecurityPolicy()
 
-            # (a) NC-10 (unrelated_prebind): omitted cancel_token -> UNBOUND; unrelated admission before decision CANNOT bind!
+            # (a) NC-07 (unrelated_prebind): omitted cancel_token -> UNBOUND; unrelated admission before decision CANNOT bind!
             task = _make_task("R4-PREBIND", root, max_steps=10)
             cm, eid = _make_cm_with_doc(task, root / "ev")
             ctrl = TaskBudgetController.from_budget(task.budget)
@@ -122,7 +123,7 @@ class TestIC01R3IF02A05R4TrustedEvidenceContract(unittest.TestCase):
 
     def test_r4_02_e1_explicit_cm_e2_nested_a04_unset_positive_and_direct_omit_rejected(self) -> None:
         """IF02 Sec 3: Real nested A04 ContextManager.retrieve_evidence -> A02 _UNSET (E2) PASSES OFFICIAL_LIVE;
-        direct A02 omitting CM (NC-07) REJECTED; wrong reason_code (NC-08) REJECTED; contradictory ALLOW+DENY REJECTED."""
+        direct A02 omitting CM (NC-08) REJECTED; wrong reason_code (NC-09) REJECTED; contradictory ALLOW+DENY REJECTED."""
         with tempfile.TemporaryDirectory(prefix="if02_r4_e1e2_") as td:
             root = pathlib.Path(td)
             policy = SecurityPolicy()
@@ -186,7 +187,7 @@ class TestIC01R3IF02A05R4TrustedEvidenceContract(unittest.TestCase):
             self.assertTrue(any("CONTRADICTORY_MULTIPLE_ADMISSION_DECISIONS" in v for v in env_m["integrity_violations"]))
 
     def test_r4_03_operation_authenticity_and_trace_mismatch_rejected(self) -> None:
-        """IF02 Sec 4: Invalid operation (`fetch_section` NC-09 / `fetch_slice`) borrowing A02 denial REJECTED;
+        """IF02 Sec 4: Invalid operation (`fetch_section` NC-10 / `fetch_slice`) borrowing A02 denial REJECTED;
         trace operation disagreeing with decision operation REJECTED."""
         with tempfile.TemporaryDirectory(prefix="if02_r4_op_") as td:
             root = pathlib.Path(td)
@@ -235,14 +236,15 @@ class TestIC01R3IF02A05R4TrustedEvidenceContract(unittest.TestCase):
             self.assertTrue(any("CF07_BUDGET_OPERATION_DISAGREES_WITH_CONTROLLER" in e for e in rep_opm["errors"]))
 
     def test_r4_04_wal_resumed_cm_rebind_and_unauthorized_swap_or_open_decision_rejected(self) -> None:
-        """IF02 Sec 5: Coordinated resumed attach + bind_context_manager(..., resumed=True) PASSES OFFICIAL_LIVE;
-        uncoordinated CM swap and open-decision rebind REJECTED; abort cleanup restores profiler & monitoring."""
+        """IF02 Sec 5 + IF02-GPT-01 (NC-11): Uncoordinated CM swap, open-decision CM rebind, and manual
+        resumed=True CM replacement without authoritative WAL recovery proof are ALL rejected;
+        abort cleanup restores profiler & monitoring."""
         with tempfile.TemporaryDirectory(prefix="if02_r4_wal_") as td:
             root = pathlib.Path(td)
             task = _make_task("R4-WAL-REBIND", root, max_steps=10)
             cm1, eid1 = _make_cm_with_doc(task, root / "ev")
-            # Reconstructed CM on same task contract for resumed segment 2
-            cm2, eid2 = _make_cm_with_doc(task, root / "ev_resumed")
+            # Distinct CM on same task contract without authoritative WAL recovery proof
+            cm2, _ = _make_cm_with_doc(task, root / "ev_resumed")
             ctrl1 = TaskBudgetController.from_budget(task.budget)
             ctrl2 = TaskBudgetController.from_budget(task.budget)
 
@@ -251,7 +253,7 @@ class TestIC01R3IF02A05R4TrustedEvidenceContract(unittest.TestCase):
                 # Unauthorized swap without resumed=True -> RuntimeError
                 with self.assertRaises(RuntimeError):
                     obs.bind_context_manager(context_manager=cm2, resumed=False)
-                # Reset clean observer for positive resumed segment test
+                # Reset clean observer
                 obs.abort_observation(reason="TEST_RESET")
 
             self.assertIsNone(sys.getprofile())
@@ -264,53 +266,29 @@ class TestIC01R3IF02A05R4TrustedEvidenceContract(unittest.TestCase):
                     obs_ok.bind_context_manager(context_manager=cm2, resumed=True)
                 obs_ok.abort_observation(reason="TEST_OPEN_REBIND")
 
-            # Clean coordinated WAL resume: segment 1 (cm1, ctrl1: 0->1), resume -> segment 2 (cm2, ctrl2: 1->2)
+            # Manual resumed=True + counter assignment + CM replacement WITHOUT authoritative WAL recovery proof -> FAIL CLOSED (IF02-GPT-01 / NC-11)!
             ctrl_s1 = TaskBudgetController.from_budget(task.budget)
             ctrl_s2 = TaskBudgetController.from_budget(task.budget)
             with create_production_budget_observer(context_manager=cm1, cancel_token=None) as obs_res:
                 obs_res.attach_controller(task_id=task.task_id, controller=ctrl_s1, resumed=False)
                 obs_res.on_model_decision(task_id=task.task_id, decision_id="d_seg1", action="RETRIEVE_EVIDENCE", evidence_id=eid1, operation="fetch_lines")
                 ctrl_s1.consume_retrieve_evidence_step(requested_slice_bytes=64)
-                sl1 = cm1.retrieve_evidence(
+                cm1.retrieve_evidence(
                     "fetch_lines", eid1, supports_context_packet=True, request_task_id=task.task_id,
                     budget_controller=None, security_policy=None, require_budget_controller=False,
                     max_bytes=256, start_line=1, end_line=2, decision_id="d_seg1", emit_trace=False,
                 )
                 obs_res.on_retrieve_evidence_finished(task_id=task.task_id, decision_id="d_seg1", read_succeeded=True, cancelled=False)
 
-                # Simulated monotonic WAL resume
                 ctrl_s2.steps_used = ctrl_s1.steps_used
                 ctrl_s2.retrieve_evidence_steps_used = ctrl_s1.retrieve_evidence_steps_used
                 obs_res.attach_controller(task_id=task.task_id, controller=ctrl_s2, resumed=True)
-                obs_res.bind_context_manager(context_manager=cm2, resumed=True)
-
-                obs_res.on_model_decision(task_id=task.task_id, decision_id="d_seg2", action="RETRIEVE_EVIDENCE", evidence_id=eid2, operation="fetch_lines")
-                ctrl_s2.consume_retrieve_evidence_step(requested_slice_bytes=64)
-                sl2 = cm2.retrieve_evidence(
-                    "fetch_lines", eid2, supports_context_packet=True, request_task_id=task.task_id,
-                    budget_controller=None, security_policy=None, require_budget_controller=False,
-                    max_bytes=256, start_line=1, end_line=2, decision_id="d_seg2", emit_trace=False,
-                )
-                obs_res.on_retrieve_evidence_finished(task_id=task.task_id, decision_id="d_seg2", read_succeeded=True, cancelled=False)
+                with self.assertRaisesRegex(RuntimeError, "OBSERVER_MISSING_AUTHORITATIVE_WAL_RECOVERY_PROOF"):
+                    obs_res.bind_context_manager(context_manager=cm2, resumed=True)
                 env_res = obs_res.finalize_observations(task_id=task.task_id)
 
-            self.assertTrue(env_res["channel_trusted"], msg=f"WAL resume violations: {env_res['integrity_violations']}")
-            self.assertTrue(env_res["resumed_from_checkpoint"])
-            b1 = _bo_dict(task_id=task.task_id, decision_id="d_seg1", evidence_id=eid1, operation="fetch_lines", sb=0, sa=1, rb=0, ra=1, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS")
-            b2 = _bo_dict(task_id=task.task_id, decision_id="d_seg2", evidence_id=eid2, operation="fetch_lines", sb=1, sa=2, rb=1, ra=2, consumption_attempted=True, consumption_outcome="CONSUMED_AND_READ_OK", retrieval_outcome="SUCCESS")
-            rep_res = audit_non_m_reg_context_events(
-                events=[
-                    _md_event(1, task.task_id, "d_seg1", "RETRIEVE_EVIDENCE", b1),
-                    _success_trace_event(2, b1, source_sha256=sl1.source_sha256, excerpt_sha256=sl1.excerpt_sha256, byte_length=sl1.byte_count, locator=sl1.locator),
-                    _md_event(3, task.task_id, "d_seg2", "RETRIEVE_EVIDENCE", b2),
-                    _success_trace_event(4, b2, source_sha256=sl2.source_sha256, excerpt_sha256=sl2.excerpt_sha256, byte_length=sl2.byte_count, locator=sl2.locator),
-                ],
-                task_id=task.task_id, tool_outcomes=[],
-                independent_budget_observations=env_res, require_independent_budget_observation=True,
-                budget_observation_session=obs_res, expected_controller=ctrl_s2, expected_context_manager=cm2,
-            )
-            self.assertTrue(rep_res["valid"], msg=f"WAL resume audit failed: {rep_res['errors']}")
-            self.assertEqual(rep_res["verification_tier"], VERIFICATION_TIER_OFFICIAL_LIVE)
+            self.assertFalse(env_res["channel_trusted"])
+            self.assertIn("MISSING_AUTHORITATIVE_WAL_RECOVERY_PROOF", env_res["integrity_violations"])
 
 
 if __name__ == "__main__":

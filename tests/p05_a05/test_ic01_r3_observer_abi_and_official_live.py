@@ -799,6 +799,7 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
                 budget=Budget(max_steps=10, timeout_sec=60),
             )
             cm = RealA04ContextManager(RealA04TaskContract.from_task_spec(t_spec), pathlib.Path(td) / "ev")
+            obs.bind_context_manager(context_manager=cm)
             rec_ev, _ = cm.evidence_store.put_raw(
                 step=1, call_id="c_4p12", tool_name="read_file", source_ref="doc.txt", payload="line1\nline2\nline3\n"
             )
@@ -1301,6 +1302,7 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
                     },
                 )
             )
+            prod_obs.bind_context_manager(context_manager=bundle.context_manager)
             res = bundle.runtime.run(task)
             self.assertEqual(res.terminal_state, "SUCCEEDED")
             self.assertEqual(bundle.budget_controller.steps_used, 3)
