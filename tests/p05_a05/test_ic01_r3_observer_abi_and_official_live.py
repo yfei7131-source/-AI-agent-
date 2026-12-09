@@ -102,12 +102,21 @@ class _StdlibBudgetController:
         self.steps_used += 1
 
 
-def _make_controller(*, max_steps: int = 10, steps_used: int = 0, retrieve_evidence_steps_used: int = 0) -> Any:
+def _make_controller(
+    *,
+    max_steps: int = 10,
+    steps_used: int = 0,
+    retrieve_evidence_steps_used: int = 0,
+    prior_elapsed_sec: float = 0.0,
+    started_epoch_sec: float | None = None,
+) -> Any:
     if HAS_REAL_A01_A02:
         return RealA02TaskBudgetController.from_budget(
             A01Budget(max_steps=max_steps, max_retries=1, max_tokens=50_000, max_cost_usd=0.25, timeout_sec=60.0),
             steps_used=steps_used,
             retrieve_evidence_steps_used=retrieve_evidence_steps_used,
+            prior_elapsed_sec=prior_elapsed_sec,
+            started_epoch_sec=started_epoch_sec,
         )
     return _StdlibBudgetController(
         max_steps=max_steps,
@@ -1055,8 +1064,14 @@ class TestIC01R3ObserverABIAndOfficialLive(unittest.TestCase):
             c_seg1.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 0->1, 0->1
             sl_s1 = cm_sp.retrieve_evidence("fetch_lines", sp1.evidence_id, supports_context_packet=True, request_task_id="T-SPAN14", budget_controller=None, security_policy=None, require_budget_controller=False, max_bytes=256, start_line=1, end_line=2, decision_id="d_s1", emit_trace=False)
             obs_span.on_retrieve_evidence_finished(task_id="T-SPAN14", decision_id="d_s1", read_succeeded=True)
-            # Crash occurs -> resume with new controller at baseline (1, 1)
-            c_seg2 = _make_controller(max_steps=6, steps_used=1, retrieve_evidence_steps_used=1)
+            # Crash occurs -> resume with new controller at baseline (1, 1) carrying elapsed time continuity
+            c_seg2 = _make_controller(
+                max_steps=6,
+                steps_used=1,
+                retrieve_evidence_steps_used=1,
+                prior_elapsed_sec=c_seg1.elapsed_sec() if HAS_REAL_A01_A02 else 0.0,
+                started_epoch_sec=c_seg1.started_epoch_sec if HAS_REAL_A01_A02 else None,
+            )
             obs_span.attach_controller(task_id="T-SPAN14", controller=c_seg2, resumed=True)
             obs_span.on_model_decision(task_id="T-SPAN14", decision_id="d_s2", action="RETRIEVE_EVIDENCE", evidence_id=sp2.evidence_id, operation="fetch_lines")
             c_seg2.consume_retrieve_evidence_step(requested_slice_bytes=64)  # 1->2, 1->2

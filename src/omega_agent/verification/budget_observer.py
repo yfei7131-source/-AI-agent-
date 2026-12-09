@@ -57,6 +57,9 @@ L2_HARD_MAX_TIMEOUT_SEC: float = 300.0
 A04_CONTEXT_REFERENCE_CAP_BYTES: int = 32_768
 R4_DEFAULT_MAX_INPUT_BYTES: int = 32_000
 DEFAULT_MAX_RETRIES: int = 3
+# Derived from A02 TaskBudgetController.elapsed_sec() round(..., 4) quantum (0.0001s) +
+# OS timer tick / sequential construction jitter (~1ms); 250x smaller than NC-18 0.5s budget.
+ELAPSED_TIME_CONTINUITY_TOLERANCE_SEC: float = 0.002
 
 AUTHORIZED_A02_BUDGET_CONTROLLER_MODULE: str = "omega_agent.security.budget"
 AUTHORIZED_A02_BUDGET_CONTROLLER_CLASS: str = "TaskBudgetController"
@@ -580,6 +583,54 @@ _CUMULATIVE_FLOAT_FIELDS: tuple[str, ...] = (
 )
 
 
+def _read_controller_elapsed_sec(controller: Any) -> tuple[float | None, str | None]:
+    """Read real effective elapsed_sec from A02 TaskBudgetController (IF02-R7-GPT-02 / NC-18)."""
+    is_real_a02 = _is_real_a02_budget_controller(controller)
+    fn = getattr(controller, "elapsed_sec", None)
+    if callable(fn):
+        try:
+            val = fn()
+        except Exception as exc:
+            return None, f"ELAPSED_SEC_CALL_FAILED:{type(exc).__name__}"
+        if not _is_finite_number(val) or float(val) < 0.0:
+            return None, f"INVALID_ELAPSED_SEC:{val!r}"
+        return round(float(val), 4), None
+    if is_real_a02:
+        return None, "MISSING_ELAPSED_SEC_METHOD"
+    if hasattr(controller, "prior_elapsed_sec"):
+        pe = getattr(controller, "prior_elapsed_sec", None)
+        if not _is_finite_number(pe) or float(pe) < 0.0:
+            return None, f"INVALID_PRIOR_ELAPSED_SEC:{pe!r}"
+        return round(float(pe), 4), None
+    return None, None
+
+
+def _read_controller_pending_error_retry(controller: Any) -> tuple[bool | None, str | None]:
+    """Read real pending_error_retry obligation flag from A02 TaskBudgetController (IF02-R7-GPT-01 / NC-17)."""
+    is_real_a02 = _is_real_a02_budget_controller(controller)
+    if is_real_a02 or hasattr(controller, "pending_error_retry"):
+        val = getattr(controller, "pending_error_retry", None)
+        if type(val) is not bool:
+            return None, f"INVALID_PENDING_ERROR_RETRY:{val!r}"
+        return val, None
+    return None, None
+
+
+def _read_controller_active_reservations(controller: Any) -> tuple[tuple[int, float] | None, str | None]:
+    """Read active releasable reservations (reserved_tokens, reserved_usd) from A02 TaskBudgetController."""
+    has_rt = hasattr(controller, "reserved_tokens")
+    has_ru = hasattr(controller, "reserved_usd")
+    if not (has_rt or has_ru):
+        return None, None
+    rt = getattr(controller, "reserved_tokens", 0)
+    ru = getattr(controller, "reserved_usd", 0.0)
+    if not _is_strict_int(rt) or rt < 0:
+        return None, f"INVALID_RESERVED_TOKENS:{rt!r}"
+    if not _is_finite_number(ru) or float(ru) < 0.0:
+        return None, f"INVALID_RESERVED_USD:{ru!r}"
+    return (rt, round(float(ru), 6)), None
+
+
 def _read_controller_cumulative_state(controller: Any) -> tuple[dict[str, Any] | None, str | None]:
     """Read real A02 cumulative consumption counters & validate non-monotonic releasable/transient field types (IF02-R6-GPT-01).
 
@@ -973,6 +1024,9 @@ class _RegisteredLiveSession:
         "effective_budget_ceiling",
         "final_cumulative_state",
         "cumulative_high_water",
+        "final_pending_error_retry",
+        "final_elapsed_sec",
+        "final_started_epoch_sec",
         "observed_reader_objects",
         "session_mode",
         "is_test_only_probe",
@@ -1020,6 +1074,9 @@ class _RegisteredLiveSession:
         effective_budget_ceiling: dict[str, Any] | None,
         final_cumulative_state: dict[str, Any] | None,
         cumulative_high_water: dict[str, Any] | None,
+        final_pending_error_retry: bool | None,
+        final_elapsed_sec: float | None,
+        final_started_epoch_sec: float | None,
         observed_reader_objects: tuple[Any, ...],
         session_mode: str,
         is_test_only_probe: bool,
@@ -1067,6 +1124,9 @@ class _RegisteredLiveSession:
         self.cumulative_high_water = (
             dict(cumulative_high_water) if cumulative_high_water is not None else None
         )
+        self.final_pending_error_retry = final_pending_error_retry
+        self.final_elapsed_sec = final_elapsed_sec
+        self.final_started_epoch_sec = final_started_epoch_sec
         self.observed_reader_objects = observed_reader_objects
         self.session_mode = session_mode
         self.is_test_only_probe = bool(is_test_only_probe)
@@ -1333,6 +1393,34 @@ def verify_live_observation_session(
                                     errors.append(
                                         f"CF07_BUDGET_POST_FINALIZE_CUMULATIVE_MUTATION:{ck}:live={live_cum[ck]}!=finalized={cval}"
                                     )
+                # IF02-R7-GPT-01 (NC-17) & IF02-R7-GPT-02 (NC-18): Re-verify pending obligation & elapsed-time continuity post-finalize
+                if reg.final_pending_error_retry is not None:
+                    live_pend, pend_err = _read_controller_pending_error_retry(expected_controller)
+                    if pend_err is not None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_PENDING_RETRY:{pend_err}")
+                    elif live_pend is not reg.final_pending_error_retry:
+                        errors.append(
+                            f"CF07_BUDGET_POST_FINALIZE_PENDING_RETRY_MUTATION:"
+                            f"live={live_pend}!=finalized={reg.final_pending_error_retry}"
+                        )
+                if reg.final_elapsed_sec is not None:
+                    live_el, el_err = _read_controller_elapsed_sec(expected_controller)
+                    if el_err is not None or live_el is None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_ELAPSED_SEC:{el_err}")
+                    elif live_el < reg.final_elapsed_sec - ELAPSED_TIME_CONTINUITY_TOLERANCE_SEC:
+                        errors.append(
+                            f"CF07_BUDGET_POST_FINALIZE_ELAPSED_TIME_RESET:"
+                            f"live={live_el}<finalized={reg.final_elapsed_sec}"
+                        )
+                if reg.final_started_epoch_sec is not None and hasattr(expected_controller, "started_epoch_sec"):
+                    live_se = getattr(expected_controller, "started_epoch_sec", None)
+                    if not _is_finite_number(live_se) or float(live_se) <= 0.0:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_STARTED_EPOCH:{live_se!r}")
+                    elif float(live_se) > reg.final_started_epoch_sec + 1e-3:
+                        errors.append(
+                            f"CF07_BUDGET_POST_FINALIZE_STARTED_EPOCH_ADVANCED:"
+                            f"live={live_se}>finalized={reg.final_started_epoch_sec}"
+                        )
 
         # 5. Actual A04 reader object identity (`is`) & immutable TaskContract snapshot integrity (IF02-R5-GPT-02 / NC-15)
         if reg.bound_context_manager is not None and reg.bound_cm_contract_snapshot is not None:
@@ -1622,6 +1710,33 @@ def commit_live_observation_session_consumption(
                                     errors.append(
                                         f"CF07_BUDGET_POST_FINALIZE_CUMULATIVE_MUTATION:commit_time:{ck}:live={live_cum[ck]}!=finalized={cval}"
                                     )
+                if reg.final_pending_error_retry is not None:
+                    live_pend, pend_err = _read_controller_pending_error_retry(expected_controller)
+                    if pend_err is not None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_PENDING_RETRY:commit_time:{pend_err}")
+                    elif live_pend is not reg.final_pending_error_retry:
+                        errors.append(
+                            f"CF07_BUDGET_POST_FINALIZE_PENDING_RETRY_MUTATION:commit_time:"
+                            f"live={live_pend}!=finalized={reg.final_pending_error_retry}"
+                        )
+                if reg.final_elapsed_sec is not None:
+                    live_el, el_err = _read_controller_elapsed_sec(expected_controller)
+                    if el_err is not None or live_el is None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_ELAPSED_SEC:commit_time:{el_err}")
+                    elif live_el < reg.final_elapsed_sec - ELAPSED_TIME_CONTINUITY_TOLERANCE_SEC:
+                        errors.append(
+                            f"CF07_BUDGET_POST_FINALIZE_ELAPSED_TIME_RESET:commit_time:"
+                            f"live={live_el}<finalized={reg.final_elapsed_sec}"
+                        )
+                if reg.final_started_epoch_sec is not None and hasattr(expected_controller, "started_epoch_sec"):
+                    live_se = getattr(expected_controller, "started_epoch_sec", None)
+                    if not _is_finite_number(live_se) or float(live_se) <= 0.0:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_STARTED_EPOCH:commit_time:{live_se!r}")
+                    elif float(live_se) > reg.final_started_epoch_sec + 1e-3:
+                        errors.append(
+                            f"CF07_BUDGET_POST_FINALIZE_STARTED_EPOCH_ADVANCED:commit_time:"
+                            f"live={live_se}>finalized={reg.final_started_epoch_sec}"
+                        )
 
         if reg.bound_context_manager is not None and reg.bound_cm_contract_snapshot is not None:
             live_bound_snap = _snapshot_task_contract(reg.bound_context_manager)
@@ -1719,6 +1834,15 @@ class IndependentBudgetControllerObserver:
         self._initial_cumulative_state: dict[str, Any] | None = None
         self._cumulative_high_water: dict[str, Any] = {}
         self._final_cumulative_state: dict[str, Any] | None = None
+        # IF02-R7-GPT-01 (NC-17): Authoritative pending retry obligation tracking
+        self._expected_pending_error_retry: bool | None = None
+        self._final_pending_error_retry: bool | None = None
+        # IF02-R7-GPT-02 (NC-18): Same-process elapsed-time anchor & continuity high-water mark
+        self._obs_time_anchor_mono: float | None = None
+        self._obs_time_anchor_elapsed: float | None = None
+        self._elapsed_high_water_sec: float | None = None
+        self._final_elapsed_sec: float | None = None
+        self._final_started_epoch_sec: float | None = None
         self._pending_recovery_authority: dict[str, Any] | None = None
         if context_manager is not None:
             if not _is_authorized_a04_context_manager(context_manager):
@@ -1873,20 +1997,120 @@ class IndependentBudgetControllerObserver:
         self._cumulative_high_water = _merge_cumulative_high_water(self._cumulative_high_water, cur_cum)
         return True
 
-    def _verify_controller_contract_integrity(
+    def _compute_required_elapsed_floor_sec(self, *, extra_floor_sec: float | None = None) -> float | None:
+        """Compute minimum physically required same-process elapsed_sec (IF02-R7-GPT-02 / NC-18)."""
+        candidates: list[float] = []
+        if self._elapsed_high_water_sec is not None:
+            candidates.append(self._elapsed_high_water_sec)
+        if self._obs_time_anchor_mono is not None and self._obs_time_anchor_elapsed is not None:
+            mono_expected = self._obs_time_anchor_elapsed + max(0.0, time.perf_counter() - self._obs_time_anchor_mono)
+            candidates.append(round(mono_expected, 4))
+        if extra_floor_sec is not None:
+            candidates.append(round(float(extra_floor_sec), 4))
+        return max(candidates) if candidates else None
+
+    def _check_and_advance_elapsed_time_continuity(
+        self,
+        *,
+        stage: str,
+        controller_override: Any | None = None,
+        extra_floor_sec: float | None = None,
+        raise_on_violation: bool = False,
+    ) -> bool:
+        """Enforce same-process real elapsed_sec continuity across & within segments (IF02-R7-GPT-02 / NC-18)."""
+        ctrl = self.controller if controller_override is None else controller_override
+        if ctrl is None:
+            return True
+        cur_elapsed, el_err = _read_controller_elapsed_sec(ctrl)
+        if el_err is not None:
+            self._channel_trusted = False
+            self._append_unique_violation(f"CONTROLLER_INVALID_ELAPSED_TIME:{stage}:{el_err}")
+            if raise_on_violation:
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:INVALID_ELAPSED_TIME:{stage}:{el_err}")
+            return False
+        if cur_elapsed is None:
+            return True
+
+        floor = self._compute_required_elapsed_floor_sec(extra_floor_sec=extra_floor_sec)
+        if floor is not None and cur_elapsed < floor - ELAPSED_TIME_CONTINUITY_TOLERANCE_SEC:
+            self._channel_trusted = False
+            code = (
+                f"ELAPSED_TIME_RESET_ON_MIGRATION:{stage}:new_elapsed={cur_elapsed}<floor={floor}"
+                if "attach_controller" in stage
+                else f"ELAPSED_TIME_REGRESSION_OR_RESET:{stage}:live_elapsed={cur_elapsed}<floor={floor}"
+            )
+            self._append_unique_violation(code)
+            if raise_on_violation:
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:{code}")
+            return False
+
+        if self._elapsed_high_water_sec is None or cur_elapsed > self._elapsed_high_water_sec:
+            self._elapsed_high_water_sec = cur_elapsed
+        return True
+
+    def _check_pending_obligation_integrity(
         self,
         *,
         stage: str,
         controller_override: Any | None = None,
         raise_on_violation: bool = False,
     ) -> bool:
-        """Verify live A02 controller effective budget, usage, & cumulative continuity (IF02-R5-GPT-01 & IF02-R6-GPT-01)."""
+        """Enforce pending_error_retry obligation integrity (IF02-R7-GPT-01 / NC-17).
+
+        An active pending_error_retry=True obligation MUST NOT disappear without an independently
+        observed authoritative A02 transition (`consume_retry_if_pending() -> True` or `record_tool_success()`).
+        """
+        ctrl = self.controller if controller_override is None else controller_override
+        if ctrl is None:
+            return True
+        cur_pend, pend_err = _read_controller_pending_error_retry(ctrl)
+        if pend_err is not None:
+            self._channel_trusted = False
+            self._append_unique_violation(f"CONTROLLER_INVALID_PENDING_RETRY:{stage}:{pend_err}")
+            if raise_on_violation:
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:INVALID_PENDING_RETRY:{stage}:{pend_err}")
+            return False
+        if cur_pend is None:
+            return True
+        if self._expected_pending_error_retry is True and cur_pend is False:
+            self._channel_trusted = False
+            code = (
+                f"PENDING_RETRY_OBLIGATION_LOST_ON_MIGRATION:{stage}:old_pending=True,new_pending=False"
+                if "attach_controller" in stage
+                else f"UNAUTHORIZED_PENDING_RETRY_OBLIGATION_CLEARED:{stage}:expected=True,live=False"
+            )
+            self._append_unique_violation(code)
+            if raise_on_violation:
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:{code}")
+            return False
+        return True
+
+    def _verify_controller_contract_integrity(
+        self,
+        *,
+        stage: str,
+        controller_override: Any | None = None,
+        extra_elapsed_floor_sec: float | None = None,
+        raise_on_violation: bool = False,
+    ) -> bool:
+        """Verify live A02 controller effective budget, cumulative continuity, pending obligation, & elapsed time."""
         ctrl = self.controller if controller_override is None else controller_override
         if ctrl is None:
             return True
         cum_ok = self._check_and_advance_cumulative_high_water(
             stage=stage,
             controller_override=ctrl,
+            raise_on_violation=raise_on_violation,
+        )
+        pend_ok = self._check_pending_obligation_integrity(
+            stage=stage,
+            controller_override=ctrl,
+            raise_on_violation=raise_on_violation,
+        )
+        time_ok = self._check_and_advance_elapsed_time_continuity(
+            stage=stage,
+            controller_override=ctrl,
+            extra_floor_sec=extra_elapsed_floor_sec,
             raise_on_violation=raise_on_violation,
         )
         ctrl_eff, eff_err = _extract_controller_effective_budget(ctrl)
@@ -1905,7 +2129,7 @@ class IndependentBudgetControllerObserver:
             ),
         )
         if not ceiling:
-            return cum_ok
+            return cum_ok and pend_ok and time_ok
 
         violations: list[str] = []
         violations.extend(
@@ -1931,7 +2155,7 @@ class IndependentBudgetControllerObserver:
             if raise_on_violation:
                 raise RuntimeError(f"OBSERVER_CONTROLLER_EFFECTIVE_BUDGET_CONTRACT_MISMATCH:{violations[0]}")
             return False
-        return cum_ok
+        return cum_ok and pend_ok and time_ok
 
     def bind_context_manager(self, *, context_manager: Any, resumed: bool = False) -> None:
         """Bind real A04 ContextManager object (`is` identity) with immutable TaskContract snapshot & WAL recovery authority (IF02-GPT-01)."""
@@ -2898,9 +3122,9 @@ class IndependentBudgetControllerObserver:
                 self.untracked_read_calls.append(entry)
 
     def _handle_controller_cumulative_profile_event(
-        self, frame: Any, event: str, *, method_name: str
+        self, frame: Any, event: str, arg: Any, *, method_name: str
     ) -> None:
-        """Independently track real A02 retry/metering/reservation calls on bound controller (IF02-R6-GPT-01)."""
+        """Independently track real A02 retry/obligation/time/metering/reservation calls on bound controller (IF02-R6/R7)."""
         f_self = frame.f_locals.get("self")
         if f_self is None or f_self is not self.controller:
             return
@@ -2908,9 +3132,30 @@ class IndependentBudgetControllerObserver:
             return
         if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
             return
-        if event in ("call", "return"):
+        if event == "call":
             self._verify_controller_contract_integrity(
-                stage=f"controller_{method_name}_{event}",
+                stage=f"controller_{method_name}_call",
+                controller_override=f_self,
+                raise_on_violation=False,
+            )
+        elif event == "return":
+            # Authoritative A02 state machine transitions for pending_error_retry (IF02-R7-GPT-01 / NC-17)
+            if method_name == "record_tool_error":
+                cur_pend, _ = _read_controller_pending_error_retry(f_self)
+                if cur_pend is True:
+                    self._expected_pending_error_retry = True
+            elif method_name == "record_tool_success":
+                cur_pend, _ = _read_controller_pending_error_retry(f_self)
+                if cur_pend is False:
+                    self._expected_pending_error_retry = False
+            elif method_name == "consume_retry_if_pending":
+                # Only clear expected pending obligation when consume_retry_if_pending genuinely returned True!
+                if arg is True:
+                    cur_pend, _ = _read_controller_pending_error_retry(f_self)
+                    if cur_pend is False:
+                        self._expected_pending_error_retry = False
+            self._verify_controller_contract_integrity(
+                stage=f"controller_{method_name}_return",
                 controller_override=f_self,
                 raise_on_violation=False,
             )
@@ -2934,8 +3179,9 @@ class IndependentBudgetControllerObserver:
             "reconcile_model_call",
             "precheck_and_reserve_model_call",
             "release_reservation",
+            "precheck_tool_call",
         ):
-            self._handle_controller_cumulative_profile_event(frame, event, method_name=fn_name)
+            self._handle_controller_cumulative_profile_event(frame, event, arg, method_name=fn_name)
 
     # =========================================================================
     # Authoritative A01 IndependentBudgetObserverProtocol ABI (4 keyword-only methods)
@@ -3020,10 +3266,38 @@ class IndependentBudgetControllerObserver:
                 self._append_unique_violation(f"CONTROLLER_INVALID_CUMULATIVE_STATE:attach_controller_prev:{prev_cum_err}")
                 raise RuntimeError(f"OBSERVER_CUMULATIVE_BUDGET_CONTINUITY_VIOLATION:prev:{prev_cum_err}")
             self._cumulative_high_water = _merge_cumulative_high_water(self._cumulative_high_water, prev_cum)
-            # IF02-R5-GPT-01 (NC-14) & IF02-R6-GPT-01 (NC-16): Verify resumed controller continuity (no retry/token/cost/step reset) AND ceiling!
+            # IF02-R7-GPT-01/02 (NC-17/18): Snapshot outgoing pending obligation, active reservations & real elapsed time!
+            prev_res, prev_res_err = _read_controller_active_reservations(self.controller)
+            if prev_res_err is not None:
+                self._channel_trusted = False
+                self._append_unique_violation(f"CONTROLLER_INVALID_RESERVATIONS:attach_controller_prev:{prev_res_err}")
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:prev_reservations:{prev_res_err}")
+            if prev_res is not None and (prev_res[0] > 0 or prev_res[1] > 0.0):
+                self._channel_trusted = False
+                code = f"UNRELEASED_ACTIVE_RESERVATION_ON_MIGRATION:attach_controller_resumed:tokens={prev_res[0]},usd={prev_res[1]}"
+                self._append_unique_violation(code)
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:{code}")
+            prev_pend, prev_pend_err = _read_controller_pending_error_retry(self.controller)
+            if prev_pend_err is not None:
+                self._channel_trusted = False
+                self._append_unique_violation(f"CONTROLLER_INVALID_PENDING_RETRY:attach_controller_prev:{prev_pend_err}")
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:prev_pending:{prev_pend_err}")
+            if prev_pend is True:
+                self._expected_pending_error_retry = True
+            prev_elapsed, prev_el_err = _read_controller_elapsed_sec(self.controller)
+            if prev_el_err is not None:
+                self._channel_trusted = False
+                self._append_unique_violation(f"CONTROLLER_INVALID_ELAPSED_TIME:attach_controller_prev:{prev_el_err}")
+                raise RuntimeError(f"OBSERVER_TRUSTED_STATE_MIGRATION_VIOLATION:prev_elapsed:{prev_el_err}")
+            if prev_elapsed is not None and (
+                self._elapsed_high_water_sec is None or prev_elapsed > self._elapsed_high_water_sec
+            ):
+                self._elapsed_high_water_sec = prev_elapsed
+            # Verify resumed controller: cumulative continuity (NC-16), pending obligation (NC-17), elapsed time (NC-18), & ceiling (NC-14)!
             self._verify_controller_contract_integrity(
                 stage="attach_controller_resumed",
                 controller_override=controller,
+                extra_elapsed_floor_sec=prev_elapsed,
                 raise_on_violation=True,
             )
             if self._active_segment is not None:
@@ -3032,9 +3306,11 @@ class IndependentBudgetControllerObserver:
                     "retrieve_evidence_steps_used": prev_r,
                 }
                 self._active_segment["final_cumulative_state"] = dict(prev_cum)
+                self._active_segment["final_pending_error_retry"] = prev_pend
+                self._active_segment["final_elapsed_sec"] = prev_elapsed
             self._restore_profiler()
         else:
-            # IF02-R5-GPT-01 (NC-14) & IF02-R6-GPT-01: Initial controller MUST satisfy effective budget ceiling & valid cumulative state!
+            # IF02-R5/R6/R7: Initial controller MUST satisfy effective budget ceiling & valid cumulative/obligation/time state!
             self._verify_controller_contract_integrity(
                 stage="attach_controller_initial",
                 controller_override=controller,
@@ -3044,6 +3320,16 @@ class IndependentBudgetControllerObserver:
         init_cum, _ = _read_controller_cumulative_state(controller)
         if init_cum is not None and self._initial_cumulative_state is None:
             self._initial_cumulative_state = dict(init_cum)
+        init_pend, _ = _read_controller_pending_error_retry(controller)
+        if init_pend is not None and self._expected_pending_error_retry is None:
+            self._expected_pending_error_retry = init_pend
+        elif init_pend is True:
+            self._expected_pending_error_retry = True
+        init_elapsed, _ = _read_controller_elapsed_sec(controller)
+        if init_elapsed is not None and self._obs_time_anchor_mono is None:
+            self._obs_time_anchor_mono = time.perf_counter()
+            self._obs_time_anchor_elapsed = init_elapsed
+            self._elapsed_high_water_sec = init_elapsed
 
         self._session_mode = SESSION_MODE_PRODUCTION_LIFECYCLE
         self.task_id = task_id
@@ -3760,6 +4046,14 @@ class IndependentBudgetControllerObserver:
             fin_cum, _ = _read_controller_cumulative_state(self.controller)
             if fin_cum is not None:
                 self._final_cumulative_state = dict(fin_cum)
+            fin_pend, _ = _read_controller_pending_error_retry(self.controller)
+            self._final_pending_error_retry = fin_pend
+            fin_el, _ = _read_controller_elapsed_sec(self.controller)
+            self._final_elapsed_sec = fin_el
+            if hasattr(self.controller, "started_epoch_sec"):
+                se_val = getattr(self.controller, "started_epoch_sec", None)
+                if _is_finite_number(se_val) and float(se_val) > 0.0:
+                    self._final_started_epoch_sec = round(float(se_val), 6)
             if self._bound_context_manager is None and self._first_observed_cm_contract_snapshot is not None and self._observed_reader_objects:
                 fin_cm_snap = _snapshot_task_contract(self._observed_reader_objects[-1])
                 if fin_cm_snap is None or fin_cm_snap[0] != self._first_observed_cm_contract_snapshot:
@@ -3969,6 +4263,9 @@ class IndependentBudgetControllerObserver:
             effective_budget_ceiling=self._effective_budget_ceiling,
             final_cumulative_state=self._final_cumulative_state,
             cumulative_high_water=dict(self._cumulative_high_water) if self._cumulative_high_water else None,
+            final_pending_error_retry=self._final_pending_error_retry,
+            final_elapsed_sec=self._final_elapsed_sec,
+            final_started_epoch_sec=self._final_started_epoch_sec,
             observed_reader_objects=tuple(self._observed_reader_objects),
             session_mode=session_mode,
             is_test_only_probe=self.is_test_only_probe,
@@ -4086,6 +4383,14 @@ class IndependentBudgetControllerObserver:
             fin_cum, _ = _read_controller_cumulative_state(self.controller)
             if fin_cum is not None:
                 self._final_cumulative_state = dict(fin_cum)
+            fin_pend, _ = _read_controller_pending_error_retry(self.controller)
+            self._final_pending_error_retry = fin_pend
+            fin_el, _ = _read_controller_elapsed_sec(self.controller)
+            self._final_elapsed_sec = fin_el
+            if hasattr(self.controller, "started_epoch_sec"):
+                se_val = getattr(self.controller, "started_epoch_sec", None)
+                if _is_finite_number(se_val) and float(se_val) > 0.0:
+                    self._final_started_epoch_sec = round(float(se_val), 6)
             if self._bound_context_manager is None and self._first_observed_cm_contract_snapshot is not None and self._observed_reader_objects:
                 fin_cm_snap = _snapshot_task_contract(self._observed_reader_objects[-1])
                 if fin_cm_snap is None or fin_cm_snap[0] != self._first_observed_cm_contract_snapshot:
