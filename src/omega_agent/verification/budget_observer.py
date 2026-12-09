@@ -38,6 +38,7 @@ import contextlib
 import copy
 import hashlib
 import json
+import math
 import sys
 import threading
 import time
@@ -49,6 +50,16 @@ from .constants import IN_PROCESS_OBSERVER_THREAT_MODEL
 
 SESSION_MODE_PRODUCTION_LIFECYCLE: str = "PRODUCTION_RUNTIME_LIFECYCLE"
 SESSION_MODE_DIRECT_SCOPED_OBSERVE: str = "DIRECT_SCOPED_OBSERVE"
+
+L2_HARD_MAX_TOKENS: int = 100_000
+L2_HARD_MAX_COST_USD: float = 0.50
+L2_HARD_MAX_TIMEOUT_SEC: float = 300.0
+A04_CONTEXT_REFERENCE_CAP_BYTES: int = 32_768
+R4_DEFAULT_MAX_INPUT_BYTES: int = 32_000
+DEFAULT_MAX_RETRIES: int = 3
+
+AUTHORIZED_A02_BUDGET_CONTROLLER_MODULE: str = "omega_agent.security.budget"
+AUTHORIZED_A02_BUDGET_CONTROLLER_CLASS: str = "TaskBudgetController"
 
 AUTHORIZED_A04_CONTEXT_MANAGER_MODULE: str = "omega_agent.context.manager"
 AUTHORIZED_A04_CONTEXT_MANAGER_CLASS: str = "ContextManager"
@@ -339,8 +350,254 @@ def _snapshot_task_contract(cm: Any) -> tuple[bytes, str] | None:
         return None
     if not isinstance(raw_dict, dict):
         return None
-    raw_bytes = _canonical_json_bytes_local(raw_dict)
+    try:
+        raw_bytes = _canonical_json_bytes_local(raw_dict)
+    except (TypeError, ValueError):
+        return None
     return raw_bytes, hashlib.sha256(raw_bytes).hexdigest()
+
+
+def _is_finite_number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+
+
+def _is_real_a02_budget_controller(obj: Any) -> bool:
+    if obj is None:
+        return False
+    cls = type(obj)
+    return (
+        cls.__module__ == AUTHORIZED_A02_BUDGET_CONTROLLER_MODULE
+        and cls.__name__ == AUTHORIZED_A02_BUDGET_CONTROLLER_CLASS
+    )
+
+
+def _extract_controller_effective_budget(controller: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Extract normalized effective budget limits from a live A02 TaskBudgetController (IF02-R5-GPT-01).
+
+    Matches real A02 `omega_agent.security.budget.TaskBudgetController` semantics:
+      - max_steps: strict positive int
+      - timeout_sec: finite number in (0, 300.0] (float)
+      - max_tokens: strict int in 1..100_000
+      - max_cost_usd: finite number in (0, 0.50] (float, 6dp)
+      - max_retries: strict non-negative int
+      - effective_input_byte_cap: min(32_768, max_input_bytes) where max_input_bytes is strict positive int
+    """
+    is_real_a02 = _is_real_a02_budget_controller(controller)
+    eff: dict[str, Any] = {}
+
+    ms = getattr(controller, "max_steps", None)
+    if not _is_strict_int(ms) or ms <= 0:
+        return None, f"INVALID_CONTROLLER_MAX_STEPS:{ms!r}"
+    eff["max_steps"] = ms
+
+    has_timeout = hasattr(controller, "timeout_sec")
+    if is_real_a02 or has_timeout:
+        ts = getattr(controller, "timeout_sec", None)
+        if not _is_finite_number(ts) or float(ts) <= 0.0 or float(ts) > L2_HARD_MAX_TIMEOUT_SEC + 1e-9:
+            return None, f"INVALID_CONTROLLER_TIMEOUT_SEC:{ts!r}"
+        eff["timeout_sec"] = round(min(float(ts), L2_HARD_MAX_TIMEOUT_SEC), 6)
+
+    has_tokens = hasattr(controller, "max_tokens")
+    if is_real_a02 or has_tokens:
+        mt = getattr(controller, "max_tokens", None)
+        if not _is_strict_int(mt) or mt <= 0 or mt > L2_HARD_MAX_TOKENS:
+            return None, f"INVALID_CONTROLLER_MAX_TOKENS:{mt!r}"
+        eff["max_tokens"] = mt
+
+    has_cost = hasattr(controller, "max_cost_usd")
+    if is_real_a02 or has_cost:
+        mc = getattr(controller, "max_cost_usd", None)
+        if not _is_finite_number(mc) or float(mc) <= 0.0 or float(mc) > L2_HARD_MAX_COST_USD + 1e-9:
+            return None, f"INVALID_CONTROLLER_MAX_COST_USD:{mc!r}"
+        eff["max_cost_usd"] = round(min(float(mc), L2_HARD_MAX_COST_USD), 6)
+
+    has_retries = hasattr(controller, "max_retries")
+    if is_real_a02 or has_retries:
+        mr = getattr(controller, "max_retries", None)
+        if not _is_strict_int(mr) or mr < 0:
+            return None, f"INVALID_CONTROLLER_MAX_RETRIES:{mr!r}"
+        eff["max_retries"] = mr
+
+    has_mib = hasattr(controller, "max_input_bytes")
+    if is_real_a02 or has_mib:
+        mib = getattr(controller, "max_input_bytes", None)
+        if not _is_strict_int(mib) or mib <= 0:
+            return None, f"INVALID_CONTROLLER_MAX_INPUT_BYTES:{mib!r}"
+        eff["effective_input_byte_cap"] = min(A04_CONTEXT_REFERENCE_CAP_BYTES, mib)
+
+    return eff, None
+
+
+def _extract_contract_effective_budget(cm: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Normalize A04 TaskContract.budget_limits into effective A02 ceilings (IF02-R5-GPT-01).
+
+    Handles real A04 TaskContract defaults, L2 hard caps, int/float equivalence, and optional byte caps
+    without demanding mechanical raw field equality.
+    """
+    tc = getattr(cm, "task_contract", None)
+    if tc is None or not callable(getattr(tc, "to_dict", None)):
+        return None, "MISSING_TASK_CONTRACT"
+    try:
+        cdict = tc.to_dict()
+    except Exception as exc:
+        return None, f"TASK_CONTRACT_TO_DICT_FAILED:{type(exc).__name__}"
+    if not isinstance(cdict, dict):
+        return None, "TASK_CONTRACT_NOT_DICT"
+    bl = cdict.get("budget_limits")
+    if not isinstance(bl, dict):
+        return None, "MISSING_OR_INVALID_BUDGET_LIMITS"
+
+    # L2 ceilings (clamped by immutable L2 hard constants)
+    raw_l2_tok = bl.get("l2_max_tokens", L2_HARD_MAX_TOKENS)
+    if not _is_strict_int(raw_l2_tok) or raw_l2_tok <= 0:
+        return None, f"INVALID_CONTRACT_L2_MAX_TOKENS:{raw_l2_tok!r}"
+    l2_tok = min(raw_l2_tok, L2_HARD_MAX_TOKENS)
+
+    raw_l2_cost = bl.get("l2_max_cost_usd", L2_HARD_MAX_COST_USD)
+    if not _is_finite_number(raw_l2_cost) or float(raw_l2_cost) <= 0.0:
+        return None, f"INVALID_CONTRACT_L2_MAX_COST_USD:{raw_l2_cost!r}"
+    l2_cost = round(min(float(raw_l2_cost), L2_HARD_MAX_COST_USD), 6)
+
+    raw_l2_time = bl.get("l2_max_timeout_sec", L2_HARD_MAX_TIMEOUT_SEC)
+    if not _is_finite_number(raw_l2_time) or float(raw_l2_time) <= 0.0:
+        return None, f"INVALID_CONTRACT_L2_MAX_TIMEOUT_SEC:{raw_l2_time!r}"
+    l2_time = round(min(float(raw_l2_time), L2_HARD_MAX_TIMEOUT_SEC), 6)
+
+    # Required max_steps
+    raw_steps = bl.get("max_steps")
+    if not _is_strict_int(raw_steps) or raw_steps <= 0:
+        return None, f"INVALID_CONTRACT_MAX_STEPS:{raw_steps!r}"
+
+    # Effective timeout_sec (handles int vs float & L2 cap clamping)
+    raw_timeout = bl.get("timeout_sec")
+    if not _is_finite_number(raw_timeout) or float(raw_timeout) <= 0.0:
+        return None, f"INVALID_CONTRACT_TIMEOUT_SEC:{raw_timeout!r}"
+    eff_timeout = round(min(float(raw_timeout), l2_time, L2_HARD_MAX_TIMEOUT_SEC), 6)
+
+    # Effective max_tokens (default to l2_tok when omitted in default TaskContract)
+    if "max_tokens" in bl and bl["max_tokens"] is not None:
+        raw_tok = bl["max_tokens"]
+        if not _is_strict_int(raw_tok) or raw_tok <= 0:
+            return None, f"INVALID_CONTRACT_MAX_TOKENS:{raw_tok!r}"
+        eff_tokens = min(raw_tok, l2_tok, L2_HARD_MAX_TOKENS)
+    else:
+        eff_tokens = l2_tok
+
+    # Effective max_cost_usd (default to l2_cost when omitted in default TaskContract)
+    if "max_cost_usd" in bl and bl["max_cost_usd"] is not None:
+        raw_cost = bl["max_cost_usd"]
+        if not _is_finite_number(raw_cost) or float(raw_cost) <= 0.0:
+            return None, f"INVALID_CONTRACT_MAX_COST_USD:{raw_cost!r}"
+        eff_cost = round(min(float(raw_cost), l2_cost, L2_HARD_MAX_COST_USD), 6)
+    else:
+        eff_cost = l2_cost
+
+    # Effective max_retries (default 3 per A04 TaskContract / A02 TaskBudgetController)
+    if "max_retries" in bl and bl["max_retries"] is not None:
+        raw_ret = bl["max_retries"]
+        if not _is_strict_int(raw_ret) or raw_ret < 0:
+            return None, f"INVALID_CONTRACT_MAX_RETRIES:{raw_ret!r}"
+        eff_retries = raw_ret
+    else:
+        eff_retries = DEFAULT_MAX_RETRIES
+
+    # Effective input byte cap: A04 reference cap 32_768 unless contract specifies stricter max_input_bytes / effective_hard_cap_bytes
+    byte_caps = [A04_CONTEXT_REFERENCE_CAP_BYTES]
+    for bkey in ("max_input_bytes", "effective_hard_cap_bytes"):
+        if bkey in bl and bl[bkey] is not None:
+            bval = bl[bkey]
+            if not _is_strict_int(bval) or bval <= 0:
+                return None, f"INVALID_CONTRACT_{bkey.upper()}:{bval!r}"
+            byte_caps.append(bval)
+    eff_byte_cap = min(byte_caps)
+
+    return {
+        "max_steps": raw_steps,
+        "timeout_sec": eff_timeout,
+        "max_tokens": eff_tokens,
+        "max_cost_usd": eff_cost,
+        "max_retries": eff_retries,
+        "effective_input_byte_cap": eff_byte_cap,
+    }, None
+
+
+def _merge_stricter_effective_ceiling(
+    a: dict[str, Any] | None,
+    b: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Return element-wise minimum (stricter effective ceiling) across two normalized budget dicts."""
+    out: dict[str, Any] = {}
+    keys = set(a.keys() if a else ()) | set(b.keys() if b else ())
+    for k in keys:
+        va = a.get(k) if a else None
+        vb = b.get(k) if b else None
+        if va is None:
+            out[k] = vb
+        elif vb is None:
+            out[k] = va
+        else:
+            out[k] = min(va, vb)
+    return out
+
+
+def _check_effective_budget_within_ceiling(
+    ctrl_eff: dict[str, Any],
+    ceiling_eff: dict[str, Any],
+    *,
+    code_prefix: str,
+    stage: str,
+) -> list[str]:
+    """Verify normalized controller effective budget does NOT expand beyond trusted ceiling (narrower allowed)."""
+    violations: list[str] = []
+    for dim in ("max_steps", "max_tokens", "max_retries", "effective_input_byte_cap"):
+        if dim in ctrl_eff and dim in ceiling_eff:
+            cv = ctrl_eff[dim]
+            lv = ceiling_eff[dim]
+            if cv > lv:
+                violations.append(f"{code_prefix}:{stage}:{dim}:ctrl={cv}>ceiling={lv}")
+    for dim in ("timeout_sec", "max_cost_usd"):
+        if dim in ctrl_eff and dim in ceiling_eff:
+            cv = float(ctrl_eff[dim])
+            lv = float(ceiling_eff[dim])
+            if cv > lv + 1e-9:
+                violations.append(f"{code_prefix}:{stage}:{dim}:ctrl={cv}>ceiling={lv}")
+    return violations
+
+
+def _check_controller_usage_within_ceiling(
+    controller: Any,
+    ceiling_eff: dict[str, Any],
+    *,
+    code_prefix: str,
+    stage: str,
+) -> list[str]:
+    """Verify live controller counters have NOT exceeded effective budget ceilings."""
+    violations: list[str] = []
+    try:
+        steps_used, _ = _read_controller_counters(controller)
+    except TypeError as exc:
+        return [f"{code_prefix}:{stage}:INVALID_COUNTERS:{exc}"]
+    if "max_steps" in ceiling_eff and steps_used > ceiling_eff["max_steps"]:
+        violations.append(f"{code_prefix}:{stage}:steps_used={steps_used}>max_steps={ceiling_eff['max_steps']}")
+    if "max_tokens" in ceiling_eff and hasattr(controller, "tokens_used"):
+        tu = getattr(controller, "tokens_used", None)
+        if not _is_strict_int(tu) or tu < 0:
+            violations.append(f"{code_prefix}:{stage}:INVALID_TOKENS_USED:{tu!r}")
+        elif tu > ceiling_eff["max_tokens"]:
+            violations.append(f"{code_prefix}:{stage}:tokens_used={tu}>max_tokens={ceiling_eff['max_tokens']}")
+    if "max_cost_usd" in ceiling_eff and hasattr(controller, "cost_usd_used"):
+        cu = getattr(controller, "cost_usd_used", None)
+        if not _is_finite_number(cu) or float(cu) < 0.0:
+            violations.append(f"{code_prefix}:{stage}:INVALID_COST_USD_USED:{cu!r}")
+        elif float(cu) > float(ceiling_eff["max_cost_usd"]) + 1e-9:
+            violations.append(f"{code_prefix}:{stage}:cost_usd_used={cu}>max_cost_usd={ceiling_eff['max_cost_usd']}")
+    if "max_retries" in ceiling_eff and hasattr(controller, "retries_used"):
+        ru = getattr(controller, "retries_used", None)
+        if not _is_strict_int(ru) or ru < 0:
+            violations.append(f"{code_prefix}:{stage}:INVALID_RETRIES_USED:{ru!r}")
+        elif ru > ceiling_eff["max_retries"]:
+            violations.append(f"{code_prefix}:{stage}:retries_used={ru}>max_retries={ceiling_eff['max_retries']}")
+    return violations
 
 
 def _register_token_task_ownership(token: Any, task_id: str) -> str | None:
@@ -539,6 +796,13 @@ class _RegisteredLiveSession:
         "bound_controller",
         "segment_controllers",
         "bound_context_manager",
+        "bound_cm_contract_snapshot",
+        "bound_cm_contract_sha256",
+        "bound_cm_effective_budget",
+        "first_observed_cm_contract_snapshot",
+        "first_observed_cm_contract_sha256",
+        "trusted_controller_effective_budget",
+        "effective_budget_ceiling",
         "observed_reader_objects",
         "session_mode",
         "is_test_only_probe",
@@ -577,6 +841,13 @@ class _RegisteredLiveSession:
         bound_controller: Any,
         segment_controllers: tuple[Any, ...],
         bound_context_manager: Any | None,
+        bound_cm_contract_snapshot: bytes | None,
+        bound_cm_contract_sha256: str | None,
+        bound_cm_effective_budget: dict[str, Any] | None,
+        first_observed_cm_contract_snapshot: bytes | None,
+        first_observed_cm_contract_sha256: str | None,
+        trusted_controller_effective_budget: dict[str, Any] | None,
+        effective_budget_ceiling: dict[str, Any] | None,
         observed_reader_objects: tuple[Any, ...],
         session_mode: str,
         is_test_only_probe: bool,
@@ -607,6 +878,17 @@ class _RegisteredLiveSession:
         self.bound_controller = bound_controller
         self.segment_controllers = segment_controllers
         self.bound_context_manager = bound_context_manager
+        self.bound_cm_contract_snapshot = bound_cm_contract_snapshot
+        self.bound_cm_contract_sha256 = bound_cm_contract_sha256
+        self.bound_cm_effective_budget = dict(bound_cm_effective_budget) if bound_cm_effective_budget is not None else None
+        self.first_observed_cm_contract_snapshot = first_observed_cm_contract_snapshot
+        self.first_observed_cm_contract_sha256 = first_observed_cm_contract_sha256
+        self.trusted_controller_effective_budget = (
+            dict(trusted_controller_effective_budget) if trusted_controller_effective_budget is not None else None
+        )
+        self.effective_budget_ceiling = (
+            dict(effective_budget_ceiling) if effective_budget_ceiling is not None else None
+        )
         self.observed_reader_objects = observed_reader_objects
         self.session_mode = session_mode
         self.is_test_only_probe = bool(is_test_only_probe)
@@ -827,8 +1109,38 @@ def verify_live_observation_session(
                         )
                     else:
                         meta["controller_counters_post_finalize_matched"] = True
+                # IF02-R5-GPT-01 (NC-14): Re-verify live controller effective budget & usage against sealed ceiling
+                if reg.effective_budget_ceiling is not None:
+                    live_eff, eff_err = _extract_controller_effective_budget(expected_controller)
+                    if eff_err is not None or live_eff is None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_CONTROLLER_INVALID_BUDGET:{eff_err}")
+                    else:
+                        for v in _check_effective_budget_within_ceiling(
+                            live_eff,
+                            reg.effective_budget_ceiling,
+                            code_prefix="CF07_BUDGET_POST_FINALIZE_CONTROLLER_CONTRACT_DRIFT",
+                            stage="verify_live_session",
+                        ):
+                            errors.append(v)
+                    for v in _check_controller_usage_within_ceiling(
+                        expected_controller,
+                        reg.effective_budget_ceiling,
+                        code_prefix="CF07_BUDGET_POST_FINALIZE_USAGE_EXCEEDS_CAP",
+                        stage="verify_live_session",
+                    ):
+                        errors.append(v)
 
-        # 5. Actual A04 reader object identity (`is`) when expected_context_manager is supplied
+        # 5. Actual A04 reader object identity (`is`) & immutable TaskContract snapshot integrity (IF02-R5-GPT-02 / NC-15)
+        if reg.bound_context_manager is not None and reg.bound_cm_contract_snapshot is not None:
+            live_bound_snap = _snapshot_task_contract(reg.bound_context_manager)
+            if live_bound_snap is None or live_bound_snap[0] != reg.bound_cm_contract_snapshot:
+                meta["reader_identity_verified"] = False
+                errors.append(
+                    f"CF07_BUDGET_POST_FINALIZE_CM_CONTRACT_DRIFT:"
+                    f"expected_sha256={reg.bound_cm_contract_sha256},"
+                    f"got_sha256={live_bound_snap[1] if live_bound_snap else 'INVALID'}"
+                )
+
         if expected_context_manager is not None:
             if not _is_authorized_a04_context_manager(expected_context_manager):
                 meta["reader_identity_verified"] = False
@@ -845,6 +1157,67 @@ def verify_live_observation_session(
             ):
                 meta["reader_identity_verified"] = False
                 errors.append("CF07_BUDGET_READER_OBJECT_IDENTITY_MISMATCH:observed_read_object")
+            else:
+                exp_cm_snap = _snapshot_task_contract(expected_context_manager)
+                exp_cm_tid = getattr(getattr(expected_context_manager, "task_contract", None), "task_id", None)
+                if exp_cm_snap is None:
+                    meta["reader_identity_verified"] = False
+                    errors.append("CF07_BUDGET_EXPECTED_CM_MISSING_TASK_CONTRACT_SNAPSHOT")
+                elif exp_cm_tid != reg.task_id:
+                    meta["reader_identity_verified"] = False
+                    errors.append(
+                        f"CF07_BUDGET_EXPECTED_CM_TASK_ID_MISMATCH:cm_task={exp_cm_tid!r},expected={reg.task_id!r}"
+                    )
+                elif reg.bound_cm_contract_snapshot is not None and exp_cm_snap[0] != reg.bound_cm_contract_snapshot:
+                    meta["reader_identity_verified"] = False
+                    errors.append(
+                        f"CF07_BUDGET_EXPECTED_CM_CONTRACT_DRIFT:"
+                        f"expected_sha256={reg.bound_cm_contract_sha256},got_sha256={exp_cm_snap[1]}"
+                    )
+                elif (
+                    reg.bound_cm_contract_snapshot is None
+                    and reg.first_observed_cm_contract_snapshot is not None
+                    and exp_cm_snap[0] != reg.first_observed_cm_contract_snapshot
+                ):
+                    meta["reader_identity_verified"] = False
+                    errors.append(
+                        f"CF07_BUDGET_EXPECTED_CM_CONTRACT_DRIFT_VS_FIRST_READ:"
+                        f"expected_sha256={reg.first_observed_cm_contract_sha256},got_sha256={exp_cm_snap[1]}"
+                    )
+                else:
+                    # Prevent expected_context_manager from retroactively ratifying an inconsistent/drifted budget contract
+                    exp_cm_eff, exp_cm_err = _extract_contract_effective_budget(expected_context_manager)
+                    if exp_cm_err is not None or exp_cm_eff is None:
+                        meta["reader_identity_verified"] = False
+                        errors.append(f"CF07_BUDGET_EXPECTED_CM_INVALID_BUDGET_LIMITS:{exp_cm_err}")
+                    else:
+                        if reg.trusted_controller_effective_budget is not None:
+                            for v in _check_effective_budget_within_ceiling(
+                                reg.trusted_controller_effective_budget,
+                                exp_cm_eff,
+                                code_prefix="CF07_BUDGET_CONTROLLER_EXCEEDS_EXPECTED_CM_CONTRACT",
+                                stage="verify_live_session",
+                            ):
+                                errors.append(v)
+                        for idx, seg_ctrl in enumerate(reg.segment_controllers):
+                            sc_eff, sc_err = _extract_controller_effective_budget(seg_ctrl)
+                            if sc_err is not None or sc_eff is None:
+                                errors.append(f"CF07_BUDGET_SEGMENT_CONTROLLER_INVALID_BUDGET:seg={idx}:{sc_err}")
+                            else:
+                                for v in _check_effective_budget_within_ceiling(
+                                    sc_eff,
+                                    exp_cm_eff,
+                                    code_prefix="CF07_BUDGET_CONTROLLER_EXCEEDS_EXPECTED_CM_CONTRACT",
+                                    stage=f"segment_{idx}",
+                                ):
+                                    errors.append(v)
+                            for v in _check_controller_usage_within_ceiling(
+                                seg_ctrl,
+                                exp_cm_eff,
+                                code_prefix="CF07_BUDGET_USAGE_EXCEEDS_EXPECTED_CM_CONTRACT",
+                                stage=f"segment_{idx}",
+                            ):
+                                errors.append(v)
 
         # 6. Observer boundary, thread, shadow controller/reader, & read integrity checks
         if reg.uncovered_thread_detected or not reg.call_chain_complete or reg.blocked_reason is not None:
@@ -944,6 +1317,7 @@ def commit_live_observation_session_consumption(
     reservation_token: Any,
     audit_succeeded: bool,
     expected_controller: Any | None = None,
+    expected_context_manager: Any | None = None,
     now_monotonic: float | None = None,
 ) -> dict[str, Any]:
     """Phase 2 atomic commit/abort of an exclusive IN_FLIGHT_OFFICIAL_AUDIT reservation (R3-GPT-02).
@@ -1000,6 +1374,53 @@ def commit_live_observation_session_consumption(
                             f"CF07_BUDGET_POST_FINALIZE_CONTROLLER_MUTATION:commit_time:"
                             f"live=({live_s},{live_r})!=finalized=({exp_s},{exp_r})"
                         )
+                if reg.effective_budget_ceiling is not None:
+                    live_eff, eff_err = _extract_controller_effective_budget(expected_controller)
+                    if eff_err is not None or live_eff is None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_CONTROLLER_INVALID_BUDGET:commit_time:{eff_err}")
+                    else:
+                        for v in _check_effective_budget_within_ceiling(
+                            live_eff,
+                            reg.effective_budget_ceiling,
+                            code_prefix="CF07_BUDGET_POST_FINALIZE_CONTROLLER_CONTRACT_DRIFT",
+                            stage="commit_time",
+                        ):
+                            errors.append(v)
+                    for v in _check_controller_usage_within_ceiling(
+                        expected_controller,
+                        reg.effective_budget_ceiling,
+                        code_prefix="CF07_BUDGET_POST_FINALIZE_USAGE_EXCEEDS_CAP",
+                        stage="commit_time",
+                    ):
+                        errors.append(v)
+
+        if reg.bound_context_manager is not None and reg.bound_cm_contract_snapshot is not None:
+            live_bound_snap = _snapshot_task_contract(reg.bound_context_manager)
+            if live_bound_snap is None or live_bound_snap[0] != reg.bound_cm_contract_snapshot:
+                errors.append(
+                    f"CF07_BUDGET_POST_FINALIZE_CM_CONTRACT_DRIFT:commit_time:"
+                    f"expected_sha256={reg.bound_cm_contract_sha256},"
+                    f"got_sha256={live_bound_snap[1] if live_bound_snap else 'INVALID'}"
+                )
+        if expected_context_manager is not None:
+            if reg.bound_context_manager is not None and expected_context_manager is not reg.bound_context_manager:
+                errors.append("CF07_BUDGET_READER_OBJECT_IDENTITY_MISMATCH:commit_time")
+            elif reg.bound_cm_contract_snapshot is not None:
+                exp_snap = _snapshot_task_contract(expected_context_manager)
+                if exp_snap is None or exp_snap[0] != reg.bound_cm_contract_snapshot:
+                    errors.append(
+                        f"CF07_BUDGET_EXPECTED_CM_CONTRACT_DRIFT:commit_time:"
+                        f"expected_sha256={reg.bound_cm_contract_sha256},"
+                        f"got_sha256={exp_snap[1] if exp_snap else 'INVALID'}"
+                    )
+            elif reg.first_observed_cm_contract_snapshot is not None:
+                exp_snap = _snapshot_task_contract(expected_context_manager)
+                if exp_snap is None or exp_snap[0] != reg.first_observed_cm_contract_snapshot:
+                    errors.append(
+                        f"CF07_BUDGET_EXPECTED_CM_CONTRACT_DRIFT_VS_FIRST_READ:commit_time:"
+                        f"expected_sha256={reg.first_observed_cm_contract_sha256},"
+                        f"got_sha256={exp_snap[1] if exp_snap else 'INVALID'}"
+                    )
 
         reg.reservation_token = None
         reg.consumed_for_official_audit = True
@@ -1060,6 +1481,12 @@ class IndependentBudgetControllerObserver:
         self._bound_context_manager: Any | None = None
         self._bound_cm_contract_snapshot: bytes | None = None
         self._bound_cm_contract_sha256: str | None = None
+        self._bound_cm_effective_budget: dict[str, Any] | None = None
+        self._first_observed_cm_contract_snapshot: bytes | None = None
+        self._first_observed_cm_contract_sha256: str | None = None
+        self._first_observed_cm_effective_budget: dict[str, Any] | None = None
+        self._trusted_controller_effective_budget: dict[str, Any] | None = None
+        self._effective_budget_ceiling: dict[str, Any] | None = None
         self._pending_recovery_authority: dict[str, Any] | None = None
         if context_manager is not None:
             if not _is_authorized_a04_context_manager(context_manager):
@@ -1071,8 +1498,13 @@ class IndependentBudgetControllerObserver:
                 raise TypeError(
                     "context_manager.task_contract must provide an immutable canonical to_dict() snapshot"
                 )
+            cm_eff, cm_eff_err = _extract_contract_effective_budget(context_manager)
+            if cm_eff_err is not None or cm_eff is None:
+                raise ValueError(f"context_manager.task_contract has invalid budget_limits: {cm_eff_err}")
             self._bound_context_manager = context_manager
             self._bound_cm_contract_snapshot, self._bound_cm_contract_sha256 = cm_snap
+            self._bound_cm_effective_budget = cm_eff
+            self._effective_budget_ceiling = dict(cm_eff)
 
         # IF02 Section 2: Explicit 3-state token authority (UNBOUND / LOCKED_TOKEN / LOCKED_NONE)
         self._bound_cancel_token: Any | None = None
@@ -1149,6 +1581,91 @@ class IndependentBudgetControllerObserver:
         self._blocked_reason: str | None = None
         self._completed_session: CompletedBudgetObservationSession | None = None
 
+    def _append_unique_violation(self, code: str) -> None:
+        if code not in self.integrity_violations:
+            self.integrity_violations.append(code)
+
+    def _verify_bound_cm_contract_integrity(self, *, stage: str, raise_on_drift: bool = False) -> bool:
+        """Verify bound A04 ContextManager's TaskContract content has NOT drifted (IF02-R5-GPT-02 / NC-15)."""
+        if self._bound_context_manager is None:
+            return True
+        cur_snap = _snapshot_task_contract(self._bound_context_manager)
+        if cur_snap is None or self._bound_cm_contract_snapshot is None or cur_snap[0] != self._bound_cm_contract_snapshot:
+            self._channel_trusted = False
+            got_sha = cur_snap[1] if cur_snap is not None else "INVALID"
+            self._append_unique_violation(
+                f"CONTEXT_MANAGER_TASK_CONTRACT_DRIFT:{stage}:"
+                f"expected_sha256={self._bound_cm_contract_sha256},got_sha256={got_sha}"
+            )
+            if raise_on_drift:
+                raise RuntimeError(f"OBSERVER_CONTEXT_MANAGER_TASK_CONTRACT_DRIFT:{stage}")
+            return False
+        cm_tid = getattr(getattr(self._bound_context_manager, "task_contract", None), "task_id", None)
+        if self.task_id is not None and cm_tid != self.task_id:
+            self._channel_trusted = False
+            self._append_unique_violation(
+                f"CONTEXT_MANAGER_TASK_CONTRACT_MISMATCH:{stage}:cm_task={cm_tid!r},expected={self.task_id!r}"
+            )
+            if raise_on_drift:
+                raise RuntimeError(f"OBSERVER_CONTEXT_MANAGER_TASK_MISMATCH:{stage}")
+            return False
+        return True
+
+    def _verify_controller_contract_integrity(
+        self,
+        *,
+        stage: str,
+        controller_override: Any | None = None,
+        raise_on_violation: bool = False,
+    ) -> bool:
+        """Verify live A02 controller effective budget & usage stay within trusted contract ceiling (IF02-R5-GPT-01 / NC-14)."""
+        ctrl = self.controller if controller_override is None else controller_override
+        if ctrl is None:
+            return True
+        ctrl_eff, eff_err = _extract_controller_effective_budget(ctrl)
+        if eff_err is not None or ctrl_eff is None:
+            self._channel_trusted = False
+            self._append_unique_violation(f"CONTROLLER_INVALID_EFFECTIVE_BUDGET:{stage}:{eff_err}")
+            if raise_on_violation:
+                raise RuntimeError(f"OBSERVER_CONTROLLER_EFFECTIVE_BUDGET_CONTRACT_MISMATCH:{stage}:{eff_err}")
+            return False
+
+        ceiling = _merge_stricter_effective_ceiling(
+            self._effective_budget_ceiling,
+            _merge_stricter_effective_ceiling(
+                self._bound_cm_effective_budget,
+                self._trusted_controller_effective_budget,
+            ),
+        )
+        if not ceiling:
+            return True
+
+        violations: list[str] = []
+        violations.extend(
+            _check_effective_budget_within_ceiling(
+                ctrl_eff,
+                ceiling,
+                code_prefix="CONTROLLER_EFFECTIVE_BUDGET_EXCEEDS_TRUSTED_CONTRACT",
+                stage=stage,
+            )
+        )
+        violations.extend(
+            _check_controller_usage_within_ceiling(
+                ctrl,
+                ceiling,
+                code_prefix="CONTROLLER_USAGE_EXCEEDS_TRUSTED_CONTRACT_CAP",
+                stage=stage,
+            )
+        )
+        if violations:
+            self._channel_trusted = False
+            for v in violations:
+                self._append_unique_violation(v)
+            if raise_on_violation:
+                raise RuntimeError(f"OBSERVER_CONTROLLER_EFFECTIVE_BUDGET_CONTRACT_MISMATCH:{violations[0]}")
+            return False
+        return True
+
     def bind_context_manager(self, *, context_manager: Any, resumed: bool = False) -> None:
         """Bind real A04 ContextManager object (`is` identity) with immutable TaskContract snapshot & WAL recovery authority (IF02-GPT-01)."""
         if self._finalized or self._aborted:
@@ -1168,6 +1685,11 @@ class IndependentBudgetControllerObserver:
             raise TypeError(
                 "context_manager.task_contract must provide an immutable canonical to_dict() snapshot"
             )
+        new_cm_eff, new_cm_eff_err = _extract_contract_effective_budget(context_manager)
+        if new_cm_eff_err is not None or new_cm_eff is None:
+            self._channel_trusted = False
+            self.integrity_violations.append(f"CONTEXT_MANAGER_INVALID_BUDGET_LIMITS:{new_cm_eff_err}")
+            raise ValueError(f"OBSERVER_CONTEXT_MANAGER_INVALID_BUDGET_LIMITS: {new_cm_eff_err}")
         cm_task_id = getattr(getattr(context_manager, "task_contract", None), "task_id", None)
         if self.task_id is not None and cm_task_id != self.task_id:
             self._channel_trusted = False
@@ -1231,8 +1753,48 @@ class IndependentBudgetControllerObserver:
                     "resumed": True,
                 }
             )
+        else:
+            # First-time CM binding after controller was already attached: verify existing controller(s) fit CM contract!
+            if self._trusted_controller_effective_budget is not None:
+                v_init = _check_effective_budget_within_ceiling(
+                    self._trusted_controller_effective_budget,
+                    new_cm_eff,
+                    code_prefix="CONTROLLER_EFFECTIVE_BUDGET_EXCEEDS_TRUSTED_CONTRACT",
+                    stage="bind_context_manager",
+                )
+                if v_init:
+                    self._channel_trusted = False
+                    for v in v_init:
+                        self._append_unique_violation(v)
+                    raise RuntimeError(f"OBSERVER_CONTROLLER_EFFECTIVE_BUDGET_CONTRACT_MISMATCH:{v_init[0]}")
+            if self.controller is not None:
+                live_eff, live_err = _extract_controller_effective_budget(self.controller)
+                if live_err is not None or live_eff is None:
+                    self._channel_trusted = False
+                    self._append_unique_violation(f"CONTROLLER_INVALID_EFFECTIVE_BUDGET:bind_context_manager:{live_err}")
+                    raise RuntimeError(f"OBSERVER_CONTROLLER_EFFECTIVE_BUDGET_CONTRACT_MISMATCH:bind_context_manager:{live_err}")
+                v_live = _check_effective_budget_within_ceiling(
+                    live_eff,
+                    new_cm_eff,
+                    code_prefix="CONTROLLER_EFFECTIVE_BUDGET_EXCEEDS_TRUSTED_CONTRACT",
+                    stage="bind_context_manager",
+                ) + _check_controller_usage_within_ceiling(
+                    self.controller,
+                    new_cm_eff,
+                    code_prefix="CONTROLLER_USAGE_EXCEEDS_TRUSTED_CONTRACT_CAP",
+                    stage="bind_context_manager",
+                )
+                if v_live:
+                    self._channel_trusted = False
+                    for v in v_live:
+                        self._append_unique_violation(v)
+                    raise RuntimeError(f"OBSERVER_CONTROLLER_EFFECTIVE_BUDGET_CONTRACT_MISMATCH:{v_live[0]}")
         self._bound_context_manager = context_manager
         self._bound_cm_contract_snapshot, self._bound_cm_contract_sha256 = new_snap
+        self._bound_cm_effective_budget = new_cm_eff
+        self._effective_budget_ceiling = _merge_stricter_effective_ceiling(
+            self._effective_budget_ceiling, new_cm_eff
+        )
         if self._active_segment is not None:
             self._active_segment["context_manager_object_id"] = id(context_manager)
 
@@ -1662,6 +2224,11 @@ class IndependentBudgetControllerObserver:
             cm_matched = bool(rec["cm_matched"])
             if rec["cm_binding_mode"] == "LEGITIMATE_UNATTACHED_CM_DENIAL" and reason_code != "RETRIEVE_EVIDENCE_UNGATED":
                 cm_matched = False
+            if self._bound_context_manager is not None and not self._verify_bound_cm_contract_integrity(
+                stage="admission_return", raise_on_drift=False
+            ):
+                cm_matched = False
+            self._verify_controller_contract_integrity(stage="admission_return", raise_on_violation=False)
             ev = {
                 "policy_class": rec["policy_class"],
                 "authentic_policy_decision": authentic_pd,
@@ -1735,6 +2302,8 @@ class IndependentBudgetControllerObserver:
             return
 
         if event == "call":
+            self._verify_controller_contract_integrity(stage="consume_call", raise_on_violation=False)
+            self._verify_bound_cm_contract_integrity(stage="consume_call", raise_on_drift=False)
             self._last_consume_entry_pending_unwind = None
             if self._active_consume_stack:
                 self._channel_trusted = False
@@ -1840,6 +2409,8 @@ class IndependentBudgetControllerObserver:
                     }
                 )
             self.consume_events.append(entry)
+            self._verify_controller_contract_integrity(stage="consume_return", raise_on_violation=False)
+            self._verify_bound_cm_contract_integrity(stage="consume_return", raise_on_drift=False)
             if self._active_retrieval_decision is not None:
                 self._active_retrieval_decision["consume_calls"].append(entry)
             elif self._active_decision_context is not None:
@@ -1930,6 +2501,35 @@ class IndependentBudgetControllerObserver:
             if f_self not in self._observed_reader_objects:
                 self._observed_reader_objects.append(f_self)
 
+            # IF02-R5-GPT-02 (NC-15): Verify TaskContract snapshot integrity on EVERY direct A04 read entry!
+            if self._bound_context_manager is not None:
+                self._verify_bound_cm_contract_integrity(stage="retrieve_evidence_call", raise_on_drift=False)
+            else:
+                obs_snap = _snapshot_task_contract(f_self)
+                if obs_snap is None:
+                    self._channel_trusted = False
+                    self._append_unique_violation("CONTEXT_MANAGER_MISSING_TASK_CONTRACT_SNAPSHOT:retrieve_evidence_call")
+                elif self._first_observed_cm_contract_snapshot is None:
+                    self._first_observed_cm_contract_snapshot, self._first_observed_cm_contract_sha256 = obs_snap
+                    obs_eff, obs_eff_err = _extract_contract_effective_budget(f_self)
+                    if obs_eff_err is not None or obs_eff is None:
+                        self._channel_trusted = False
+                        self._append_unique_violation(
+                            f"CONTEXT_MANAGER_INVALID_BUDGET_LIMITS:retrieve_evidence_call:{obs_eff_err}"
+                        )
+                    else:
+                        self._first_observed_cm_effective_budget = obs_eff
+                        self._effective_budget_ceiling = _merge_stricter_effective_ceiling(
+                            self._effective_budget_ceiling, obs_eff
+                        )
+                elif obs_snap[0] != self._first_observed_cm_contract_snapshot:
+                    self._channel_trusted = False
+                    self._append_unique_violation(
+                        f"CONTEXT_MANAGER_TASK_CONTRACT_DRIFT:retrieve_evidence_call:"
+                        f"expected_sha256={self._first_observed_cm_contract_sha256},got_sha256={obs_snap[1]}"
+                    )
+            self._verify_controller_contract_integrity(stage="retrieve_evidence_call", raise_on_violation=False)
+
             self._active_read_stack.append(
                 {
                     "frame_id": id(frame),
@@ -2008,6 +2608,20 @@ class IndependentBudgetControllerObserver:
                 )
             self.read_events.append(entry)
 
+            # IF02-R5-GPT-02 (NC-15): Re-verify TaskContract snapshot & controller budget on read RETURN!
+            if self._bound_context_manager is not None:
+                self._verify_bound_cm_contract_integrity(stage="retrieve_evidence_return", raise_on_drift=False)
+            elif self._first_observed_cm_contract_snapshot is not None:
+                ret_snap = _snapshot_task_contract(rec["reader_obj"])
+                if ret_snap is None or ret_snap[0] != self._first_observed_cm_contract_snapshot:
+                    self._channel_trusted = False
+                    self._append_unique_violation(
+                        f"CONTEXT_MANAGER_TASK_CONTRACT_DRIFT:retrieve_evidence_return:"
+                        f"expected_sha256={self._first_observed_cm_contract_sha256},"
+                        f"got_sha256={ret_snap[1] if ret_snap else 'INVALID'}"
+                    )
+            self._verify_controller_contract_integrity(stage="retrieve_evidence_return", raise_on_violation=False)
+
             if self._active_retrieval_decision is not None:
                 self._active_retrieval_decision["read_calls"].append(entry)
             elif self._active_decision_context is not None:
@@ -2049,6 +2663,24 @@ class IndependentBudgetControllerObserver:
             raise RuntimeError("OBSERVER_SESSION_ALREADY_ABORTED: aborted observer cannot be reused")
 
         init_s, init_r = _validate_controller_contract(controller)
+        ctrl_eff, ctrl_eff_err = _extract_controller_effective_budget(controller)
+        if ctrl_eff_err is not None or ctrl_eff is None:
+            self._channel_trusted = False
+            self._append_unique_violation(f"CONTROLLER_INVALID_EFFECTIVE_BUDGET:attach_controller:{ctrl_eff_err}")
+            raise ValueError(f"OBSERVER_CONTROLLER_INVALID_EFFECTIVE_BUDGET: {ctrl_eff_err}")
+
+        if self._bound_context_manager is not None:
+            # Verify pre-bound CM contract has not drifted and matches task_id BEFORE attaching controller
+            cm_tid = getattr(getattr(self._bound_context_manager, "task_contract", None), "task_id", None)
+            if cm_tid != task_id:
+                self._channel_trusted = False
+                self._append_unique_violation(
+                    f"CONTEXT_MANAGER_TASK_CONTRACT_MISMATCH:attach_controller:cm_task={cm_tid!r},expected={task_id!r}"
+                )
+                raise ValueError(
+                    f"OBSERVER_CONTEXT_MANAGER_TASK_MISMATCH: got {cm_tid!r}, expected {task_id!r}"
+                )
+            self._verify_bound_cm_contract_integrity(stage="attach_controller", raise_on_drift=True)
 
         if self._prebound_task_id is not None and task_id != self._prebound_task_id:
             self.integrity_violations.append(
@@ -2087,15 +2719,33 @@ class IndependentBudgetControllerObserver:
                 raise ValueError(
                     f"OBSERVER_NON_MONOTONIC_RESUMED_BASELINE: resumed ({init_s},{init_r}) < prior ({prev_s},{prev_r})"
                 )
+            # IF02-R5-GPT-01 (NC-14): Resumed controller MUST NOT expand effective budget beyond trusted contract/prior segment!
+            self._verify_controller_contract_integrity(
+                stage="attach_controller_resumed",
+                controller_override=controller,
+                raise_on_violation=True,
+            )
             if self._active_segment is not None:
                 self._active_segment["final_controller_state"] = {
                     "steps_used": prev_s,
                     "retrieve_evidence_steps_used": prev_r,
                 }
             self._restore_profiler()
+        else:
+            # IF02-R5-GPT-01 (NC-14): Initial controller MUST NOT expand effective budget beyond pre-bound TaskContract!
+            self._verify_controller_contract_integrity(
+                stage="attach_controller_initial",
+                controller_override=controller,
+                raise_on_violation=True,
+            )
 
         self._session_mode = SESSION_MODE_PRODUCTION_LIFECYCLE
         self.task_id = task_id
+        if self._trusted_controller_effective_budget is None:
+            self._trusted_controller_effective_budget = dict(ctrl_eff)
+        self._effective_budget_ceiling = _merge_stricter_effective_ceiling(
+            self._effective_budget_ceiling, ctrl_eff
+        )
         if self._bound_cancel_token is not None:
             cross_err = _register_token_task_ownership(self._bound_cancel_token, task_id)
             if cross_err is not None:
@@ -2182,6 +2832,8 @@ class IndependentBudgetControllerObserver:
             )
 
         sb, rb = _read_controller_counters(self.controller)
+        self._verify_bound_cm_contract_integrity(stage="on_model_decision", raise_on_drift=False)
+        self._verify_controller_contract_integrity(stage="on_model_decision", raise_on_violation=False)
         self._seen_decision_ids.add(dec_key)
         self._model_decisions.append(
             {
@@ -2290,6 +2942,8 @@ class IndependentBudgetControllerObserver:
                 )
 
         sa, ra = _read_controller_counters(self.controller)
+        self._verify_bound_cm_contract_integrity(stage="on_retrieve_evidence_finished", raise_on_drift=False)
+        self._verify_controller_contract_integrity(stage="on_retrieve_evidence_finished", raise_on_violation=False)
         sb = act["steps_used_before"]
         rb = act["retrieve_evidence_steps_before"]
         sd = sa - sb
@@ -2795,6 +3449,17 @@ class IndependentBudgetControllerObserver:
                 self._active_retrieval_decision = None
 
             fin_s, fin_r = _read_controller_counters(self.controller)
+            self._verify_bound_cm_contract_integrity(stage="finalize_observations", raise_on_drift=False)
+            self._verify_controller_contract_integrity(stage="finalize_observations", raise_on_violation=False)
+            if self._bound_context_manager is None and self._first_observed_cm_contract_snapshot is not None and self._observed_reader_objects:
+                fin_cm_snap = _snapshot_task_contract(self._observed_reader_objects[-1])
+                if fin_cm_snap is None or fin_cm_snap[0] != self._first_observed_cm_contract_snapshot:
+                    self._channel_trusted = False
+                    self._append_unique_violation(
+                        f"CONTEXT_MANAGER_TASK_CONTRACT_DRIFT:finalize_observations:"
+                        f"expected_sha256={self._first_observed_cm_contract_sha256},"
+                        f"got_sha256={fin_cm_snap[1] if fin_cm_snap else 'INVALID'}"
+                    )
             self.final_controller_state = {
                 "steps_used": fin_s,
                 "retrieve_evidence_steps_used": fin_r,
@@ -2986,6 +3651,13 @@ class IndependentBudgetControllerObserver:
             bound_controller=self.controller,
             segment_controllers=tuple(self._segment_controllers) if self._segment_controllers else (self.controller,),
             bound_context_manager=self._bound_context_manager,
+            bound_cm_contract_snapshot=self._bound_cm_contract_snapshot,
+            bound_cm_contract_sha256=self._bound_cm_contract_sha256,
+            bound_cm_effective_budget=self._bound_cm_effective_budget,
+            first_observed_cm_contract_snapshot=self._first_observed_cm_contract_snapshot,
+            first_observed_cm_contract_sha256=self._first_observed_cm_contract_sha256,
+            trusted_controller_effective_budget=self._trusted_controller_effective_budget,
+            effective_budget_ceiling=self._effective_budget_ceiling,
             observed_reader_objects=tuple(self._observed_reader_objects),
             session_mode=session_mode,
             is_test_only_probe=self.is_test_only_probe,
@@ -3098,6 +3770,17 @@ class IndependentBudgetControllerObserver:
             self._restore_profiler()
             self._observing = False
             fin_s, fin_r = _read_controller_counters(self.controller)
+            self._verify_bound_cm_contract_integrity(stage="finalize_observations", raise_on_drift=False)
+            self._verify_controller_contract_integrity(stage="finalize_observations", raise_on_violation=False)
+            if self._bound_context_manager is None and self._first_observed_cm_contract_snapshot is not None and self._observed_reader_objects:
+                fin_cm_snap = _snapshot_task_contract(self._observed_reader_objects[-1])
+                if fin_cm_snap is None or fin_cm_snap[0] != self._first_observed_cm_contract_snapshot:
+                    self._channel_trusted = False
+                    self._append_unique_violation(
+                        f"CONTEXT_MANAGER_TASK_CONTRACT_DRIFT:finalize_observations:"
+                        f"expected_sha256={self._first_observed_cm_contract_sha256},"
+                        f"got_sha256={fin_cm_snap[1] if fin_cm_snap else 'INVALID'}"
+                    )
             self.final_controller_state = {
                 "steps_used": fin_s,
                 "retrieve_evidence_steps_used": fin_r,

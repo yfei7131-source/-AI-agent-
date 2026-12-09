@@ -55,7 +55,8 @@ class TestIC01R3IF02A05R5WalAuthorityAndUniqueAdmission(unittest.TestCase):
             cm1, eid1 = _make_cm_with_doc(t1, root / "ev1")
             cm2, _ = _make_cm_with_doc(t2, root / "ev2")
             ctrl1 = TaskBudgetController.from_budget(t1.budget)
-            ctrl2 = TaskBudgetController.from_budget(t2.budget)
+            # Same-contract ctrl2 (max_steps=10) so attach_controller succeeds and isolates bind_context_manager CM-mismatch guard
+            ctrl2 = TaskBudgetController.from_budget(t1.budget)
 
             with create_production_budget_observer(context_manager=cm1, cancel_token=None) as obs:
                 obs.attach_controller(task_id=t1.task_id, controller=ctrl1, resumed=False)

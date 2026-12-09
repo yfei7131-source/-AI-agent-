@@ -1340,6 +1340,7 @@ def audit_non_m_reg_context_events(
                         reservation_token=reservation_token,
                         audit_succeeded=False,
                         expected_controller=expected_controller,
+                        expected_context_manager=expected_context_manager,
                         now_monotonic=session_now_monotonic,
                     )
                     reservation_token = None
@@ -1372,6 +1373,7 @@ def audit_non_m_reg_context_events(
                         reservation_token=reservation_token,
                         audit_succeeded=is_official_eligible,
                         expected_controller=expected_controller,
+                        expected_context_manager=expected_context_manager,
                         now_monotonic=session_now_monotonic,
                     )
                     reservation_token = None
@@ -1416,6 +1418,7 @@ def audit_non_m_reg_context_events(
                         reservation_token=reservation_token,
                         audit_succeeded=False,
                         expected_controller=expected_controller,
+                        expected_context_manager=expected_context_manager,
                         now_monotonic=session_now_monotonic,
                     )
                     reservation_token = None
