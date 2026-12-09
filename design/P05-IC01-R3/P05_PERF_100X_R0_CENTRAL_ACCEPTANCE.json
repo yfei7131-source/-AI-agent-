@@ -1,0 +1,113 @@
+{
+  "decision": "DEC-55",
+  "status": "CONDITIONAL",
+  "baseline": {
+    "commit": "fe03e8a53742586f10a8ca7d60723428fc6bf0b3",
+    "tree": "09c041862b16921228042b4909e87a9db5b578a2",
+    "offline_files": 854
+  },
+  "zip": {
+    "name": "OMEGA_AGENT_P05_PERF_100X_R0.zip",
+    "files": 28,
+    "crc": "PASS",
+    "index": "26/26",
+    "sha": "27/27",
+    "computed_external": "fd7c32c863582b4cdd1d39c677071def2a4bde0ffd25c297023df8b16d223668",
+    "independent_expected": "NOT_PROVIDED"
+  },
+  "research_only": true,
+  "production_patch": "N/A",
+  "new_candidate": "N/A",
+  "central_evidence_zip_sha256": "bc30d95a6bc07dd3f50ff9255f01da2778f6abb5af3d87c81cac618a470b4c23",
+  "central_exp04": {
+    "fact_counts": [
+      1,
+      10,
+      50,
+      100
+    ],
+    "local_wsl_ms": [
+      36.610926,
+      57.498429,
+      104.359633,
+      170.957164
+    ],
+    "central_linux_ms": [
+      40.334624,
+      55.744844,
+      126.408667,
+      222.714696
+    ],
+    "rchar_amplification": 101,
+    "not_disk_reads_or_speedup": true,
+    "complexity": "O(K*S) repeated make_anchor reads/hash/parse",
+    "evidence_fetch_sizes": [
+      "4KiB",
+      "64KiB",
+      "256KiB",
+      "2MiB"
+    ],
+    "local_ms": [
+      0.019513,
+      0.100687,
+      0.345398,
+      5.247086
+    ],
+    "central_ms": [
+      0.026738,
+      0.145377,
+      0.537229,
+      5.5991
+    ],
+    "central_cm_relative_fetch": [
+      2.164,
+      1.636
+    ]
+  },
+  "central_C17": {
+    "ms": [
+      38.96,
+      36.77,
+      39.42
+    ],
+    "internal_trace_complete": false,
+    "external": "OFFICIAL_LIVE",
+    "external_input_trace_complete": true,
+    "not_runtime_integrated_pass": true
+  },
+  "local_only": {
+    "trace_2000_wall_s": 20.965,
+    "trace_cpu_s": 10.103,
+    "trace_read_amplification": 998.53,
+    "full_verify_ms": 22.17,
+    "fsync_median_ms": 5.867,
+    "checkpoint_40_ms": 644.73,
+    "checkpoint_write_MB": 6.84,
+    "observer_extra_CPU_percent": 64.57,
+    "warm_bootstrap_ms": 7.79,
+    "static_initialization_percent": 90.24,
+    "C17_P50_ms": 190.08,
+    "C17_P95_ms": 206.4,
+    "M300_audit_ms": 33.22
+  },
+  "concerns": {
+    "PERF-R0-GPT-01": "Synthetic PEP669 microbenchmark 128x extra-overhead reduction not production equivalence; missing complete PY_UNWIND proof.",
+    "PERF-R0-GPT-02": "C17 external certification with trace_complete=True input does not establish actual internal trace_complete; CF07 OPEN.",
+    "PERF-R0-GPT-03": "Grouped fsync changes possible power-loss durability; HOLD unless original semantics proven equivalent or stronger.",
+    "PERF-R0-GPT-04": "Fingerprint not cryptographic full content hash; cache/index resource and measurement interference equivalence unproven."
+  },
+  "priority": [
+    "fact anchor single processing",
+    "trusted incremental Trace preserving durability",
+    "precise monitoring preserving independence",
+    "static bootstrap reuse",
+    "evidence/context redundant work",
+    "causal audit index",
+    "checkpoint/WAL incremental state"
+  ],
+  "fsync_group_commit": "HOLD",
+  "performance_100x": "NOT ACHIEVED; research target only",
+  "real_model": "BLOCKED",
+  "resource_quality": "unchanged",
+  "next": "PERF-R1 WAIT; no production changes; no automatic repeat or implementation"
+}

@@ -1,0 +1,150 @@
+{
+  "schema": "OMEGA_AGENT_CENTRAL_ACCEPTANCE_R6",
+  "date": "2026-12-09",
+  "decisions_approved": [
+    "DEC-51",
+    "DEC-52",
+    "DEC-53",
+    "DEC-54",
+    "DEC-55",
+    "DEC-56",
+    "DEC-57"
+  ],
+  "next_decision": "DEC-58",
+  "formal_progress_percent": 18,
+  "formal_stages": "3/10",
+  "p04": "PASS_SCOPED/MERGED; NOT FROZEN",
+  "p05_steps": "1/10; step 08",
+  "production_authenticity": "REWORK",
+  "plan_B": "CONDITIONAL",
+  "parent": {
+    "commit": "d9b6d8b04033bc9dfa5b5a5333faf12dd73b54ca",
+    "tree": "9c884fca9e5f9a17a41e63945044c81cd52de7d0",
+    "offline_files": 858
+  },
+  "candidate": {
+    "commit": "000c18d4b530c2a1fd0f5cb9fa1778d34552c3eb",
+    "tree": "760065e66c71eea2d4682b548b4773a4cabc4f89",
+    "offline_files": 859,
+    "branch": "agy/p05-ic01-r3-if02-a05-r6",
+    "accepted_scoped_files": 4,
+    "additions": 1166,
+    "deletions": 3,
+    "blobs": {
+      "src/omega_agent/verification/budget_observer.py": "ab77a60fc6b8da4c4142416947cc35857757ecef",
+      "src/omega_agent/verification/trace_audit.py": "a56b7f7b71db8e643c67d86919f55d9138b9847f",
+      "tests/p05_a05/test_ic01_r3_if02_a05_r5_wal_authority_and_unique_admission.py": "d6533da99ec8fefd78eefa4f08cf9d7efe1e11c5",
+      "tests/p05_a05/test_ic01_r3_if02_a05_r6_contract_consistency.py": "cda3dc234a1ad75bdeeb24b648908791f654f282"
+    }
+  },
+  "central_tests": {
+    "environment": "Linux CPython 3.13.5",
+    "pass": 164,
+    "fail": 3,
+    "skip": 0,
+    "total": 167,
+    "a05": "113/113",
+    "a04": "48/48",
+    "a01": "3/6",
+    "historical_failure": "CF07_BUDGET_MISSING_LIVE_A05_OBSERVATION_SESSION",
+    "peer": "PENDING_PEER",
+    "full_P05": false,
+    "rerun_during_governance": false
+  },
+  "protections": {
+    "main_files": "719/719",
+    "unchanged_parent": "855/855",
+    "original_probes": "6/6",
+    "incremental_blobs": "4/4",
+    "unauthorized_deletes": 0,
+    "public_abi": "fixed",
+    "a01_a04": "unchanged"
+  },
+  "counterexamples": {
+    "closed_scoped": "NC-01..15",
+    "open": "NC-16",
+    "count": 16,
+    "closed": 15,
+    "closed_percent": 93.75,
+    "not_global_defect_closure": true,
+    "NC14": "target effective budget mismatch guard exit 1",
+    "NC15": "untrusted, unofficial, invalid",
+    "positive_control": "same-contract segment official and valid",
+    "NC16": {
+      "defect": "IF02-R6-GPT-01",
+      "severity": "P0",
+      "status": "OPEN",
+      "probe": "IF02_A05_R6_CENTRAL_REPRO_RETRY_CONTINUITY.py",
+      "blob": "809de8d179266a01dbd9acd8f9dc17c42af24591",
+      "sha256": "43715ece358c78c94cbfd8284de133a94b7271ec2c7834ebf5baff7d079ebdd5",
+      "parent_and_candidate_reproduced": true,
+      "old_retries": 1,
+      "new_retries": 1,
+      "contract_retries": 1,
+      "actual_wal_restore": false,
+      "actual_steps": 2,
+      "actual_retrievals": 2,
+      "channel_trusted": true,
+      "official": true,
+      "valid": true,
+      "scope": "real A02 retry counter operations and A05 non-M_reg certification; not full Runtime retry tool execution or proven token/cost overrun",
+      "historical_residual_not_proven_regression": true
+    }
+  },
+  "defects": {
+    "IF02-R5-GPT-01": "CLOSED_SCOPED original NC-14 only",
+    "IF02-R5-GPT-02": "CLOSED_SCOPED original NC-15 only",
+    "IF02-R5-GPT-03": "OPEN; missing independent expected SHA256; index 34/36, checksum 35/36; self-reference; required README.md and ACCEPTANCE_RESULT.json present",
+    "IF02-GPT-01": "NC-11 closed scoped only; true WAL authority pending",
+    "IF02-R6-GPT-01": "OPEN P0"
+  },
+  "delivery": {
+    "zip": "OMEGA_AGENT_P05_IC01_R3_IF02_A05_R6.zip",
+    "files": 36,
+    "crc": "PASS",
+    "file_index": "34/36 FAIL",
+    "sha256sums": "35/36 FAIL",
+    "external_sha256_computed": "a00301a8c44a94300c7b7821855414c19e150ed6020ebfd9f270173f02dc5d3d",
+    "independent_expected_sha256": "NOT_PROVIDED",
+    "bundle": "PASS offline clone fsck",
+    "patch": "PASS exact tree"
+  },
+  "evidence": {
+    "zip": "OMEGA_AGENT_R6_PERF_R0_CENTRAL_EVIDENCE.zip",
+    "files": 18,
+    "manifest": "17/17 rechecked",
+    "sha256": "bc30d95a6bc07dd3f50ff9255f01da2778f6abb5af3d87c81cac618a470b4c23",
+    "not_whole_uploaded": true,
+    "hashes": {
+      "engineering/a01.log": "c132db611a604ea0efd19728d395f06825028672131383525618cc1bfaebcac4",
+      "engineering/a04.log": "9c8ee0fbc0ac387470e1764f59fa2c24b1b45e9e6e7f490c28bb7c13e6e0dddb",
+      "engineering/a05.log": "4d6a63dc72316186202a661d955c0a3351946e3f75630f38163e3dc7261299fa",
+      "engineering/isolated.json": "7967743f55e64d6ef2ded2d76b90aab8325ba849d3c5e2c661d3339a65b5b2bf",
+      "engineering/retry_parent.log": "98885695c6d9f651e780dffa3f1d3448baa8e3a8fcea7dccbe8a5c0668fd5f4c",
+      "engineering/retry_repo.log": "98885695c6d9f651e780dffa3f1d3448baa8e3a8fcea7dccbe8a5c0668fd5f4c",
+      "research/central_exp04.json": "0c36dfe600ca73038fc38497a1e40c2a07633804309bf96e0f5b01cb82a2da03",
+      "research/central_c17.json": "99073d6ad3de3e7febd64f1b6acf5a24cf22120748816f263d64a719088d3b47"
+    }
+  },
+  "scheduling": {
+    "A05_R7": "approved scoped remediation; dispatch only after governance verified and prompt QA",
+    "A01_internal": "WAIT",
+    "A01_integration": "WAIT",
+    "A02_A03": "FIXED",
+    "A04": "PASS_SCOPED/FIXED",
+    "PERF_R1": "WAIT",
+    "PERF_R0": "CONDITIONAL; no repeat all research",
+    "main": "no merge",
+    "real_model": "BLOCKED",
+    "official_18": "NOT_RUN"
+  },
+  "decisions": {
+    "DEC-51": "Accept four scoped increments, 859 offline files, 164/167; REWORK; 18%.",
+    "DEC-52": "Close NC-14/15 scoped, preserve all earlier gates and true WAL/cumulative budget continuity.",
+    "DEC-53": "Register NC-16 and IF02-R6-GPT-01 P0; retain delivery P2 OPEN.",
+    "DEC-54": "Minimal A05 cumulative-state continuity and package manifest correction; missing true WAL authority BLOCKED; no A01 write.",
+    "DEC-55": "Accept actual R0 research CONDITIONAL, retain four concerns; no implementation or wholesale rerun.",
+    "DEC-56": "A01 internal/integration and PERF-R1 WAIT; no weakened durability/authenticity/resources.",
+    "DEC-57": "Append approved governance, freeze input, PROMPT-QA before dispatch; no main merge."
+  }
+}
