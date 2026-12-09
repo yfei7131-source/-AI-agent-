@@ -564,6 +564,156 @@ def _check_effective_budget_within_ceiling(
     return violations
 
 
+_CUMULATIVE_INT_FIELDS: tuple[str, ...] = (
+    "steps_used",
+    "retrieve_evidence_steps_used",
+    "retries_used",
+    "failed_attempts_used",
+    "tokens_used",
+    "actual_settled_tokens",
+    "anomalous_fallback_tokens",
+)
+_CUMULATIVE_FLOAT_FIELDS: tuple[str, ...] = (
+    "cost_usd_used",
+    "actual_settled_usd",
+    "anomalous_fallback_usd",
+)
+
+
+def _read_controller_cumulative_state(controller: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Read real A02 cumulative consumption counters & validate non-monotonic releasable/transient field types (IF02-R6-GPT-01).
+
+    Cumulative (must NOT regress/reset across segments or in-place):
+      steps_used, retrieve_evidence_steps_used, retries_used, failed_attempts_used,
+      tokens_used, cost_usd_used, actual_settled_tokens, actual_settled_usd,
+      anomalous_fallback_tokens, anomalous_fallback_usd, prior_elapsed_sec (when carried > 0).
+    Releasable / transient (type-checked ONLY; legally allowed to decrease/toggle):
+      reserved_tokens, reserved_usd, pending_error_retry.
+    """
+    try:
+        steps, ret_steps = _read_controller_counters(controller)
+    except TypeError as exc:
+        return None, f"INVALID_COUNTERS:{exc}"
+    if ret_steps > steps:
+        return None, f"RETRIEVE_STEPS_EXCEEDS_TOTAL_STEPS:{ret_steps}>{steps}"
+
+    is_real_a02 = _is_real_a02_budget_controller(controller)
+    state: dict[str, Any] = {
+        "steps_used": steps,
+        "retrieve_evidence_steps_used": ret_steps,
+    }
+
+    for key in (
+        "retries_used",
+        "failed_attempts_used",
+        "tokens_used",
+        "actual_settled_tokens",
+        "anomalous_fallback_tokens",
+    ):
+        if is_real_a02 or hasattr(controller, key):
+            val = getattr(controller, key, None)
+            if not _is_strict_int(val) or val < 0:
+                return None, f"INVALID_CUMULATIVE_{key.upper()}:{val!r}"
+            state[key] = val
+
+    for key in _CUMULATIVE_FLOAT_FIELDS:
+        if is_real_a02 or hasattr(controller, key):
+            val = getattr(controller, key, None)
+            if not _is_finite_number(val) or float(val) < 0.0:
+                return None, f"INVALID_CUMULATIVE_{key.upper()}:{val!r}"
+            state[key] = round(float(val), 6)
+
+    if is_real_a02 or hasattr(controller, "prior_elapsed_sec"):
+        pe = getattr(controller, "prior_elapsed_sec", None)
+        if not _is_finite_number(pe) or float(pe) < 0.0:
+            return None, f"INVALID_PRIOR_ELAPSED_SEC:{pe!r}"
+        state["prior_elapsed_sec"] = round(float(pe), 6)
+
+    # Accounting consistency invariants on settled/anomalous breakdowns
+    if "tokens_used" in state:
+        tu = state["tokens_used"]
+        if "actual_settled_tokens" in state and state["actual_settled_tokens"] > tu:
+            return None, f"ACTUAL_SETTLED_TOKENS_EXCEEDS_TOTAL:{state['actual_settled_tokens']}>{tu}"
+        if "anomalous_fallback_tokens" in state and state["anomalous_fallback_tokens"] > tu:
+            return None, f"ANOMALOUS_FALLBACK_TOKENS_EXCEEDS_TOTAL:{state['anomalous_fallback_tokens']}>{tu}"
+    if "cost_usd_used" in state:
+        cu = float(state["cost_usd_used"])
+        if "actual_settled_usd" in state and float(state["actual_settled_usd"]) > cu + 1e-6:
+            return None, f"ACTUAL_SETTLED_USD_EXCEEDS_TOTAL:{state['actual_settled_usd']}>{cu}"
+        if "anomalous_fallback_usd" in state and float(state["anomalous_fallback_usd"]) > cu + 1e-6:
+            return None, f"ANOMALOUS_FALLBACK_USD_EXCEEDS_TOTAL:{state['anomalous_fallback_usd']}>{cu}"
+
+    # Validate releasable/transient fields' types WITHOUT adding them to monotonic state
+    if hasattr(controller, "reserved_tokens"):
+        rt = getattr(controller, "reserved_tokens", None)
+        if not _is_strict_int(rt) or rt < 0:
+            return None, f"INVALID_RESERVED_TOKENS:{rt!r}"
+    if hasattr(controller, "reserved_usd"):
+        ru = getattr(controller, "reserved_usd", None)
+        if not _is_finite_number(ru) or float(ru) < 0.0:
+            return None, f"INVALID_RESERVED_USD:{ru!r}"
+    if hasattr(controller, "pending_error_retry"):
+        pr = getattr(controller, "pending_error_retry", None)
+        if type(pr) is not bool:
+            return None, f"INVALID_PENDING_ERROR_RETRY:{pr!r}"
+
+    return state, None
+
+
+def _merge_cumulative_high_water(hw: dict[str, Any], cur: dict[str, Any]) -> dict[str, Any]:
+    """Advance cumulative high-water mark using element-wise max (NEVER double-counts carried state)."""
+    merged = dict(hw)
+    for k, v in cur.items():
+        if k not in merged or merged[k] is None:
+            merged[k] = v
+        elif k in _CUMULATIVE_INT_FIELDS:
+            merged[k] = max(int(merged[k]), int(v))
+        else:
+            merged[k] = round(max(float(merged[k]), float(v)), 6)
+    return merged
+
+
+def _check_cumulative_monotonicity(
+    prev_state: dict[str, Any],
+    new_state: dict[str, Any],
+    *,
+    stage: str,
+) -> list[str]:
+    """Detect any unauthorized drop/reset in cumulative budget consumption across or within segments (IF02-R6-GPT-01 / NC-16)."""
+    violations: list[str] = []
+    for k in _CUMULATIVE_INT_FIELDS:
+        if k in prev_state and k in new_state:
+            pv, nv = int(prev_state[k]), int(new_state[k])
+            if nv < pv:
+                violations.append(
+                    f"NON_MONOTONIC_CUMULATIVE_BUDGET_CONTINUITY:{stage}:{k}:new={nv}<prev={pv}"
+                )
+    for k in _CUMULATIVE_FLOAT_FIELDS:
+        if k in prev_state and k in new_state:
+            pv, nv = float(prev_state[k]), float(new_state[k])
+            if nv < pv - 1e-9:
+                violations.append(
+                    f"NON_MONOTONIC_CUMULATIVE_BUDGET_CONTINUITY:{stage}:{k}:new={nv}<prev={pv}"
+                )
+    if "prior_elapsed_sec" in prev_state and "prior_elapsed_sec" in new_state:
+        pv, nv = float(prev_state["prior_elapsed_sec"]), float(new_state["prior_elapsed_sec"])
+        if pv > 0.0 and nv < pv - 1e-6:
+            violations.append(
+                f"NON_MONOTONIC_CUMULATIVE_BUDGET_CONTINUITY:{stage}:prior_elapsed_sec:new={nv}<prev={pv}"
+            )
+    if (
+        "steps_used" in prev_state
+        and "steps_used" in new_state
+        and "retrieve_evidence_steps_used" in prev_state
+        and "retrieve_evidence_steps_used" in new_state
+    ):
+        sd = int(new_state["steps_used"]) - int(prev_state["steps_used"])
+        rd = int(new_state["retrieve_evidence_steps_used"]) - int(prev_state["retrieve_evidence_steps_used"])
+        if sd >= 0 and rd >= 0 and rd > sd:
+            violations.append(f"RETRIEVAL_DELTA_EXCEEDS_STEPS_DELTA:{stage}:ret_delta={rd}>steps_delta={sd}")
+    return violations
+
+
 def _check_controller_usage_within_ceiling(
     controller: Any,
     ceiling_eff: dict[str, Any],
@@ -571,7 +721,7 @@ def _check_controller_usage_within_ceiling(
     code_prefix: str,
     stage: str,
 ) -> list[str]:
-    """Verify live controller counters have NOT exceeded effective budget ceilings."""
+    """Verify live controller counters (including active reservations) have NOT exceeded effective budget ceilings."""
     violations: list[str] = []
     try:
         steps_used, _ = _read_controller_counters(controller)
@@ -583,14 +733,32 @@ def _check_controller_usage_within_ceiling(
         tu = getattr(controller, "tokens_used", None)
         if not _is_strict_int(tu) or tu < 0:
             violations.append(f"{code_prefix}:{stage}:INVALID_TOKENS_USED:{tu!r}")
-        elif tu > ceiling_eff["max_tokens"]:
-            violations.append(f"{code_prefix}:{stage}:tokens_used={tu}>max_tokens={ceiling_eff['max_tokens']}")
+        else:
+            if tu > ceiling_eff["max_tokens"]:
+                violations.append(f"{code_prefix}:{stage}:tokens_used={tu}>max_tokens={ceiling_eff['max_tokens']}")
+            if hasattr(controller, "reserved_tokens"):
+                rt = getattr(controller, "reserved_tokens", None)
+                if not _is_strict_int(rt) or rt < 0:
+                    violations.append(f"{code_prefix}:{stage}:INVALID_RESERVED_TOKENS:{rt!r}")
+                elif tu + rt > ceiling_eff["max_tokens"]:
+                    violations.append(
+                        f"{code_prefix}:{stage}:tokens_plus_reserved={tu + rt}>max_tokens={ceiling_eff['max_tokens']}"
+                    )
     if "max_cost_usd" in ceiling_eff and hasattr(controller, "cost_usd_used"):
         cu = getattr(controller, "cost_usd_used", None)
         if not _is_finite_number(cu) or float(cu) < 0.0:
             violations.append(f"{code_prefix}:{stage}:INVALID_COST_USD_USED:{cu!r}")
-        elif float(cu) > float(ceiling_eff["max_cost_usd"]) + 1e-9:
-            violations.append(f"{code_prefix}:{stage}:cost_usd_used={cu}>max_cost_usd={ceiling_eff['max_cost_usd']}")
+        else:
+            if float(cu) > float(ceiling_eff["max_cost_usd"]) + 1e-9:
+                violations.append(f"{code_prefix}:{stage}:cost_usd_used={cu}>max_cost_usd={ceiling_eff['max_cost_usd']}")
+            if hasattr(controller, "reserved_usd"):
+                ru = getattr(controller, "reserved_usd", None)
+                if not _is_finite_number(ru) or float(ru) < 0.0:
+                    violations.append(f"{code_prefix}:{stage}:INVALID_RESERVED_USD:{ru!r}")
+                elif float(cu) + float(ru) > float(ceiling_eff["max_cost_usd"]) + 1e-6:
+                    violations.append(
+                        f"{code_prefix}:{stage}:cost_plus_reserved={round(float(cu) + float(ru), 6)}>max_cost_usd={ceiling_eff['max_cost_usd']}"
+                    )
     if "max_retries" in ceiling_eff and hasattr(controller, "retries_used"):
         ru = getattr(controller, "retries_used", None)
         if not _is_strict_int(ru) or ru < 0:
@@ -803,6 +971,8 @@ class _RegisteredLiveSession:
         "first_observed_cm_contract_sha256",
         "trusted_controller_effective_budget",
         "effective_budget_ceiling",
+        "final_cumulative_state",
+        "cumulative_high_water",
         "observed_reader_objects",
         "session_mode",
         "is_test_only_probe",
@@ -848,6 +1018,8 @@ class _RegisteredLiveSession:
         first_observed_cm_contract_sha256: str | None,
         trusted_controller_effective_budget: dict[str, Any] | None,
         effective_budget_ceiling: dict[str, Any] | None,
+        final_cumulative_state: dict[str, Any] | None,
+        cumulative_high_water: dict[str, Any] | None,
         observed_reader_objects: tuple[Any, ...],
         session_mode: str,
         is_test_only_probe: bool,
@@ -888,6 +1060,12 @@ class _RegisteredLiveSession:
         )
         self.effective_budget_ceiling = (
             dict(effective_budget_ceiling) if effective_budget_ceiling is not None else None
+        )
+        self.final_cumulative_state = (
+            dict(final_cumulative_state) if final_cumulative_state is not None else None
+        )
+        self.cumulative_high_water = (
+            dict(cumulative_high_water) if cumulative_high_water is not None else None
         )
         self.observed_reader_objects = observed_reader_objects
         self.session_mode = session_mode
@@ -1129,6 +1307,32 @@ def verify_live_observation_session(
                         stage="verify_live_session",
                     ):
                         errors.append(v)
+                # IF02-R6-GPT-01 (NC-16): Re-verify full cumulative state immutability & high-water continuity post-finalize
+                if reg.final_cumulative_state is not None:
+                    live_cum, cum_err = _read_controller_cumulative_state(expected_controller)
+                    if cum_err is not None or live_cum is None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_CUMULATIVE_STATE:{cum_err}")
+                    else:
+                        if reg.cumulative_high_water is not None:
+                            for v in _check_cumulative_monotonicity(
+                                reg.cumulative_high_water,
+                                live_cum,
+                                stage="verify_live_session",
+                            ):
+                                errors.append(f"CF07_BUDGET_POST_FINALIZE_{v}")
+                        for ck, cval in reg.final_cumulative_state.items():
+                            if ck not in live_cum:
+                                continue
+                            if ck in _CUMULATIVE_INT_FIELDS:
+                                if int(live_cum[ck]) != int(cval):
+                                    errors.append(
+                                        f"CF07_BUDGET_POST_FINALIZE_CUMULATIVE_MUTATION:{ck}:live={live_cum[ck]}!=finalized={cval}"
+                                    )
+                            else:
+                                if abs(float(live_cum[ck]) - float(cval)) > 1e-6:
+                                    errors.append(
+                                        f"CF07_BUDGET_POST_FINALIZE_CUMULATIVE_MUTATION:{ck}:live={live_cum[ck]}!=finalized={cval}"
+                                    )
 
         # 5. Actual A04 reader object identity (`is`) & immutable TaskContract snapshot integrity (IF02-R5-GPT-02 / NC-15)
         if reg.bound_context_manager is not None and reg.bound_cm_contract_snapshot is not None:
@@ -1393,6 +1597,31 @@ def commit_live_observation_session_consumption(
                         stage="commit_time",
                     ):
                         errors.append(v)
+                if reg.final_cumulative_state is not None:
+                    live_cum, cum_err = _read_controller_cumulative_state(expected_controller)
+                    if cum_err is not None or live_cum is None:
+                        errors.append(f"CF07_BUDGET_POST_FINALIZE_INVALID_CUMULATIVE_STATE:commit_time:{cum_err}")
+                    else:
+                        if reg.cumulative_high_water is not None:
+                            for v in _check_cumulative_monotonicity(
+                                reg.cumulative_high_water,
+                                live_cum,
+                                stage="commit_time",
+                            ):
+                                errors.append(f"CF07_BUDGET_POST_FINALIZE_{v}")
+                        for ck, cval in reg.final_cumulative_state.items():
+                            if ck not in live_cum:
+                                continue
+                            if ck in _CUMULATIVE_INT_FIELDS:
+                                if int(live_cum[ck]) != int(cval):
+                                    errors.append(
+                                        f"CF07_BUDGET_POST_FINALIZE_CUMULATIVE_MUTATION:commit_time:{ck}:live={live_cum[ck]}!=finalized={cval}"
+                                    )
+                            else:
+                                if abs(float(live_cum[ck]) - float(cval)) > 1e-6:
+                                    errors.append(
+                                        f"CF07_BUDGET_POST_FINALIZE_CUMULATIVE_MUTATION:commit_time:{ck}:live={live_cum[ck]}!=finalized={cval}"
+                                    )
 
         if reg.bound_context_manager is not None and reg.bound_cm_contract_snapshot is not None:
             live_bound_snap = _snapshot_task_contract(reg.bound_context_manager)
@@ -1487,6 +1716,9 @@ class IndependentBudgetControllerObserver:
         self._first_observed_cm_effective_budget: dict[str, Any] | None = None
         self._trusted_controller_effective_budget: dict[str, Any] | None = None
         self._effective_budget_ceiling: dict[str, Any] | None = None
+        self._initial_cumulative_state: dict[str, Any] | None = None
+        self._cumulative_high_water: dict[str, Any] = {}
+        self._final_cumulative_state: dict[str, Any] | None = None
         self._pending_recovery_authority: dict[str, Any] | None = None
         if context_manager is not None:
             if not _is_authorized_a04_context_manager(context_manager):
@@ -1611,6 +1843,36 @@ class IndependentBudgetControllerObserver:
             return False
         return True
 
+    def _check_and_advance_cumulative_high_water(
+        self,
+        *,
+        stage: str,
+        controller_override: Any | None = None,
+        raise_on_violation: bool = False,
+    ) -> bool:
+        """Enforce cumulative budget consumption continuity against high-water mark (IF02-R6-GPT-01 / NC-16)."""
+        ctrl = self.controller if controller_override is None else controller_override
+        if ctrl is None:
+            return True
+        cur_cum, cum_err = _read_controller_cumulative_state(ctrl)
+        if cum_err is not None or cur_cum is None:
+            self._channel_trusted = False
+            self._append_unique_violation(f"CONTROLLER_INVALID_CUMULATIVE_STATE:{stage}:{cum_err}")
+            if raise_on_violation:
+                raise RuntimeError(f"OBSERVER_CUMULATIVE_BUDGET_CONTINUITY_VIOLATION:{stage}:{cum_err}")
+            return False
+        if self._cumulative_high_water:
+            viols = _check_cumulative_monotonicity(self._cumulative_high_water, cur_cum, stage=stage)
+            if viols:
+                self._channel_trusted = False
+                for v in viols:
+                    self._append_unique_violation(v)
+                if raise_on_violation:
+                    raise RuntimeError(f"OBSERVER_CUMULATIVE_BUDGET_CONTINUITY_VIOLATION:{viols[0]}")
+                return False
+        self._cumulative_high_water = _merge_cumulative_high_water(self._cumulative_high_water, cur_cum)
+        return True
+
     def _verify_controller_contract_integrity(
         self,
         *,
@@ -1618,10 +1880,15 @@ class IndependentBudgetControllerObserver:
         controller_override: Any | None = None,
         raise_on_violation: bool = False,
     ) -> bool:
-        """Verify live A02 controller effective budget & usage stay within trusted contract ceiling (IF02-R5-GPT-01 / NC-14)."""
+        """Verify live A02 controller effective budget, usage, & cumulative continuity (IF02-R5-GPT-01 & IF02-R6-GPT-01)."""
         ctrl = self.controller if controller_override is None else controller_override
         if ctrl is None:
             return True
+        cum_ok = self._check_and_advance_cumulative_high_water(
+            stage=stage,
+            controller_override=ctrl,
+            raise_on_violation=raise_on_violation,
+        )
         ctrl_eff, eff_err = _extract_controller_effective_budget(ctrl)
         if eff_err is not None or ctrl_eff is None:
             self._channel_trusted = False
@@ -1638,7 +1905,7 @@ class IndependentBudgetControllerObserver:
             ),
         )
         if not ceiling:
-            return True
+            return cum_ok
 
         violations: list[str] = []
         violations.extend(
@@ -1664,7 +1931,7 @@ class IndependentBudgetControllerObserver:
             if raise_on_violation:
                 raise RuntimeError(f"OBSERVER_CONTROLLER_EFFECTIVE_BUDGET_CONTRACT_MISMATCH:{violations[0]}")
             return False
-        return True
+        return cum_ok
 
     def bind_context_manager(self, *, context_manager: Any, resumed: bool = False) -> None:
         """Bind real A04 ContextManager object (`is` identity) with immutable TaskContract snapshot & WAL recovery authority (IF02-GPT-01)."""
@@ -2630,6 +2897,24 @@ class IndependentBudgetControllerObserver:
                 self._channel_trusted = False
                 self.untracked_read_calls.append(entry)
 
+    def _handle_controller_cumulative_profile_event(
+        self, frame: Any, event: str, *, method_name: str
+    ) -> None:
+        """Independently track real A02 retry/metering/reservation calls on bound controller (IF02-R6-GPT-01)."""
+        f_self = frame.f_locals.get("self")
+        if f_self is None or f_self is not self.controller:
+            return
+        if not _frame_matches_bound_method(frame, f_self, method_name):
+            return
+        if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
+            return
+        if event in ("call", "return"):
+            self._verify_controller_contract_integrity(
+                stage=f"controller_{method_name}_{event}",
+                controller_override=f_self,
+                raise_on_violation=False,
+            )
+
     def _profiler(self, frame: Any, event: str, arg: Any) -> None:
         fn_name = frame.f_code.co_name
         if fn_name == "consume_retrieve_evidence_step":
@@ -2642,6 +2927,15 @@ class IndependentBudgetControllerObserver:
             self._handle_admission_profile_event(frame, event, arg)
         elif fn_name == "run":
             self._handle_runtime_run_profile_event(frame, event)
+        elif fn_name in (
+            "consume_retry_if_pending",
+            "record_tool_error",
+            "record_tool_success",
+            "reconcile_model_call",
+            "precheck_and_reserve_model_call",
+            "release_reservation",
+        ):
+            self._handle_controller_cumulative_profile_event(frame, event, method_name=fn_name)
 
     # =========================================================================
     # Authoritative A01 IndependentBudgetObserverProtocol ABI (4 keyword-only methods)
@@ -2719,7 +3013,14 @@ class IndependentBudgetControllerObserver:
                 raise ValueError(
                     f"OBSERVER_NON_MONOTONIC_RESUMED_BASELINE: resumed ({init_s},{init_r}) < prior ({prev_s},{prev_r})"
                 )
-            # IF02-R5-GPT-01 (NC-14): Resumed controller MUST NOT expand effective budget beyond trusted contract/prior segment!
+            # IF02-R6-GPT-01 (NC-16): Snapshot outgoing controller's FULL cumulative state into high-water mark BEFORE checking new controller!
+            prev_cum, prev_cum_err = _read_controller_cumulative_state(self.controller)
+            if prev_cum_err is not None or prev_cum is None:
+                self._channel_trusted = False
+                self._append_unique_violation(f"CONTROLLER_INVALID_CUMULATIVE_STATE:attach_controller_prev:{prev_cum_err}")
+                raise RuntimeError(f"OBSERVER_CUMULATIVE_BUDGET_CONTINUITY_VIOLATION:prev:{prev_cum_err}")
+            self._cumulative_high_water = _merge_cumulative_high_water(self._cumulative_high_water, prev_cum)
+            # IF02-R5-GPT-01 (NC-14) & IF02-R6-GPT-01 (NC-16): Verify resumed controller continuity (no retry/token/cost/step reset) AND ceiling!
             self._verify_controller_contract_integrity(
                 stage="attach_controller_resumed",
                 controller_override=controller,
@@ -2730,14 +3031,19 @@ class IndependentBudgetControllerObserver:
                     "steps_used": prev_s,
                     "retrieve_evidence_steps_used": prev_r,
                 }
+                self._active_segment["final_cumulative_state"] = dict(prev_cum)
             self._restore_profiler()
         else:
-            # IF02-R5-GPT-01 (NC-14): Initial controller MUST NOT expand effective budget beyond pre-bound TaskContract!
+            # IF02-R5-GPT-01 (NC-14) & IF02-R6-GPT-01: Initial controller MUST satisfy effective budget ceiling & valid cumulative state!
             self._verify_controller_contract_integrity(
                 stage="attach_controller_initial",
                 controller_override=controller,
                 raise_on_violation=True,
             )
+
+        init_cum, _ = _read_controller_cumulative_state(controller)
+        if init_cum is not None and self._initial_cumulative_state is None:
+            self._initial_cumulative_state = dict(init_cum)
 
         self._session_mode = SESSION_MODE_PRODUCTION_LIFECYCLE
         self.task_id = task_id
@@ -3451,6 +3757,9 @@ class IndependentBudgetControllerObserver:
             fin_s, fin_r = _read_controller_counters(self.controller)
             self._verify_bound_cm_contract_integrity(stage="finalize_observations", raise_on_drift=False)
             self._verify_controller_contract_integrity(stage="finalize_observations", raise_on_violation=False)
+            fin_cum, _ = _read_controller_cumulative_state(self.controller)
+            if fin_cum is not None:
+                self._final_cumulative_state = dict(fin_cum)
             if self._bound_context_manager is None and self._first_observed_cm_contract_snapshot is not None and self._observed_reader_objects:
                 fin_cm_snap = _snapshot_task_contract(self._observed_reader_objects[-1])
                 if fin_cm_snap is None or fin_cm_snap[0] != self._first_observed_cm_contract_snapshot:
@@ -3658,6 +3967,8 @@ class IndependentBudgetControllerObserver:
             first_observed_cm_contract_sha256=self._first_observed_cm_contract_sha256,
             trusted_controller_effective_budget=self._trusted_controller_effective_budget,
             effective_budget_ceiling=self._effective_budget_ceiling,
+            final_cumulative_state=self._final_cumulative_state,
+            cumulative_high_water=dict(self._cumulative_high_water) if self._cumulative_high_water else None,
             observed_reader_objects=tuple(self._observed_reader_objects),
             session_mode=session_mode,
             is_test_only_probe=self.is_test_only_probe,
@@ -3772,6 +4083,9 @@ class IndependentBudgetControllerObserver:
             fin_s, fin_r = _read_controller_counters(self.controller)
             self._verify_bound_cm_contract_integrity(stage="finalize_observations", raise_on_drift=False)
             self._verify_controller_contract_integrity(stage="finalize_observations", raise_on_violation=False)
+            fin_cum, _ = _read_controller_cumulative_state(self.controller)
+            if fin_cum is not None:
+                self._final_cumulative_state = dict(fin_cum)
             if self._bound_context_manager is None and self._first_observed_cm_contract_snapshot is not None and self._observed_reader_objects:
                 fin_cm_snap = _snapshot_task_contract(self._observed_reader_objects[-1])
                 if fin_cm_snap is None or fin_cm_snap[0] != self._first_observed_cm_contract_snapshot:
