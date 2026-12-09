@@ -819,6 +819,80 @@ def _check_controller_usage_within_ceiling(
     return violations
 
 
+_RETIRED_CONTROLLER_AUTHORITY_METHODS: frozenset[str] = frozenset(
+    {
+        "consume_retrieve_evidence_step",
+        "consume_retry_if_pending",
+        "record_tool_error",
+        "record_tool_success",
+        "precheck_and_reserve_model_call",
+        "release_reservation",
+        "reconcile_model_call",
+        "precheck_tool_call",
+        "check_time_and_steps",
+    }
+)
+
+
+def _snapshot_controller_authority_state(controller: Any) -> dict[str, Any]:
+    """Capture immutable snapshot of all authoritative mutable state fields on a controller (IF02-R8-GPT-01 / NC-19).
+
+    Intentionally excludes wall-clock `elapsed_sec()` because elapsed time naturally advances on idle objects;
+    instead captures `started_epoch_sec` and `prior_elapsed_sec` along with all counters, retry flags, and reservations.
+    """
+    snap: dict[str, Any] = {}
+    try:
+        s_val, r_val = _read_controller_counters(controller)
+        snap["steps_used"] = s_val
+        snap["retrieve_evidence_steps_used"] = r_val
+    except TypeError:
+        pass
+    cum, cum_err = _read_controller_cumulative_state(controller)
+    if cum_err is None and cum is not None:
+        for k, v in cum.items():
+            snap[k] = v
+    pend, pend_err = _read_controller_pending_error_retry(controller)
+    if pend_err is None and pend is not None:
+        snap["pending_error_retry"] = pend
+    res, res_err = _read_controller_active_reservations(controller)
+    if res_err is None and res is not None:
+        snap["reserved_tokens"] = res[0]
+        snap["reserved_usd"] = res[1]
+    if hasattr(controller, "started_epoch_sec"):
+        se = getattr(controller, "started_epoch_sec", None)
+        if _is_finite_number(se):
+            snap["started_epoch_sec"] = round(float(se), 6)
+    if hasattr(controller, "prior_elapsed_sec"):
+        pe = getattr(controller, "prior_elapsed_sec", None)
+        if _is_finite_number(pe):
+            snap["prior_elapsed_sec"] = round(float(pe), 6)
+    return snap
+
+
+def _diff_controller_authority_snapshots(
+    before: dict[str, Any],
+    after: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Return per-field diff between two controller authority state snapshots."""
+    changed: dict[str, dict[str, Any]] = {}
+    all_keys = sorted(set(before.keys()) | set(after.keys()))
+    for k in all_keys:
+        bval = before.get(k)
+        aval = after.get(k)
+        if isinstance(bval, bool) or isinstance(aval, bool):
+            if bval is not aval:
+                changed[k] = {"before": bval, "after": aval}
+        elif isinstance(bval, int) and isinstance(aval, int):
+            if bval != aval:
+                changed[k] = {"before": bval, "after": aval}
+        elif isinstance(bval, (int, float)) and isinstance(aval, (int, float)):
+            if abs(float(bval) - float(aval)) > 1e-6:
+                changed[k] = {"before": bval, "after": aval}
+        elif bval != aval:
+            changed[k] = {"before": bval, "after": aval}
+    return changed
+
+
 def _register_token_task_ownership(token: Any, task_id: str) -> str | None:
     """Bind live CooperativeCancellationToken object to task_id; return error string if already owned by a different task."""
     tid = id(token)
@@ -1014,6 +1088,8 @@ class _RegisteredLiveSession:
         "task_id",
         "bound_controller",
         "segment_controllers",
+        "retired_controllers",
+        "retired_controller_events",
         "bound_context_manager",
         "bound_cm_contract_snapshot",
         "bound_cm_contract_sha256",
@@ -1064,6 +1140,8 @@ class _RegisteredLiveSession:
         task_id: str,
         bound_controller: Any,
         segment_controllers: tuple[Any, ...],
+        retired_controllers: tuple[dict[str, Any], ...] = (),
+        retired_controller_events: tuple[dict[str, Any], ...] = (),
         bound_context_manager: Any | None,
         bound_cm_contract_snapshot: bytes | None,
         bound_cm_contract_sha256: str | None,
@@ -1106,6 +1184,8 @@ class _RegisteredLiveSession:
         self.task_id = task_id
         self.bound_controller = bound_controller
         self.segment_controllers = segment_controllers
+        self.retired_controllers = retired_controllers
+        self.retired_controller_events = retired_controller_events
         self.bound_context_manager = bound_context_manager
         self.bound_cm_contract_snapshot = bound_cm_contract_snapshot
         self.bound_cm_contract_sha256 = bound_cm_contract_sha256
@@ -1195,6 +1275,7 @@ def invalidate_observation_session(session_or_observer: Any) -> bool:
             reg.invalidated = True
             reg.state = SESSION_STATE_EXPIRED
             reg.reservation_token = None
+            reg.retired_controllers = ()
             return True
     return False
 
@@ -1327,6 +1408,12 @@ def verify_live_observation_session(
                 errors.append("CF07_BUDGET_MISSING_EXPECTED_CONTROLLER_OBJECT")
         else:
             if expected_controller is not reg.bound_controller:
+                for ret_rec in reg.retired_controllers:
+                    if expected_controller is ret_rec.get("controller"):
+                        errors.append(
+                            f"CF07_BUDGET_EXPECTED_CONTROLLER_IS_RETIRED:seg={ret_rec.get('segment_index')}"
+                        )
+                        break
                 errors.append(
                     f"CF07_BUDGET_CONTROLLER_OBJECT_IDENTITY_MISMATCH:"
                     f"expected_type={type(expected_controller).__name__},bound_type={type(reg.bound_controller).__name__}"
@@ -1523,6 +1610,31 @@ def verify_live_observation_session(
             errors.append("CF07_BUDGET_SHADOW_OR_UNTRUSTED_CONTROLLER_CHANNEL")
         if reg.shadow_controller_invocations:
             errors.append(f"CF07_BUDGET_SHADOW_CONTROLLER_INVOKED:count={len(reg.shadow_controller_invocations)}")
+        if reg.retired_controller_events:
+            errors.append(
+                f"CF07_BUDGET_RETIRED_CONTROLLER_AUTHORITY_VIOLATION:count={len(reg.retired_controller_events)}"
+            )
+        for ret_rec in reg.retired_controllers:
+            ret_ctrl = ret_rec.get("controller")
+            ret_snap = ret_rec.get("snapshot")
+            fin_snap = ret_rec.get("finalize_snapshot")
+            ret_seg = ret_rec.get("segment_index")
+            if ret_ctrl is not None and isinstance(ret_snap, dict):
+                live_ret_snap = _snapshot_controller_authority_state(ret_ctrl)
+                if isinstance(fin_snap, dict):
+                    post_fin_diff = _diff_controller_authority_snapshots(fin_snap, live_ret_snap)
+                    if post_fin_diff:
+                        changed_cols = ",".join(sorted(post_fin_diff.keys()))
+                        errors.append(
+                            f"CF07_BUDGET_RETIRED_CONTROLLER_POST_FINALIZE_MUTATION:verify_live_session:seg={ret_seg}:{changed_cols}"
+                        )
+                        continue
+                ret_diff = _diff_controller_authority_snapshots(ret_snap, live_ret_snap)
+                if ret_diff:
+                    changed_cols = ",".join(sorted(ret_diff.keys()))
+                    errors.append(
+                        f"CF07_BUDGET_RETIRED_CONTROLLER_POST_RETIREMENT_MUTATION:verify_live_session:seg={ret_seg}:{changed_cols}"
+                    )
         if reg.untracked_consume_calls:
             errors.append(f"CF07_BUDGET_UNTRACKED_HIDDEN_CONSUME_CALLS:count={len(reg.untracked_consume_calls)}")
         if reg.shadow_reader_invocations:
@@ -1556,6 +1668,8 @@ def verify_live_observation_session(
                     "channel_trusted",
                     "call_chain_complete",
                     "is_test_only_probe",
+                    "retired_controllers_count",
+                    "retired_controller_events",
                 ):
                     if key in auth and envelope.get(key) != auth.get(key):
                         errors.append(f"CF07_BUDGET_ENVELOPE_TAMPERED_VS_LIVE_SESSION:field={key}")
@@ -1652,6 +1766,12 @@ def commit_live_observation_session_consumption(
 
         if expected_controller is not None:
             if expected_controller is not reg.bound_controller:
+                for ret_rec in reg.retired_controllers:
+                    if expected_controller is ret_rec.get("controller"):
+                        errors.append(
+                            f"CF07_BUDGET_EXPECTED_CONTROLLER_IS_RETIRED:commit_time:seg={ret_rec.get('segment_index')}"
+                        )
+                        break
                 errors.append("CF07_BUDGET_CONTROLLER_OBJECT_IDENTITY_MISMATCH:commit_time")
             else:
                 try:
@@ -1737,6 +1857,28 @@ def commit_live_observation_session_consumption(
                             f"CF07_BUDGET_POST_FINALIZE_STARTED_EPOCH_ADVANCED:commit_time:"
                             f"live={live_se}>finalized={reg.final_started_epoch_sec}"
                         )
+
+        for ret_rec in reg.retired_controllers:
+            ret_ctrl = ret_rec.get("controller")
+            ret_snap = ret_rec.get("snapshot")
+            fin_snap = ret_rec.get("finalize_snapshot")
+            ret_seg = ret_rec.get("segment_index")
+            if ret_ctrl is not None and isinstance(ret_snap, dict):
+                live_ret_snap = _snapshot_controller_authority_state(ret_ctrl)
+                if isinstance(fin_snap, dict):
+                    post_fin_diff = _diff_controller_authority_snapshots(fin_snap, live_ret_snap)
+                    if post_fin_diff:
+                        changed_cols = ",".join(sorted(post_fin_diff.keys()))
+                        errors.append(
+                            f"CF07_BUDGET_RETIRED_CONTROLLER_POST_FINALIZE_MUTATION:commit_time:seg={ret_seg}:{changed_cols}"
+                        )
+                        continue
+                ret_diff = _diff_controller_authority_snapshots(ret_snap, live_ret_snap)
+                if ret_diff:
+                    changed_cols = ",".join(sorted(ret_diff.keys()))
+                    errors.append(
+                        f"CF07_BUDGET_RETIRED_CONTROLLER_POST_RETIREMENT_MUTATION:commit_time:seg={ret_seg}:{changed_cols}"
+                    )
 
         if reg.bound_context_manager is not None and reg.bound_cm_contract_snapshot is not None:
             live_bound_snap = _snapshot_task_contract(reg.bound_context_manager)
@@ -1893,6 +2035,7 @@ class IndependentBudgetControllerObserver:
         self.read_events: list[dict[str, Any]] = []
         self.decision_observations: list[dict[str, Any]] = []
         self.shadow_controller_invocations: list[dict[str, Any]] = []
+        self.retired_controller_events: list[dict[str, Any]] = []
         self.untracked_consume_calls: list[dict[str, Any]] = []
         self.shadow_reader_invocations: list[dict[str, Any]] = []
         self.unauthorized_reader_invocations: list[dict[str, Any]] = []
@@ -1901,6 +2044,7 @@ class IndependentBudgetControllerObserver:
 
         self._segments: list[dict[str, Any]] = []
         self._segment_controllers: list[Any] = []
+        self._retired_controllers: list[dict[str, Any]] = []
         self._cm_segments: list[dict[str, Any]] = []
         self._observed_reader_objects: list[Any] = []
         self._observed_read_by_decision: dict[str, dict[str, Any]] = {}
@@ -1912,8 +2056,10 @@ class IndependentBudgetControllerObserver:
         self._active_consume_stack: list[dict[str, Any]] = []
         self._active_read_stack: list[dict[str, Any]] = []
         self._active_admission_stack: list[dict[str, Any]] = []
+        self._active_retired_call_stack: list[dict[str, Any]] = []
         self._last_consume_entry_pending_unwind: tuple[Any, dict[str, Any]] | None = None
         self._last_read_entry_pending_unwind: tuple[Any, dict[str, Any]] | None = None
+        self._last_retired_entry_pending_unwind: tuple[Any, dict[str, Any]] | None = None
         self._cancel_events: list[dict[str, Any]] = []
         self._admission_events: list[dict[str, Any]] = []
         self._event_seq: int = 0
@@ -2544,6 +2690,28 @@ class IndependentBudgetControllerObserver:
                 else:
                     self._channel_trusted = False
                     self.integrity_violations.append("UNATTRIBUTED_CONSUME_TASK_CANCELLED_EXCEPTION_WITHOUT_TRUSTED_TOKEN")
+            return
+        pending_retired = self._last_retired_entry_pending_unwind
+        if pending_retired is not None and pending_retired[0] is code:
+            entry = pending_retired[1]
+            self._last_retired_entry_pending_unwind = None
+            entry["rejected_via_exception"] = True
+            entry["observed_exception_type"] = type(exc).__name__
+            ec = getattr(exc, "error_code", None) or getattr(exc, "code", None)
+            entry["observed_error_code"] = str(ec) if ec else None
+            if not entry["state_changed"]:
+                entry["authority_effect"] = "REJECTED_BY_A02_NO_EFFECT"
+                old_code = entry.get("violation_code")
+                seg_idx = entry.get("retired_segment_index")
+                mname = entry.get("method_name")
+                err_suffix = f":{entry['observed_error_code']}" if entry["observed_error_code"] else ""
+                new_code = f"RETIRED_CONTROLLER_STALE_AUTHORITY_ATTEMPT_REJECTED:{mname}:seg={seg_idx}{err_suffix}"
+                entry["violation_code"] = new_code
+                if old_code and old_code in self.integrity_violations:
+                    idx_v = self.integrity_violations.index(old_code)
+                    self.integrity_violations[idx_v] = new_code
+                else:
+                    self._append_unique_violation(new_code)
 
     def _handle_runtime_run_profile_event(self, frame: Any, event: str) -> None:
         if event != "call":
@@ -2772,6 +2940,7 @@ class IndependentBudgetControllerObserver:
             return
 
         if f_self is not self.controller:
+            ret_rec = self._find_retired_controller_record(f_self)
             if event == "call":
                 self._channel_trusted = False
                 self.shadow_controller_invocations.append(
@@ -2780,8 +2949,18 @@ class IndependentBudgetControllerObserver:
                         "observed_object_id": id(f_self),
                         "observed_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
                         "expected_object_id": self.controller_object_id,
+                        "is_retired_same_task_controller": ret_rec is not None,
+                        "retired_segment_index": ret_rec["segment_index"] if ret_rec is not None else None,
                         "caller": frame.f_back.f_code.co_name if frame.f_back is not None else "<root>",
                     }
+                )
+            if ret_rec is not None:
+                self._handle_retired_controller_profile_event(
+                    frame,
+                    event,
+                    arg,
+                    method_name="consume_retrieve_evidence_step",
+                    ret_rec=ret_rec,
                 )
             return
 
@@ -3121,12 +3300,174 @@ class IndependentBudgetControllerObserver:
                 self._channel_trusted = False
                 self.untracked_read_calls.append(entry)
 
+    def _find_retired_controller_record(self, obj: Any) -> dict[str, Any] | None:
+        """Locate retirement record for `obj` strictly by live Python object identity (`is`), NEVER bare `id()`."""
+        if obj is None:
+            return None
+        for rec in self._retired_controllers:
+            if rec["controller"] is obj:
+                return rec
+        return None
+
+    def _verify_retired_controllers_immutable(self, *, stage: str) -> bool:
+        """Verify no retired same-task controller mutated after retirement (catches direct attribute or off-profiler mutation)."""
+        all_ok = True
+        for rec in self._retired_controllers:
+            ret_ctrl = rec["controller"]
+            ret_snap = rec["snapshot"]
+            seg_idx = rec["segment_index"]
+            cur_snap = _snapshot_controller_authority_state(ret_ctrl)
+            diff = _diff_controller_authority_snapshots(ret_snap, cur_snap)
+            if diff:
+                all_ok = False
+                self._channel_trusted = False
+                changed_cols = ",".join(sorted(diff.keys()))
+                self._append_unique_violation(
+                    f"RETIRED_CONTROLLER_POST_RETIREMENT_STATE_MUTATION:{stage}:seg={seg_idx}:{changed_cols}"
+                )
+        return all_ok
+
+    def _handle_retired_controller_profile_event(
+        self,
+        frame: Any,
+        event: str,
+        arg: Any,
+        *,
+        method_name: str,
+        ret_rec: dict[str, Any],
+    ) -> None:
+        """Detect & classify authority calls on a retired same-task controller without raising inside profiler (IF02-R8-GPT-01 / NC-19)."""
+        f_self = frame.f_locals.get("self")
+        if f_self is None or f_self is not ret_rec["controller"]:
+            return
+        if not _frame_matches_bound_method(frame, f_self, method_name):
+            return
+        if self._attach_thread_id is not None and threading.get_ident() != self._attach_thread_id:
+            return
+
+        if event == "call":
+            # Skip internal nested sub-calls (e.g. check_time_and_steps inside consume_retrieve_evidence_step / precheck_and_reserve_model_call)
+            if self._active_retired_call_stack and self._active_retired_call_stack[-1]["controller"] is f_self:
+                return
+            self._last_retired_entry_pending_unwind = None
+            before_state = _snapshot_controller_authority_state(f_self)
+            self._active_retired_call_stack.append(
+                {
+                    "frame_id": id(frame),
+                    "controller": f_self,
+                    "retired_segment_index": ret_rec["segment_index"],
+                    "method_name": method_name,
+                    "call_seq": self._next_event_seq(),
+                    "before_state": before_state,
+                    "caller": frame.f_back.f_code.co_name if frame.f_back is not None else "<root>",
+                }
+            )
+        elif event == "return":
+            if not self._active_retired_call_stack or self._active_retired_call_stack[-1]["frame_id"] != id(frame):
+                return
+            rec = self._active_retired_call_stack.pop()
+            after_state = _snapshot_controller_authority_state(f_self)
+            changed_fields = _diff_controller_authority_snapshots(rec["before_state"], after_state)
+            state_changed = bool(changed_fields)
+            ret_seq = self._next_event_seq()
+            seg_idx = rec["retired_segment_index"]
+
+            rejected_via_exception = False
+            if state_changed:
+                authority_effect = "CONSUMED_OR_MUTATED"
+                changed_cols = ",".join(sorted(changed_fields.keys()))
+                violation_code = (
+                    f"RETIRED_CONTROLLER_AUTHORITY_VIOLATION:{method_name}:CONSUMED_OR_MUTATED:seg={seg_idx}:{changed_cols}"
+                )
+            elif method_name == "consume_retry_if_pending":
+                if arg is True:
+                    authority_effect = "CONSUMED_OR_MUTATED"
+                    violation_code = f"RETIRED_CONTROLLER_AUTHORITY_VIOLATION:{method_name}:CONSUMED_OR_MUTATED:seg={seg_idx}"
+                elif arg is False:
+                    authority_effect = "NO_OP_FALSE"
+                    violation_code = f"RETIRED_CONTROLLER_STALE_AUTHORITY_ATTEMPT:{method_name}:NO_OP_FALSE:seg={seg_idx}"
+                else:
+                    rejected_via_exception = True
+                    authority_effect = "REJECTED_BY_A02_NO_EFFECT"
+                    violation_code = f"RETIRED_CONTROLLER_STALE_AUTHORITY_ATTEMPT_REJECTED:{method_name}:seg={seg_idx}"
+            elif method_name in (
+                "consume_retrieve_evidence_step",
+                "precheck_and_reserve_model_call",
+                "reconcile_model_call",
+            ):
+                if arg is not None:
+                    authority_effect = "CONSUMED_OR_MUTATED"
+                    violation_code = f"RETIRED_CONTROLLER_AUTHORITY_VIOLATION:{method_name}:CONSUMED_OR_MUTATED:seg={seg_idx}"
+                else:
+                    rejected_via_exception = True
+                    authority_effect = "REJECTED_BY_A02_NO_EFFECT"
+                    violation_code = f"RETIRED_CONTROLLER_STALE_AUTHORITY_ATTEMPT_REJECTED:{method_name}:seg={seg_idx}"
+            elif method_name == "precheck_tool_call":
+                if arg is not None:
+                    authority_effect = "AUTHORITY_GRANTED_NO_MUTATION"
+                    violation_code = (
+                        f"RETIRED_CONTROLLER_AUTHORITY_VIOLATION:{method_name}:AUTHORITY_GRANTED_NO_MUTATION:seg={seg_idx}"
+                    )
+                else:
+                    rejected_via_exception = True
+                    authority_effect = "REJECTED_BY_A02_NO_EFFECT"
+                    violation_code = f"RETIRED_CONTROLLER_STALE_AUTHORITY_ATTEMPT_REJECTED:{method_name}:seg={seg_idx}"
+            elif method_name == "check_time_and_steps":
+                authority_effect = "AUTHORITY_GRANTED_NO_MUTATION"
+                violation_code = (
+                    f"RETIRED_CONTROLLER_AUTHORITY_VIOLATION:{method_name}:AUTHORITY_GRANTED_NO_MUTATION:seg={seg_idx}"
+                )
+            else:
+                authority_effect = "NO_OP_STATE_CALL"
+                violation_code = f"RETIRED_CONTROLLER_STALE_AUTHORITY_ATTEMPT:{method_name}:NO_OP_STATE_CALL:seg={seg_idx}"
+
+            entry: dict[str, Any] = {
+                "task_id": self.task_id,
+                "method_name": method_name,
+                "retired_segment_index": seg_idx,
+                "retired_controller_object_id": id(f_self),
+                "retired_controller_class": f"{type(f_self).__module__}.{type(f_self).__name__}",
+                "active_controller_object_id": self.controller_object_id,
+                "caller": rec["caller"],
+                "call_seq": rec["call_seq"],
+                "return_seq": ret_seq,
+                "attempted": True,
+                "rejected_via_exception": rejected_via_exception,
+                "observed_exception_type": None,
+                "observed_error_code": None,
+                "returned_value_type": type(arg).__name__,
+                "returned_bool": arg if isinstance(arg, bool) else None,
+                "state_changed": state_changed,
+                "changed_fields": changed_fields,
+                "authority_effect": authority_effect,
+                "violation_code": violation_code,
+            }
+            if arg is None:
+                self._last_retired_entry_pending_unwind = (frame.f_code, entry)
+            self._channel_trusted = False
+            self.retired_controller_events.append(entry)
+            self._append_unique_violation(violation_code)
+
     def _handle_controller_cumulative_profile_event(
         self, frame: Any, event: str, arg: Any, *, method_name: str
     ) -> None:
-        """Independently track real A02 retry/obligation/time/metering/reservation calls on bound controller (IF02-R6/R7)."""
+        """Independently track real A02 retry/obligation/time/metering/reservation calls on active & retired controllers (IF02-R6/R7/R8)."""
         f_self = frame.f_locals.get("self")
-        if f_self is None or f_self is not self.controller:
+        if f_self is None:
+            return
+        if f_self is not self.controller:
+            # Distinguish retired same-task controllers from completely unrelated controllers (IF02-R8-GPT-01 / NC-19).
+            ret_rec = self._find_retired_controller_record(f_self)
+            if ret_rec is not None:
+                self._handle_retired_controller_profile_event(
+                    frame,
+                    event,
+                    arg,
+                    method_name=method_name,
+                    ret_rec=ret_rec,
+                )
+            return
+        if method_name == "check_time_and_steps":
             return
         if not _frame_matches_bound_method(frame, f_self, method_name):
             return
@@ -3180,6 +3521,7 @@ class IndependentBudgetControllerObserver:
             "precheck_and_reserve_model_call",
             "release_reservation",
             "precheck_tool_call",
+            "check_time_and_steps",
         ):
             self._handle_controller_cumulative_profile_event(frame, event, arg, method_name=fn_name)
 
@@ -3251,6 +3593,23 @@ class IndependentBudgetControllerObserver:
                 raise RuntimeError(
                     "OBSERVER_UNFINISHED_RETRIEVE_DECISION_ON_RESUME: cannot resume with open RETRIEVE_EVIDENCE decision"
                 )
+            # IF02-R8-GPT-01 (NC-19): Enforce unique active authority — forbid re-attaching active or retired controllers!
+            if controller is self.controller:
+                self._channel_trusted = False
+                code = "DUPLICATE_ACTIVE_CONTROLLER_REATTACH_ON_RESUME"
+                self._append_unique_violation(code)
+                raise RuntimeError(
+                    f"OBSERVER_RETIRED_CONTROLLER_AUTHORITY_VIOLATION:{code}: cannot hand off controller to itself"
+                )
+            ret_match = self._find_retired_controller_record(controller)
+            if ret_match is not None:
+                self._channel_trusted = False
+                code = f"RETIRED_CONTROLLER_REATTACHMENT_FORBIDDEN:seg={ret_match['segment_index']}"
+                self._append_unique_violation(code)
+                raise RuntimeError(
+                    f"OBSERVER_RETIRED_CONTROLLER_AUTHORITY_VIOLATION:{code}: retired same-task controller cannot regain authority"
+                )
+            self._verify_retired_controllers_immutable(stage="attach_controller_resumed")
             prev_s, prev_r = _read_controller_counters(self.controller)
             if init_s < prev_s or init_r < prev_r:
                 self.integrity_violations.append(
@@ -3308,6 +3667,18 @@ class IndependentBudgetControllerObserver:
                 self._active_segment["final_cumulative_state"] = dict(prev_cum)
                 self._active_segment["final_pending_error_retry"] = prev_pend
                 self._active_segment["final_elapsed_sec"] = prev_elapsed
+            # Permanently retire outgoing controller with immutable state snapshot BEFORE activating new controller (NC-19)
+            outgoing_ctrl = self.controller
+            outgoing_seg_idx = len(self._segments) - 1 if self._segments else 0
+            outgoing_snap = _snapshot_controller_authority_state(outgoing_ctrl)
+            self._retired_controllers.append(
+                {
+                    "segment_index": outgoing_seg_idx,
+                    "controller": outgoing_ctrl,
+                    "retired_at_seq": self._next_event_seq(),
+                    "snapshot": outgoing_snap,
+                }
+            )
             self._restore_profiler()
         else:
             # IF02-R5/R6/R7: Initial controller MUST satisfy effective budget ceiling & valid cumulative/obligation/time state!
@@ -4043,6 +4414,7 @@ class IndependentBudgetControllerObserver:
             fin_s, fin_r = _read_controller_counters(self.controller)
             self._verify_bound_cm_contract_integrity(stage="finalize_observations", raise_on_drift=False)
             self._verify_controller_contract_integrity(stage="finalize_observations", raise_on_violation=False)
+            self._verify_retired_controllers_immutable(stage="finalize_observations")
             fin_cum, _ = _read_controller_cumulative_state(self.controller)
             if fin_cum is not None:
                 self._final_cumulative_state = dict(fin_cum)
@@ -4089,6 +4461,7 @@ class IndependentBudgetControllerObserver:
 
             if (
                 self.shadow_controller_invocations
+                or self.retired_controller_events
                 or self.untracked_consume_calls
                 or self.shadow_reader_invocations
                 or self.unauthorized_reader_invocations
@@ -4119,11 +4492,15 @@ class IndependentBudgetControllerObserver:
         self._active_consume_stack.clear()
         self._active_read_stack.clear()
         self._active_admission_stack.clear()
+        self._active_retired_call_stack.clear()
+        self._last_retired_entry_pending_unwind = None
         if not self._finalized:
             self._aborted = True
             self._abort_reason = reason
             self._channel_trusted = False
             self._completed_session = None
+            self._retired_controllers.clear()
+            self._segment_controllers.clear()
         elif force_invalidate and self._completed_session is not None:
             invalidate_observation_session(self._completed_session)
             self._aborted = True
@@ -4175,6 +4552,7 @@ class IndependentBudgetControllerObserver:
             and not self._uncovered_thread_detected
             and self._blocked_reason is None
             and len(self.shadow_controller_invocations) == 0
+            and len(self.retired_controller_events) == 0
             and len(self.untracked_consume_calls) == 0
             and len(self.shadow_reader_invocations) == 0
             and len(self.unauthorized_reader_invocations) == 0
@@ -4208,6 +4586,8 @@ class IndependentBudgetControllerObserver:
             "uncovered_thread_detected": self._uncovered_thread_detected,
             "blocked_reason": self._blocked_reason,
             "shadow_controller_invocations": [dict(x) for x in self.shadow_controller_invocations],
+            "retired_controllers_count": len(self._retired_controllers),
+            "retired_controller_events": [copy.deepcopy(x) for x in self.retired_controller_events],
             "untracked_consume_calls": [dict(x) for x in self.untracked_consume_calls],
             "shadow_reader_invocations": [dict(x) for x in self.shadow_reader_invocations],
             "unauthorized_reader_invocations": [dict(x) for x in self.unauthorized_reader_invocations],
@@ -4253,6 +4633,17 @@ class IndependentBudgetControllerObserver:
             task_id=self.task_id,
             bound_controller=self.controller,
             segment_controllers=tuple(self._segment_controllers) if self._segment_controllers else (self.controller,),
+            retired_controllers=tuple(
+                {
+                    "segment_index": rc["segment_index"],
+                    "controller": rc["controller"],
+                    "retired_at_seq": rc["retired_at_seq"],
+                    "snapshot": copy.deepcopy(rc["snapshot"]),
+                    "finalize_snapshot": _snapshot_controller_authority_state(rc["controller"]),
+                }
+                for rc in self._retired_controllers
+            ),
+            retired_controller_events=tuple(copy.deepcopy(x) for x in self.retired_controller_events),
             bound_context_manager=self._bound_context_manager,
             bound_cm_contract_snapshot=self._bound_cm_contract_snapshot,
             bound_cm_contract_sha256=self._bound_cm_contract_sha256,
@@ -4380,6 +4771,7 @@ class IndependentBudgetControllerObserver:
             fin_s, fin_r = _read_controller_counters(self.controller)
             self._verify_bound_cm_contract_integrity(stage="finalize_observations", raise_on_drift=False)
             self._verify_controller_contract_integrity(stage="finalize_observations", raise_on_violation=False)
+            self._verify_retired_controllers_immutable(stage="finalize_observations")
             fin_cum, _ = _read_controller_cumulative_state(self.controller)
             if fin_cum is not None:
                 self._final_cumulative_state = dict(fin_cum)
