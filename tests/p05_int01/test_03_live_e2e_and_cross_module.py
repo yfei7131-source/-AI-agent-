@@ -37,7 +37,7 @@ from omega_agent.security.path_guard import PathEscapeError, posix_confinement_s
 from omega_agent.security.sandbox import LinuxNamespaceSandbox, SandboxLimits
 from omega_agent.storage.exceptions import PersistenceLockError
 from omega_agent.tools.protocols import SimulatedCrashInterrupt
-from tests.p05_int01._test_only_budget_observer import TestOnlyControllerBudgetObserver
+from omega_agent.verification.budget_observer import create_production_budget_observer
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 IS_POSIX = sys.platform != "win32" and os.name == "posix"
@@ -318,7 +318,7 @@ class TestLiveCrossModuleAndE2E(unittest.TestCase):
                 )
 
             driver = _ContextPacketLayer1TestDriver()
-            observer = TestOnlyControllerBudgetObserver()
+            observer = create_production_budget_observer()
             bundle = bootstrap_runtime(
                 BootstrapConfig(
                     task=task,

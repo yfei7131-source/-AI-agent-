@@ -27,12 +27,14 @@ P05-IC01-A01 source-level convergence (IC-C01..IC-C09):
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import hashlib
 import inspect
 import json
 import re
 import time
+import weakref
 from dataclasses import asdict
 from typing import Any, Callable
 
@@ -435,6 +437,32 @@ def _flat_budget_observation_event_fields(obs: BudgetStepObservation) -> dict[st
     }
 
 
+_OBSERVER_UNSET: Any = object()
+
+
+class StaleControllerAuthorityError(RuntimeContractError):
+    """Raised fail-closed when A01 detects a retired/stale controller, epoch, grant, or post-finalize dispatch."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        super().__init__(f"{code}: {message}")
+
+
+def _is_real_a05_production_observer(observer: Any) -> bool:
+    """Return True ONLY for genuine non-TEST_ONLY A05 IndependentBudgetControllerObserver instances."""
+    if observer is None:
+        return False
+    if getattr(observer, "is_test_only_probe", True) is not False:
+        return False
+    try:
+        from omega_agent.verification.budget_observer import (
+            IndependentBudgetControllerObserver as _A05Observer,
+        )
+    except Exception:
+        return False
+    return isinstance(observer, _A05Observer)
+
+
 class AgentRuntime:
     """Bounded single-Agent execution engine implementing A01.AgentRuntime contract.
 
@@ -454,9 +482,10 @@ class AgentRuntime:
         context_manager: ContextManagerProtocol | None = None,
         security_policy: SecurityPolicyProtocol | None = None,
         audit_verifier: IndependentAuditProtocol | None = None,
-        budget_observer: IndependentBudgetObserverProtocol | None = None,
+        budget_observer: Any = _OBSERVER_UNSET,
         pricing: Any | None = None,
         clock: Callable[[], float] = time.time,
+        _owns_budget_observer: bool = False,
     ) -> None:
         _validate_required_methods(adapter, "adapter", ("decide",))
         _validate_required_methods(gateway, "gateway", ("execute", "submit_approval_grant"))
@@ -477,9 +506,29 @@ class AgentRuntime:
                 "context_manager",
                 ("build_context_packet", "retrieve_evidence"),
             )
-        if budget_observer is not None:
+
+        resolved_observer: IndependentBudgetObserverProtocol | None
+        owns_observer = bool(_owns_budget_observer)
+        if budget_observer is _OBSERVER_UNSET:
+            if audit_verifier is not None and bool(
+                getattr(audit_verifier, "require_independent_budget_observation", False)
+            ):
+                from omega_agent.verification.budget_observer import (
+                    create_production_budget_observer,
+                )
+
+                resolved_observer = create_production_budget_observer(
+                    context_manager=context_manager,
+                )
+                owns_observer = True
+            else:
+                resolved_observer = None
+        else:
+            resolved_observer = budget_observer
+
+        if resolved_observer is not None:
             _validate_required_methods(
-                budget_observer,
+                resolved_observer,
                 "budget_observer",
                 ("attach_controller", "on_model_decision", "on_retrieve_evidence_finished", "finalize_observations"),
             )
@@ -494,12 +543,292 @@ class AgentRuntime:
         self.context_manager = context_manager
         self.security_policy = security_policy
         self.audit_verifier = audit_verifier
-        self.budget_observer = budget_observer
+        self.budget_observer = resolved_observer
         self.pricing = pricing
         self._clock = clock
+        self._owns_budget_observer: bool = owns_observer
         self.last_recovery_result: PreservedRecoveryState | None = None
         self.last_budget_observations: list[dict[str, Any]] = []
         self.last_independent_budget_envelope: dict[str, Any] | None = None
+        # Bounded active-controller authority & retired-controller execution isolation state (IF02-A01 / NC-20)
+        self._active_authority_epoch: int = 0
+        self._active_task_id: str | None = None
+        self._active_controller: BudgetControllerProtocol | None = None
+        self._active_segment_index: int = -1
+        self._authority_closed_for_finalize: bool = False
+        self._retired_controller_weakrefs: collections.deque[weakref.ref[Any]] = collections.deque(maxlen=64)
+        self._retired_authority_epochs: collections.deque[int] = collections.deque(maxlen=64)
+        self._pending_work_tokens: set[int] = set()
+        self._next_work_token: int = 0
+        self._certified_session_ids: collections.deque[str] = collections.deque(maxlen=256)
+        self._bound_cm_for_current_run: bool = False
+        self.last_authority_events: list[dict[str, Any]] = []
+
+    @property
+    def current_authority_epoch(self) -> int:
+        return self._active_authority_epoch
+
+    @property
+    def active_controller(self) -> BudgetControllerProtocol | None:
+        return self._active_controller
+
+    @property
+    def authority_closed_for_finalize(self) -> bool:
+        return self._authority_closed_for_finalize
+
+    def _record_authority_event(self, event: str, **details: Any) -> None:
+        self.last_authority_events.append({"event": event, **details})
+        if len(self.last_authority_events) > 128:
+            del self.last_authority_events[:-128]
+
+    def _is_controller_retired(self, controller: Any) -> bool:
+        if controller is None:
+            return False
+        for ref in self._retired_controller_weakrefs:
+            if ref() is controller:
+                return True
+        return False
+
+    def _retire_controller_ref(
+        self,
+        controller: Any | None,
+        *,
+        epoch: int | None,
+        reason: str,
+    ) -> None:
+        if controller is not None and not self._is_controller_retired(controller):
+            try:
+                self._retired_controller_weakrefs.append(weakref.ref(controller))
+            except TypeError:
+                pass
+        if epoch is not None and epoch > 0 and epoch not in self._retired_authority_epochs:
+            self._retired_authority_epochs.append(epoch)
+        self._record_authority_event(
+            "controller_retired",
+            task_id=self._active_task_id,
+            epoch=epoch,
+            controller_object_id=(id(controller) if controller is not None else None),
+            reason=reason,
+        )
+
+    def _activate_controller_authority(
+        self,
+        *,
+        task_id: str,
+        controller: BudgetControllerProtocol,
+        resumed: bool,
+    ) -> int:
+        """Establish unique active A01 controller authority and retire prior A01 execution references."""
+        if resumed:
+            if self._active_controller is controller:
+                raise StaleControllerAuthorityError(
+                    "DUPLICATE_ACTIVE_CONTROLLER_HANDOFF",
+                    "Cannot hand off active controller authority to the same controller instance",
+                )
+            if self._is_controller_retired(controller):
+                raise StaleControllerAuthorityError(
+                    "RETIRED_CONTROLLER_REACTIVATION_FORBIDDEN",
+                    "Retired controller cannot regain A01 active execution authority",
+                )
+            if self._active_controller is not None:
+                self._retire_controller_ref(
+                    self._active_controller,
+                    epoch=self._active_authority_epoch,
+                    reason="resumed_controller_handoff",
+                )
+            self._active_segment_index = (self._active_segment_index + 1) if self._active_segment_index >= 0 else 0
+        else:
+            if self._active_controller is not None and not self._authority_closed_for_finalize:
+                self._retire_controller_ref(
+                    self._active_controller,
+                    epoch=self._active_authority_epoch,
+                    reason="superseded_by_new_run",
+                )
+            self._retired_controller_weakrefs.clear()
+            self._retired_authority_epochs.clear()
+            self._active_segment_index = 0
+            self.last_authority_events = []
+
+        self._active_authority_epoch += 1
+        self._active_task_id = task_id
+        self._active_controller = controller
+        self._authority_closed_for_finalize = False
+        self.gateway.budget_controller = controller
+        self._record_authority_event(
+            "controller_activated",
+            task_id=task_id,
+            epoch=self._active_authority_epoch,
+            segment_index=self._active_segment_index,
+            controller_object_id=id(controller),
+            resumed=bool(resumed),
+        )
+        return self._active_authority_epoch
+
+    def _assert_active_authority(
+        self,
+        *,
+        task_id: str,
+        controller: Any,
+        authority_epoch: int | None = None,
+        operation: str = "dispatch",
+    ) -> None:
+        """Fail closed if execution authority is closed, cross-task, stale-epoch, or retired."""
+        if self._authority_closed_for_finalize:
+            raise StaleControllerAuthorityError(
+                "POST_FINALIZE_AUTHORITY_CLOSED",
+                f"Operation '{operation}' rejected: A01 execution authority is closed for finalize/certification",
+            )
+        if self._active_controller is None or self._active_task_id != task_id:
+            raise StaleControllerAuthorityError(
+                "INACTIVE_OR_CROSS_TASK_AUTHORITY",
+                f"Operation '{operation}' rejected: active task={self._active_task_id!r}, requested task={task_id!r}",
+            )
+        if self._is_controller_retired(controller):
+            raise StaleControllerAuthorityError(
+                "RETIRED_CONTROLLER_DISPATCH_FORBIDDEN",
+                f"Operation '{operation}' rejected: controller {id(controller)} is retired",
+            )
+        if controller is not self._active_controller:
+            raise StaleControllerAuthorityError(
+                "STALE_CONTROLLER_AUTHORITY_REJECTED",
+                f"Operation '{operation}' rejected: controller {id(controller)} != active {id(self._active_controller)}",
+            )
+        if authority_epoch is not None and authority_epoch != self._active_authority_epoch:
+            raise StaleControllerAuthorityError(
+                "STALE_AUTHORITY_EPOCH_REJECTED",
+                f"Operation '{operation}' rejected: epoch {authority_epoch} != active {self._active_authority_epoch}",
+            )
+        gw_ctrl = getattr(self.gateway, "budget_controller", None)
+        if gw_ctrl is not None and gw_ctrl is not self._active_controller:
+            raise StaleControllerAuthorityError(
+                "GATEWAY_CONTROLLER_AUTHORITY_DRIFT",
+                f"Operation '{operation}' rejected: gateway.budget_controller drifted from active controller",
+            )
+
+    def _close_execution_authority_for_finalize(
+        self,
+        *,
+        task_id: str,
+        controller: BudgetControllerProtocol,
+    ) -> None:
+        """Quiesce and permanently close A01 execution authority BEFORE observer finalize & official certification."""
+        if self._pending_work_tokens:
+            raise StaleControllerAuthorityError(
+                "PENDING_WORK_AT_FINALIZE_BOUNDARY",
+                f"Cannot close finalize boundary for task {task_id!r} while {len(self._pending_work_tokens)} A01 work items remain pending",
+            )
+        self._authority_closed_for_finalize = True
+        self._retire_controller_ref(
+            controller,
+            epoch=self._active_authority_epoch,
+            reason="finalize_boundary_closed",
+        )
+        self._active_controller = None
+        self._record_authority_event(
+            "authority_closed_for_finalize",
+            task_id=task_id,
+            epoch=self._active_authority_epoch,
+            controller_object_id=id(controller),
+        )
+
+    def dispatch_bound_tool_call(
+        self,
+        call: ToolCall,
+        category: str,
+        *,
+        task_id: str,
+        controller: Any,
+        authority_epoch: int,
+        cancel_token: CancellationToken | None = None,
+        precheck_grant_epoch: int | None = None,
+    ) -> ToolOutcome:
+        """A01-managed guarded tool dispatch enforcing unique active authority and fresh segment precheck grant."""
+        if precheck_grant_epoch is not None and precheck_grant_epoch != self._active_authority_epoch:
+            raise StaleControllerAuthorityError(
+                "STALE_PRECHECK_GRANT_REJECTED",
+                f"Precheck grant from epoch {precheck_grant_epoch} cannot authorize dispatch in epoch {self._active_authority_epoch}",
+            )
+        self._assert_active_authority(
+            task_id=task_id,
+            controller=controller,
+            authority_epoch=authority_epoch,
+            operation="dispatch_bound_tool_call",
+        )
+        self._next_work_token += 1
+        tok = self._next_work_token
+        self._pending_work_tokens.add(tok)
+        try:
+            return self._dispatch_gateway(call, category, cancel_token)
+        finally:
+            self._pending_work_tokens.discard(tok)
+
+    def execute_bound_work(
+        self,
+        *,
+        task_id: str,
+        controller: Any,
+        authority_epoch: int,
+        work_fn: Callable[[], Any],
+        operation: str = "delayed_work",
+    ) -> Any:
+        """Execute an A01-managed delayed/callback unit strictly if its task/controller/epoch authority is active."""
+        self._assert_active_authority(
+            task_id=task_id,
+            controller=controller,
+            authority_epoch=authority_epoch,
+            operation=operation,
+        )
+        self._next_work_token += 1
+        tok = self._next_work_token
+        self._pending_work_tokens.add(tok)
+        try:
+            return work_fn()
+        finally:
+            self._pending_work_tokens.discard(tok)
+
+    def _bind_observer_lifecycle(
+        self,
+        *,
+        task_id: str,
+        controller: BudgetControllerProtocol,
+        cancel_token: CancellationToken | None,
+        resumed: bool,
+        bind_cm: bool = True,
+    ) -> None:
+        """Bind trusted token (LOCKED_TOKEN/LOCKED_NONE), ContextManager, and controller in exact A05 order."""
+        self._bound_cm_for_current_run = False
+        if self.budget_observer is None:
+            return
+        bind_tok_fn = getattr(self.budget_observer, "bind_cancel_token", None)
+        if callable(bind_tok_fn):
+            bind_tok_fn(cancel_token=cancel_token)
+        bind_cm_fn = getattr(self.budget_observer, "bind_context_manager", None)
+        if not resumed:
+            if bind_cm and self.context_manager is not None and callable(bind_cm_fn):
+                bind_cm_fn(context_manager=self.context_manager, resumed=False)
+                self._bound_cm_for_current_run = True
+            self.budget_observer.attach_controller(task_id=task_id, controller=controller, resumed=False)
+        else:
+            self.budget_observer.attach_controller(task_id=task_id, controller=controller, resumed=True)
+            if bind_cm and self.context_manager is not None and callable(bind_cm_fn):
+                bind_cm_fn(context_manager=self.context_manager, resumed=True)
+                self._bound_cm_for_current_run = True
+
+    def _abort_observer_safely(
+        self,
+        *,
+        task_id: str,
+        reason: str,
+        force_invalidate: bool = False,
+    ) -> None:
+        if self.budget_observer is None:
+            return
+        abort_fn = getattr(self.budget_observer, "abort_observation", None)
+        if callable(abort_fn):
+            try:
+                abort_fn(task_id=task_id, reason=reason, force_invalidate=force_invalidate)
+            except Exception:
+                pass
 
     def _gateway_accepts_cancel_token(self) -> bool:
         sig = inspect.signature(self.gateway.execute)
@@ -621,6 +950,34 @@ class AgentRuntime:
         cancel_token: CancellationToken | None = None,
     ) -> TaskExecutionResult:
         """Execute or resume a single TaskSpec within bounded 9-state FSM and L2 limits."""
+        try:
+            return self._run_impl(task, resume=resume, cancel_token=cancel_token)
+        except BaseException as exc:
+            if _is_simulated_crash(exc):
+                if self._owns_budget_observer:
+                    self._authority_closed_for_finalize = True
+                    self._active_controller = None
+                    self._abort_observer_safely(
+                        task_id=task.task_id,
+                        reason="SIMULATED_CRASH_OWNED_OBSERVER_ABORT",
+                    )
+                raise
+            self._authority_closed_for_finalize = True
+            self._active_controller = None
+            self._abort_observer_safely(
+                task_id=task.task_id,
+                reason=f"RUNTIME_UNEXPECTED_EXCEPTION:{type(exc).__name__}",
+            )
+            raise
+
+    def _run_impl(
+        self,
+        task: TaskSpec,
+        resume: bool = False,
+        *,
+        cancel_token: CancellationToken | None = None,
+    ) -> TaskExecutionResult:
+        """Internal implementation of run() wrapped by exception-safe observer/profiler cleanup."""
         observations: list[dict[str, Any]] = []
         structured_output: Any = None
         clarification_questions: list[dict[str, str]] = []
@@ -707,8 +1064,18 @@ class AgentRuntime:
                 safe_task,
                 {"started_epoch_sec": started_epoch, "batch_breaker": self.batch_breaker},
             )
-            if self.budget_observer is not None:
-                self.budget_observer.attach_controller(task_id=task.task_id, controller=fallback_budget, resumed=False)
+            self._activate_controller_authority(
+                task_id=task.task_id,
+                controller=fallback_budget,
+                resumed=False,
+            )
+            self._bind_observer_lifecycle(
+                task_id=task.task_id,
+                controller=fallback_budget,
+                cancel_token=cancel_token,
+                resumed=False,
+                bind_cm=False,
+            )
             _persist(terminal_state, fallback_budget, fsm.history, {"diagnostic_code": diagnostic_code})
             return self._finalize(
                 task=task,
@@ -813,8 +1180,18 @@ class AgentRuntime:
                     task,
                     {"started_epoch_sec": started_epoch, "batch_breaker": self.batch_breaker},
                 )
-                if self.budget_observer is not None:
-                    self.budget_observer.attach_controller(task_id=task.task_id, controller=budget, resumed=True)
+                self._activate_controller_authority(
+                    task_id=task.task_id,
+                    controller=budget,
+                    resumed=True,
+                )
+                self._bind_observer_lifecycle(
+                    task_id=task.task_id,
+                    controller=budget,
+                    cancel_token=cancel_token,
+                    resumed=True,
+                    bind_cm=True,
+                )
                 _persist(terminal_state, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                 return self._finalize(
                     task=task,
@@ -844,8 +1221,18 @@ class AgentRuntime:
                     task,
                     {"started_epoch_sec": started_epoch, "batch_breaker": self.batch_breaker},
                 )
-                if self.budget_observer is not None:
-                    self.budget_observer.attach_controller(task_id=task.task_id, controller=budget, resumed=False)
+                self._activate_controller_authority(
+                    task_id=task.task_id,
+                    controller=budget,
+                    resumed=False,
+                )
+                self._bind_observer_lifecycle(
+                    task_id=task.task_id,
+                    controller=budget,
+                    cancel_token=cancel_token,
+                    resumed=False,
+                    bind_cm=True,
+                )
                 _persist(terminal_state, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                 return self._finalize(
                     task=task,
@@ -962,13 +1349,18 @@ class AgentRuntime:
                 "batch_breaker": self.batch_breaker,
             },
         )
-        self.gateway.budget_controller = budget
-        if self.budget_observer is not None:
-            self.budget_observer.attach_controller(
-                task_id=task.task_id,
-                controller=budget,
-                resumed=resumed_valid_checkpoint,
-            )
+        authority_epoch = self._activate_controller_authority(
+            task_id=task.task_id,
+            controller=budget,
+            resumed=resumed_valid_checkpoint,
+        )
+        self._bind_observer_lifecycle(
+            task_id=task.task_id,
+            controller=budget,
+            cancel_token=cancel_token,
+            resumed=resumed_valid_checkpoint,
+            bind_cm=True,
+        )
 
         fsm = RuntimeStateMachine(initial_history=initial_history, on_transition=_on_transition)
         provisional_terminal: RuntimeState | None = None
@@ -1253,6 +1645,12 @@ class AgentRuntime:
                     decision_id=turn_decision_id,
                     pricing=self.pricing,
                     task_terminal_state=fsm.current_state.value if fsm.current_state is not None else None,
+                    authority_guard=lambda op: self._assert_active_authority(
+                        task_id=task.task_id,
+                        controller=budget,
+                        authority_epoch=authority_epoch,
+                        operation=op,
+                    ),
                 )
                 obs_dict = budget_obs.to_dict()
                 self.last_budget_observations.append(obs_dict)
@@ -1499,6 +1897,12 @@ class AgentRuntime:
 
             # Step 6: Retry budget hard interception & strict canonical argument hashing (IC-C01/02/03)
             if decision.action == "TOOL_CALL" and decision.tool_call is not None:
+                self._assert_active_authority(
+                    task_id=task.task_id,
+                    controller=budget,
+                    authority_epoch=authority_epoch,
+                    operation="consume_retry_if_pending",
+                )
                 try:
                     is_retry_call = budget.consume_retry_if_pending()
                 except Exception as exc:
@@ -1553,8 +1957,21 @@ class AgentRuntime:
 
                 # Step 7: ToolGateway dispatch (A04 ToolGateway is sole authoritative producer of
                 # tool_call_intent, tool_audit, and tool_outcome per IC-C01/02)
+                self._assert_active_authority(
+                    task_id=task.task_id,
+                    controller=budget,
+                    authority_epoch=authority_epoch,
+                    operation="tool_dispatch",
+                )
                 try:
-                    outcome = self._dispatch_gateway(call, task.category, cancel_token)
+                    outcome = self.dispatch_bound_tool_call(
+                        call,
+                        task.category,
+                        task_id=task.task_id,
+                        controller=budget,
+                        authority_epoch=authority_epoch,
+                        cancel_token=cancel_token,
+                    )
                 except Exception as exc:
                     if _is_simulated_crash(exc):
                         _persist(RuntimeState.EXECUTING, budget, fsm.history)
@@ -1570,6 +1987,7 @@ class AgentRuntime:
                     break
 
                 if outcome.status == "APPROVAL_REQUIRED":
+                    approval_epoch = authority_epoch
                     req = outcome.approval_request or {}
                     fsm.transition(
                         RuntimeState.WAITING_APPROVAL,
@@ -1674,6 +2092,12 @@ class AgentRuntime:
                         break
 
                     if decision_str == "APPROVE" and grant_obj is not None:
+                        self._assert_active_authority(
+                            task_id=task.task_id,
+                            controller=budget,
+                            authority_epoch=approval_epoch,
+                            operation="submit_approval_grant",
+                        )
                         try:
                             self.gateway.submit_approval_grant(grant_obj)
                         except Exception as exc:
@@ -1705,7 +2129,15 @@ class AgentRuntime:
                             {"approval_granted": True, "grant_id": getattr(grant_obj, "grant_id", "unknown")},
                         )
                         try:
-                            outcome = self._dispatch_gateway(call, task.category, cancel_token)
+                            outcome = self.dispatch_bound_tool_call(
+                                call,
+                                task.category,
+                                task_id=task.task_id,
+                                controller=budget,
+                                authority_epoch=approval_epoch,
+                                cancel_token=cancel_token,
+                                precheck_grant_epoch=approval_epoch,
+                            )
                         except Exception as exc:
                             if _is_simulated_crash(exc):
                                 _persist(RuntimeState.EXECUTING, budget, fsm.history)
@@ -2064,6 +2496,9 @@ class AgentRuntime:
             },
         )
 
+        # IF02-A01: Quiesce & permanently close A01 execution authority BEFORE observer finalize & official audit
+        self._close_execution_authority_for_finalize(task_id=task.task_id, controller=budget)
+
         if self.budget_observer is not None:
             indep_budget_envelope: dict[str, Any] | None = self.budget_observer.finalize_observations(
                 task_id=task.task_id
@@ -2072,6 +2507,14 @@ class AgentRuntime:
         else:
             indep_budget_envelope = None
             self.last_independent_budget_envelope = None
+
+        live_session_handle: Any | None = None
+        if _is_real_a05_production_observer(self.budget_observer):
+            live_session_handle = getattr(self.budget_observer, "completed_session", None)
+        live_session_id = getattr(live_session_handle, "session_id", None)
+        runtime_session_replay_detected = bool(
+            isinstance(live_session_id, str) and live_session_id in self._certified_session_ids
+        )
 
         if self.audit_verifier is not None:
             verify_fn = self.audit_verifier.verify_trace_evidence_chain
@@ -2092,11 +2535,50 @@ class AgentRuntime:
                 ver_kwargs["runtime_self_observations"] = self.last_budget_observations
             if ver_has_var_kw or "expected_controller_object_id" in ver_sig.parameters:
                 ver_kwargs["expected_controller_object_id"] = id(budget)
+            if ver_has_var_kw or "budget_observation_session" in ver_sig.parameters:
+                ver_kwargs["budget_observation_session"] = live_session_handle
+            if ver_has_var_kw or "expected_controller" in ver_sig.parameters:
+                ver_kwargs["expected_controller"] = budget
+            if ver_has_var_kw or "expected_context_manager" in ver_sig.parameters:
+                ver_kwargs["expected_context_manager"] = (
+                    self.context_manager if self._bound_cm_for_current_run else None
+                )
+            if ver_has_var_kw or "consume_observation_session" in ver_sig.parameters:
+                ver_kwargs["consume_observation_session"] = True
 
             tecr = verify_fn(**ver_kwargs)
-            result.trace_complete = bool(tecr.passed)
+            session_ver = dict(getattr(tecr, "session_verification", {}) or {})
+            if isinstance(live_session_id, str) and (
+                session_ver.get("consumed_now") or session_ver.get("official_consumption_granted")
+            ):
+                if live_session_id not in self._certified_session_ids:
+                    self._certified_session_ids.append(live_session_id)
+
+            checks_failed_list = list(getattr(tecr, "checks_failed", []))
+            if runtime_session_replay_detected and "RUNTIME_DUPLICATE_SESSION_CERTIFICATION_REJECTED" not in checks_failed_list:
+                checks_failed_list.append("RUNTIME_DUPLICATE_SESSION_CERTIFICATION_REJECTED")
+            passed_final = bool(tecr.passed) and not runtime_session_replay_detected
+
+            result.trace_complete = passed_final
             result.verification_details["independent_audit_executed"] = True
             result.verification_details["independent_budget_observer_attached"] = self.budget_observer is not None
+            result.verification_details["live_a05_session_passed"] = live_session_handle is not None
+            result.verification_details["runtime_execution_authority_closed_before_finalize"] = True
+            result.verification_details["verification_tier"] = str(
+                getattr(tecr, "verification_tier", "SCOPED_OFFLINE")
+            )
+            result.verification_details["official_real_runtime_budget_verified"] = (
+                bool(getattr(tecr, "official_real_runtime_budget_verified", False))
+                and not runtime_session_replay_detected
+            )
+            result.verification_details["a05_budget_verification_status"] = str(
+                getattr(tecr, "a05_budget_verification_status", "UNKNOWN")
+            )
+            result.verification_details["observation_blocked"] = bool(
+                getattr(tecr, "observation_blocked", False)
+            )
+            result.verification_details["blocked_reason"] = getattr(tecr, "blocked_reason", None)
+            result.verification_details["session_verification"] = session_ver
             result.verification_details["independent_budget_observation_status"] = getattr(
                 tecr,
                 "independent_budget_observation_status",
@@ -2104,6 +2586,7 @@ class AgentRuntime:
             )
             result.verification_details["real_budget_evidence_verified"] = (
                 bool(getattr(tecr, "real_budget_evidence_verified", False))
+                and not runtime_session_replay_detected
                 if indep_budget_envelope is not None
                 else False
             )
@@ -2111,7 +2594,7 @@ class AgentRuntime:
                 getattr(tecr, "independent_no_retrieval_confirmed", False)
             )
             result.verification_details["tecr_checks_passed"] = list(getattr(tecr, "checks_passed", []))
-            result.verification_details["tecr_checks_failed"] = list(getattr(tecr, "checks_failed", []))
+            result.verification_details["tecr_checks_failed"] = checks_failed_list
         else:
             # Minimal structural check only; explicitly NOT an A05 independent TECR audit
             final_trace = self.state_store.read_trace()
@@ -2121,6 +2604,10 @@ class AgentRuntime:
             result.verification_details["structural_trace_only_no_a05_audit"] = True
             result.verification_details["independent_audit_executed"] = False
             result.verification_details["independent_budget_observer_attached"] = self.budget_observer is not None
+            result.verification_details["live_a05_session_passed"] = live_session_handle is not None
+            result.verification_details["runtime_execution_authority_closed_before_finalize"] = True
+            result.verification_details["verification_tier"] = "SCOPED_OFFLINE"
+            result.verification_details["official_real_runtime_budget_verified"] = False
             result.verification_details["independent_budget_observation_status"] = "NO_INDEPENDENT_AUDIT_VERIFIER"
             result.verification_details["real_budget_evidence_verified"] = False
             result.verification_details["independent_no_retrieval_confirmed"] = False
@@ -2130,6 +2617,7 @@ class AgentRuntime:
 __all__ = [
     "AgentRuntime",
     "PreservedRecoveryState",
+    "StaleControllerAuthorityError",
     "canonical_json_bytes",
     "canonical_sha256",
 ]

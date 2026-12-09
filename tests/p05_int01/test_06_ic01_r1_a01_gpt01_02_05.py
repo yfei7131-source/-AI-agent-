@@ -57,7 +57,7 @@ from omega_agent.security.budget import ModelPricing, TaskBudgetController
 from omega_agent.security.path_guard import ConfinedPathGuard
 from omega_agent.security.policy import SecurityPolicy
 from omega_agent.verification.constants import ALL_WHITELISTED_TRACE_EVENT_TYPES
-from tests.p05_int01._test_only_budget_observer import TestOnlyControllerBudgetObserver
+from omega_agent.verification.budget_observer import create_production_budget_observer
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 IS_POSIX = sys.platform != "win32" and os.name == "posix"
@@ -429,7 +429,7 @@ class TestIC01R1A01Gpt010205(unittest.TestCase):
                     repo_root=REPO_ROOT,
                     enable_context_manager=True,
                     enable_independent_audit=True,
-                    budget_observer=TestOnlyControllerBudgetObserver(),
+                    budget_observer=create_production_budget_observer(),
                     custom_evaluators={
                         "GPT05-OK": lambda t, ctx, pg, sb: VerificationReport(verdict=VerifierVerdict.PASS)
                     },

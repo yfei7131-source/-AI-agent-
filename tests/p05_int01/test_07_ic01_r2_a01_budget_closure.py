@@ -67,6 +67,7 @@ from omega_agent.security.policy import SecurityPolicy
 from omega_agent.storage.redaction import canonical_sha256 as a04_canonical_sha256
 from omega_agent.tools.protocols import SimulatedCrashInterrupt
 from omega_agent.verification.auditor import verify_audit_isolation_ast
+from omega_agent.verification.budget_observer import create_production_budget_observer
 from omega_agent.verification.constants import ALL_WHITELISTED_TRACE_EVENT_TYPES
 from omega_agent.verification.trace_audit import canonical_sha256 as a05_canonical_sha256
 from tests.p05_int01._test_only_budget_observer import TestOnlyControllerBudgetObserver
@@ -386,7 +387,7 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
                 sandbox_mount_mode="READ_ONLY",
                 budget=Budget(max_steps=4, timeout_sec=60),
             )
-            obs1 = TestOnlyControllerBudgetObserver()
+            obs1 = create_production_budget_observer()
             b1 = bootstrap_runtime(
                 BootstrapConfig(
                     task=t1,
@@ -427,9 +428,12 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
             self.assertTrue(r1.verification_details["real_budget_evidence_verified"])
             self.assertEqual(b1.budget_controller.steps_used, 3)
             self.assertEqual(b1.budget_controller.retrieve_evidence_steps_used, 1)
-            # Confirm A05 strict audit call kwargs
+            # Confirm A05 strict audit call kwargs and genuine OFFICIAL_LIVE certification
             self.assertTrue(b1.audit_adapter.last_audit_call_kwargs["require_independent_budget_observation"])
             self.assertTrue(b1.audit_adapter.last_audit_call_kwargs["independent_budget_observations_present"])
+            self.assertTrue(b1.audit_adapter.last_audit_call_kwargs["budget_observation_session_present"])
+            self.assertEqual(r1.verification_details["verification_tier"], "OFFICIAL_LIVE")
+            self.assertTrue(r1.verification_details["official_real_runtime_budget_verified"])
             self.assertEqual(
                 b1.audit_adapter.last_audit_report["non_m_reg_audit"]["budget_verification_status"],
                 "VERIFIED_AGAINST_INDEPENDENT_CONTROLLER",
@@ -467,7 +471,7 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
                 expected_terminal_state="FAILED",
                 requires_tool_calls=False,
             )
-            obs2 = TestOnlyControllerBudgetObserver()
+            obs2 = create_production_budget_observer()
             b2 = bootstrap_runtime(
                 BootstrapConfig(
                     task=t2,
@@ -511,8 +515,10 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
             self.assertEqual(st2["retrieve_evidence_steps_delta"], 1)
             self.assertNotIn("source_sha256", st2)
             self.assertNotIn("excerpt_sha256", st2)
-            # Transparently exposes open peer defect R1-GPT-02 (G-R2 A05 returns NO_RETRIEVAL_EVENTS despite real consumed fail!)
-            self.assertIn("R2_C04_NO_RETRIEVAL_CONTRADICTS_INDEPENDENT_OBSERVER", r2.verification_details["tecr_checks_failed"])
+            # Real A05-R9 production observer + official audit now verifies POST_CONSUMPTION_READ_FAILURE as OFFICIAL_LIVE
+            self.assertTrue(r2.trace_complete, r2.verification_details)
+            self.assertEqual(r2.verification_details["verification_tier"], "OFFICIAL_LIVE")
+            self.assertTrue(r2.verification_details["official_real_runtime_budget_verified"])
 
             # --- Phase 3: ADMISSION_DENIED (both counters +0, state_transition FAILED, no fake hashes) ---
             ws3, art3 = root / "ws3", root / "art3"
@@ -765,7 +771,7 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
                     repo_root=REPO_ROOT,
                     enable_context_manager=True,
                     enable_independent_audit=True,
-                    budget_observer=TestOnlyControllerBudgetObserver(),
+                    budget_observer=create_production_budget_observer(),
                     custom_evaluators={
                         t_a.task_id: lambda t, ctx, pg, sb: VerificationReport(verdict=VerifierVerdict.PASS)
                     },
@@ -834,7 +840,7 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
                     repo_root=REPO_ROOT,
                     enable_context_manager=True,
                     enable_independent_audit=True,
-                    budget_observer=TestOnlyControllerBudgetObserver(),
+                    budget_observer=create_production_budget_observer(),
                     custom_evaluators={
                         t_b.task_id: lambda t, ctx, pg, sb: VerificationReport(verdict=VerifierVerdict.PASS)
                     },
@@ -1086,7 +1092,7 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
                 sandbox_mount_mode="READ_ONLY",
                 budget=Budget(max_steps=6, timeout_sec=60),
             )
-            spanning_obs = TestOnlyControllerBudgetObserver()
+            spanning_obs = create_production_budget_observer()
             captured_ev_id: dict[str, str] = {}
 
             def _crash_step(t, o, s, b, p):
@@ -1134,7 +1140,7 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
             self.assertEqual(b_w1.budget_controller.steps_used, 2)
             self.assertEqual(b_w1.budget_controller.retrieve_evidence_steps_used, 1)
 
-            # Resume in a fresh bootstrapped Runtime sharing the same artifact_dir & spanning observer
+            # Resume in a fresh bootstrapped Runtime sharing the same artifact_dir, real ContextManager & spanning A05 observer
             b_w2 = bootstrap_runtime(
                 BootstrapConfig(
                     task=t_w,
@@ -1157,6 +1163,7 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
                     ),
                     repo_root=REPO_ROOT,
                     enable_context_manager=True,
+                    context_manager=b_w1.context_manager,
                     enable_independent_audit=True,
                     budget_observer=spanning_obs,
                     custom_evaluators={
@@ -1212,8 +1219,8 @@ class TestIC01R2A01BudgetClosure(unittest.TestCase):
                 sandbox_mount_mode="READ_ONLY",
                 budget=Budget(max_steps=4, timeout_sec=60),
             )
-            # 11A: WITH real controller-bound observer -> independently confirms NO_RETRIEVAL_EVENTS!
-            obs_n = TestOnlyControllerBudgetObserver()
+            # 11A: WITH real A05 production observer -> independently confirms NO_RETRIEVAL_EVENTS (OFFICIAL_LIVE)!
+            obs_n = create_production_budget_observer()
             b_n1 = bootstrap_runtime(
                 BootstrapConfig(
                     task=t_n,

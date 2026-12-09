@@ -45,7 +45,10 @@ from omega_agent.security.policy import SecurityPolicy
 from omega_agent.security.sandbox import LinuxNamespaceSandbox
 from omega_agent.storage.state_store import StateStoreWAL
 from omega_agent.tools.gateway import ToolGateway
+from omega_agent.verification.budget_observer import create_production_budget_observer
 from omega_agent.verification.evaluator import IndependentEvaluator
+
+_OBSERVER_UNSET: Any = object()
 
 
 class BootstrapDependencyError(MissingDependencyError):
@@ -108,8 +111,9 @@ class BootstrapConfig:
     path_guard: ConfinedPathGuard | None = None
     sandbox: LinuxNamespaceSandbox | None = None
     state_store: StateStoreWAL | None = None
+    context_manager: ContextManager | None = None
     evaluator: IndependentEvaluator | None = None
-    budget_observer: IndependentBudgetObserverProtocol | None = None
+    budget_observer: Any = _OBSERVER_UNSET
     pricing: Any | None = None
     # Negative-control fail-closed switches (MUST NEVER bypass when set False; always refuse startup!)
     require_security_policy: bool = True
@@ -400,26 +404,32 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
     # 10. A04.ContextManagerContract (optional opt-in real A04 ContextManager wired directly to AgentRuntime)
     context_manager: ContextManager | None = None
     if config.enable_context_manager:
-        ev_root = (
-            pathlib.Path(config.evidence_root)
-            if config.evidence_root is not None
-            else (artifact_dir / "evidence")
-        )
-        task_contract = TaskContract.from_task_spec(config.task)
-        context_manager = ContextManager(
-            task_contract=task_contract,
-            evidence_root=ev_root,
-            budget_max_input_bytes=budget_controller.effective_input_byte_cap(pricing=config.pricing),
-            explicit_secrets=config.explicit_secrets,
-            state_store=state_store,  # R2-C01: Runtime passes emit_trace=False so only 1 canonical evidence_retrieval is persisted
-        )
+        if config.context_manager is not None:
+            _require_real_instance(config.context_manager, ContextManager, "A04.ContextManagerContract")
+            context_manager = config.context_manager
+            cm_detail = "Bound caller-supplied real A04 ContextManager directly into AgentRuntime (zero context adapter)"
+        else:
+            ev_root = (
+                pathlib.Path(config.evidence_root)
+                if config.evidence_root is not None
+                else (artifact_dir / "evidence")
+            )
+            task_contract = TaskContract.from_task_spec(config.task)
+            context_manager = ContextManager(
+                task_contract=task_contract,
+                evidence_root=ev_root,
+                budget_max_input_bytes=budget_controller.effective_input_byte_cap(pricing=config.pricing),
+                explicit_secrets=config.explicit_secrets,
+                state_store=state_store,  # R2-C01: Runtime passes emit_trace=False so only 1 canonical evidence_retrieval is persisted
+            )
+            cm_detail = "Constructed real A04 ContextManager wired directly into AgentRuntime (zero context adapter)"
         _record_step(
             log,
             init_dag,
             interface_id="A04.ContextManagerContract",
             initialization_kind="REAL_INSTANCE",
             obj=context_manager,
-            detail="Constructed real A04 ContextManager wired directly into AgentRuntime (zero context adapter)",
+            detail=cm_detail,
         )
 
     # 11. A05.EvaluatorContract (depends on PublicTypes + SandboxIsolation + ConfinedPathGuard)
@@ -507,6 +517,22 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         )
 
     # 17. A01.AgentRuntime (depends on PublicTypes + ModelAdapter + Approval + Budget + ToolGateway + StateStoreWAL + Evaluator)
+    # IF02-A01: When budget_observer is omitted (_OBSERVER_UNSET) and independent audit is enabled,
+    # automatically construct a real A05 production observer via create_production_budget_observer.
+    # Explicit budget_observer=None is preserved verbatim for fail-closed negative controls.
+    resolved_budget_observer: IndependentBudgetObserverProtocol | None
+    owns_budget_observer = False
+    if config.budget_observer is _OBSERVER_UNSET:
+        if config.enable_independent_audit:
+            resolved_budget_observer = create_production_budget_observer(
+                context_manager=context_manager,
+            )
+            owns_budget_observer = True
+        else:
+            resolved_budget_observer = None
+    else:
+        resolved_budget_observer = config.budget_observer
+
     # IC01-GPT-01/02: Wire RAW A02 SecurityPolicy directly (zero legacy RetrieveEvidenceSecurityPolicyBridge)
     runtime = AgentRuntime(
         adapter=config.adapter,
@@ -519,8 +545,9 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         context_manager=context_manager,
         security_policy=security_policy,
         audit_verifier=audit_adapter,
-        budget_observer=config.budget_observer,
+        budget_observer=resolved_budget_observer,
         pricing=config.pricing,
+        _owns_budget_observer=owns_budget_observer,
     )
     _record_step(
         log,
@@ -556,7 +583,7 @@ def bootstrap_runtime(config: BootstrapConfig) -> BootstrappedRuntimeBundle:
         runtime_context_adapter=None,
         evaluator=evaluator,
         audit_adapter=audit_adapter,
-        budget_observer=config.budget_observer,
+        budget_observer=resolved_budget_observer,
         planning_engine=planning_engine,
         interface_registry=registry,
         init_dag=init_dag,

@@ -31,7 +31,7 @@ import hashlib
 import inspect
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 from omega_agent.contracts import (
     R4_DEFAULT_MAX_INPUT_BYTES,
@@ -52,13 +52,14 @@ from omega_agent.runtime.protocols import (
     SecurityPolicyProtocol,
 )
 
+# IF01-GPT-03: Converged strictly to the 4 canonical A04 ContextManager.retrieve_evidence operations
+# (fetch_slice removed from A01 allowlist without expanding A04).
 ALLOWED_RETRIEVE_EVIDENCE_OPERATIONS: frozenset[str] = frozenset(
-    {"fetch_lines", "search", "fetch_slice", "query_json", "query_csv_row"}
+    {"fetch_lines", "search", "query_json", "query_csv_row"}
 )
 _ALLOWED_OPERATION_EXTRA_PARAMS: dict[str, frozenset[str]] = {
     "fetch_lines": frozenset({"start_line", "end_line"}),
     "search": frozenset({"query", "max_hits", "context_lines", "case_sensitive"}),
-    "fetch_slice": frozenset({"start_line", "end_line", "offset", "length"}),
     "query_json": frozenset({"json_path"}),
     "query_csv_row": frozenset({"row_number"}),
 }
@@ -994,6 +995,7 @@ def validate_and_execute_retrieve_evidence(
     decision_id: str | None = None,
     pricing: Any | None = None,
     task_terminal_state: Any = None,
+    authority_guard: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, Any] | None, str | None, bool, BudgetStepObservation]:
     """Enforce full IC01-GPT-01/02/05 RETRIEVE_EVIDENCE boundary and execute R0 same-task read.
 
@@ -1053,15 +1055,20 @@ def validate_and_execute_retrieve_evidence(
     if not isinstance(req_raw, dict):
         return _deny_before_consume("RETRIEVE_EVIDENCE_INVALID_REQUEST")
 
-    # Trusted active task identity comes strictly from Runtime TaskSpec, NEVER model declaration (IC01-GPT-01 / R2-C02)
+    # Trusted active task identity comes strictly from Runtime TaskSpec, NEVER model declaration (IC01-GPT-01 / R2-C02).
+    # Preserve any mismatched request task id so real A02 SecurityPolicy can produce genuine E1 DENY evidence
+    # (IF01-GPT-01), while keeping A01 fail-closed enforcement intact even if security_policy is absent or permissive.
+    cross_task_request_mismatch: str | None = None
     for task_key in ("task_id", "request_task_id", "active_task_id"):
         if task_key in req_raw and req_raw[task_key] is not None:
-            if str(req_raw[task_key]) != trusted_task_id:
-                return _deny_before_consume("RETRIEVE_EVIDENCE_CROSS_TASK_DENIED")
-    raw_req_task_id = trusted_task_id
+            cand_tid = str(req_raw[task_key])
+            if cand_tid != trusted_task_id:
+                cross_task_request_mismatch = cand_tid
+                break
+    raw_req_task_id = cross_task_request_mismatch if cross_task_request_mismatch is not None else trusted_task_id
 
     eid_ok, eid_err = validate_evidence_id(raw_eid, active_task_id=trusted_task_id)
-    if not eid_ok:
+    if not eid_ok and eid_err != "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED":
         return _deny_before_consume(eid_err or "RETRIEVE_EVIDENCE_INVALID_EVIDENCE_ID")
     evidence_id_str = str(raw_eid)
 
@@ -1072,6 +1079,8 @@ def validate_and_execute_retrieve_evidence(
     # IC01-GPT-02: Mandatory real budget_controller binding (fail-closed)
     valid_bc, bc_err = _validate_real_budget_controller_binding(budget_controller)
     if not valid_bc:
+        if cross_task_request_mismatch is not None or eid_err == "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED":
+            return _deny_before_consume("RETRIEVE_EVIDENCE_CROSS_TASK_DENIED")
         return _deny_before_consume(bc_err or "SECURITY_DEPENDENCY_MISSING")
 
     try:
@@ -1093,6 +1102,12 @@ def validate_and_execute_retrieve_evidence(
     if security_policy is None or not callable(
         getattr(security_policy, "evaluate_retrieve_evidence_admission", None)
     ):
+        if cross_task_request_mismatch is not None or eid_err == "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED":
+            return _deny_before_consume(
+                "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED",
+                req_bytes=requested_max_bytes,
+                eff_cap=effective_cap,
+            )
         return _deny_before_consume(
             "SECURITY_DEPENDENCY_MISSING",
             req_bytes=requested_max_bytes,
@@ -1106,20 +1121,9 @@ def validate_and_execute_retrieve_evidence(
     else:
         real_remaining_steps = max(0, int(budget_controller.max_steps) - int(budget_controller.steps_used))
 
-    if meter_step and real_remaining_steps <= 0:
-        return _deny_before_consume(
-            "MAX_STEPS_EXCEEDED",
-            req_bytes=requested_max_bytes,
-            eff_cap=effective_cap,
-        )
-    if float(budget_controller.remaining_sec()) <= 0.0:
-        return _deny_before_consume(
-            "TIMEOUT_EXCEEDED",
-            req_bytes=requested_max_bytes,
-            eff_cap=effective_cap,
-        )
-
-    # Phase A (Admission — read-only, ZERO consumption): call real A02 SecurityPolicy directly
+    # Phase A (Admission — read-only, ZERO consumption): delegate to real A02 SecurityPolicy FIRST
+    # so genuine A02 denials (cross-task, exhausted steps, wall-clock timeout, invalid canonical ID)
+    # emit authentic E1 SecurityPolicy.evaluate_retrieve_evidence_admission DENY evidence (IF01-GPT-01).
     policy_fn = security_policy.evaluate_retrieve_evidence_admission
     a02_policy_kwargs: dict[str, Any] = {
         "supports_context_packet": supports_packet,
@@ -1178,7 +1182,29 @@ def validate_and_execute_retrieve_evidence(
             phase=("UNCONSUMED" if is_cancel_deny else "ADMISSION_DENIED"),
         )
 
+    # Fail-closed A01 defense-in-depth backup if a custom/non-A02 policy returned ALLOW
+    if cross_task_request_mismatch is not None or not eid_ok:
+        return _deny_before_consume(
+            "RETRIEVE_EVIDENCE_CROSS_TASK_DENIED",
+            req_bytes=requested_max_bytes,
+            eff_cap=effective_cap,
+        )
+    if meter_step and real_remaining_steps <= 0:
+        return _deny_before_consume(
+            "MAX_STEPS_EXCEEDED",
+            req_bytes=requested_max_bytes,
+            eff_cap=effective_cap,
+        )
+    if float(budget_controller.remaining_sec()) <= 0.0:
+        return _deny_before_consume(
+            "TIMEOUT_EXCEEDED",
+            req_bytes=requested_max_bytes,
+            eff_cap=effective_cap,
+        )
+
     # Phase B (Consumption — strictly ONCE before actual read, with real before/after observation)
+    if authority_guard is not None:
+        authority_guard("retrieve_evidence_consume")
     if meter_step:
         ok_meter, meter_err, step_consumed, obs = _consume_single_retrieve_evidence_step_observed(
             task_id=trusted_task_id,
@@ -1221,6 +1247,8 @@ def validate_and_execute_retrieve_evidence(
         return None, cancel_code, True, post_cancel_obs
 
     # Phase C (Read — R2-C01 / R1-GPT-03):
+    if authority_guard is not None:
+        authority_guard("retrieve_evidence_read")
     # - Strictly allowlist operation-specific read parameters so model input NEVER overwrites
     #   trusted task_id, budget dependencies, budget_observation, decision_id, or emit_trace.
     # - Pass authentic budget_observation, decision_id, and emit_trace=False to fixed A04 ContextManager.

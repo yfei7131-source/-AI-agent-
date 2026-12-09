@@ -62,7 +62,7 @@ from omega_agent.storage.state_store import RECOVERY_PHASE_ORDER, StateStoreWAL
 from omega_agent.tools.gateway import ToolGateway
 from omega_agent.tools.protocols import SimulatedCrashInterrupt
 from omega_agent.verification.trace_audit import canonical_sha256 as a05_canonical_sha256
-from tests.p05_int01._test_only_budget_observer import TestOnlyControllerBudgetObserver
+from omega_agent.verification.budget_observer import create_production_budget_observer
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 IS_POSIX = sys.platform != "win32" and os.name == "posix"
@@ -658,7 +658,7 @@ class TestIC01A01SourceConvergence(unittest.TestCase):
                     repo_root=REPO_ROOT,
                     enable_context_manager=True,
                     enable_independent_audit=True,
-                    budget_observer=TestOnlyControllerBudgetObserver(),
+                    budget_observer=create_production_budget_observer(),
                     custom_evaluators={
                         "IC01-T03-LASTSTEP": lambda t, ctx, pg, sb: VerificationReport(verdict=VerifierVerdict.PASS)
                     },

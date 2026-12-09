@@ -33,6 +33,10 @@ from omega_agent.contracts import TaskExecutionResult, TaskSpec
 from omega_agent.runtime.engine import canonical_sha256
 from omega_agent.security.budget import TaskBudgetController
 from omega_agent.verification.auditor import recompute_batch_from_raw_evidence
+from omega_agent.verification.constants import (
+    BUDGET_STATUS_OFFICIAL_NO_RETRIEVAL_CONFIRMED,
+    VERIFICATION_TIER_OFFICIAL_LIVE,
+)
 from omega_agent.verification.trace_audit import audit_single_task_evidence
 
 ADAPTER_DISPOSITION_LEDGER: dict[str, dict[str, Any]] = {
@@ -276,18 +280,26 @@ class TECRVerificationSummary:
     independent_budget_observation_status: str = "PENDING_PEER_A05_INDEPENDENT_OBSERVER"
     real_budget_evidence_verified: bool = False
     independent_no_retrieval_confirmed: bool = False
+    verification_tier: str = "SCOPED_OFFLINE"
+    official_real_runtime_budget_verified: bool = False
+    a05_budget_verification_status: str = "UNKNOWN"
+    observation_blocked: bool = False
+    blocked_reason: str | None = None
+    session_verification: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
 class IndependentAuditAdapter:
-    """Pure structural adapter binding A01 finalization to real A05 trace_audit & auditor (R2-C04 / R1-GPT-04).
+    """Pure structural adapter binding A01 finalization to real A05 trace_audit & auditor (R2-C04 / IF02-A01).
 
     NEVER maintains a competing custom audit counter, NEVER fabricates external side-effect
-    evidence, and NEVER substitutes Runtime.last_budget_observations or Trace copies for
-    independent controller observations. Always passes `independent_budget_observations` and
-    `require_independent_budget_observation=True` explicitly to real A05 `audit_single_task_evidence`.
+    evidence, NEVER substitutes Runtime.last_budget_observations or Trace copies for
+    independent controller observations, and NEVER promotes SCOPED_OFFLINE or TEST_ONLY
+    observations to OFFICIAL_LIVE. Explicitly passes live A05 `budget_observation_session`,
+    `expected_controller`, `expected_context_manager`, and `consume_observation_session`
+    directly to real A05 `audit_single_task_evidence`.
     """
 
-    RETENTION_STATUS = "STRUCTURAL_ADAPTER:A05:INT01-DEF-05:R1-GPT-04"
+    RETENTION_STATUS = "STRUCTURAL_ADAPTER:A05:INT01-DEF-05:R1-GPT-04:IF02-A01"
 
     def __init__(
         self,
@@ -314,6 +326,11 @@ class IndependentAuditAdapter:
         require_independent_budget_observation: bool | None = None,
         runtime_self_observations: list[dict[str, Any]] | None = None,
         expected_controller_object_id: int | None = None,
+        budget_observation_session: Any | None = None,
+        expected_controller: Any | None = None,
+        expected_context_manager: Any | None = None,
+        consume_observation_session: bool = True,
+        session_now_monotonic: float | None = None,
     ) -> TECRVerificationSummary:
         req_indep = (
             self.require_independent_budget_observation
@@ -356,6 +373,11 @@ class IndependentAuditAdapter:
             "max_input_bytes": self.max_input_bytes,
             "independent_budget_observations": independent_budget_observations,
             "require_independent_budget_observation": req_indep,
+            "budget_observation_session": budget_observation_session,
+            "expected_controller": expected_controller,
+            "expected_context_manager": expected_context_manager,
+            "consume_observation_session": bool(consume_observation_session),
+            "session_now_monotonic": session_now_monotonic,
         }
         self.last_audit_call_kwargs = {
             "base_dir": str(trace_path.parent),
@@ -364,6 +386,10 @@ class IndependentAuditAdapter:
             "max_input_bytes": self.max_input_bytes,
             "independent_budget_observations_present": independent_budget_observations is not None,
             "require_independent_budget_observation": req_indep,
+            "budget_observation_session_present": budget_observation_session is not None,
+            "expected_controller_present": expected_controller is not None,
+            "expected_context_manager_present": expected_context_manager is not None,
+            "consume_observation_session": bool(consume_observation_session),
             "r2_c04_envelope_meta": r2_envelope_meta,
         }
 
@@ -375,18 +401,32 @@ class IndependentAuditAdapter:
                 checks_failed.append(err)
 
         non_m_reg = audit.get("non_m_reg_audit") if isinstance(audit.get("non_m_reg_audit"), dict) else {}
+        a05_tier = str(non_m_reg.get("verification_tier") or "SCOPED_OFFLINE")
         a05_budget_status = str(non_m_reg.get("budget_verification_status") or "UNKNOWN")
         a05_real_verified = bool(non_m_reg.get("real_budget_evidence_verified", False))
+        a05_official_verified = bool(non_m_reg.get("official_real_runtime_budget_verified", False))
+        a05_obs_blocked = bool(non_m_reg.get("observation_blocked", False))
+        a05_blocked_reason = non_m_reg.get("blocked_reason")
+        a05_session_ver = (
+            dict(non_m_reg.get("session_verification"))
+            if isinstance(non_m_reg.get("session_verification"), dict)
+            else {}
+        )
 
-        # Confirm genuine independent NO_RETRIEVAL_EVENTS ONLY when a valid R2-C04 envelope
-        # confirms zero retrieval decisions AND zero retrieval counter delta (final_ret == initial_ret).
+        # Confirm genuine independent NO_RETRIEVAL_EVENTS ONLY when real A05 live session
+        # officially confirms zero retrieval decisions AND zero retrieval counter delta.
         independent_no_retrieval_confirmed = False
+        is_a05_official_no_retrieval = (
+            a05_budget_status == BUDGET_STATUS_OFFICIAL_NO_RETRIEVAL_CONFIRMED
+            and a05_tier == VERIFICATION_TIER_OFFICIAL_LIVE
+            and a05_official_verified
+        )
         if (
             independent_budget_observations is not None
             and r2_envelope_meta["envelope_valid"]
             and len(r2_envelope_errors) == 0
-            and a05_budget_status == "NO_RETRIEVAL_EVENTS"
             and isinstance(independent_budget_observations, dict)
+            and (is_a05_official_no_retrieval or a05_budget_status == "NO_RETRIEVAL_EVENTS")
         ):
             init_st = r2_envelope_meta["initial_controller_state"]
             fin_st = r2_envelope_meta["final_controller_state"]
@@ -399,22 +439,31 @@ class IndependentAuditAdapter:
                 and ret_dec_obs == 0
                 and fin_st["retrieve_evidence_steps_used"] == init_st["retrieve_evidence_steps_used"]
             ):
-                independent_no_retrieval_confirmed = True
+                if is_a05_official_no_retrieval:
+                    independent_no_retrieval_confirmed = True
             else:
                 checks_failed.append("R2_C04_NO_RETRIEVAL_CONTRADICTS_INDEPENDENT_OBSERVER")
 
         if independent_budget_observations is None:
             indep_status = "PENDING_PEER_A05_INDEPENDENT_OBSERVER"
             real_verified = False
-        elif r2_envelope_errors or checks_failed:
-            indep_status = "FAILED_INDEPENDENT_CONTROLLER_RECONCILIATION"
+            official_verified = False
+        elif r2_envelope_errors or checks_failed or a05_obs_blocked:
+            indep_status = (
+                a05_budget_status
+                if a05_obs_blocked and a05_budget_status != "UNKNOWN"
+                else "FAILED_INDEPENDENT_CONTROLLER_RECONCILIATION"
+            )
             real_verified = False
+            official_verified = False
         elif independent_no_retrieval_confirmed:
             indep_status = "NO_RETRIEVAL_EVENTS_INDEPENDENTLY_CONFIRMED"
             real_verified = True
+            official_verified = True
         else:
             indep_status = a05_budget_status
-            real_verified = a05_real_verified
+            real_verified = bool(a05_real_verified and a05_official_verified)
+            official_verified = bool(a05_official_verified)
 
         passed = bool(audit.get("tecr_pass", False)) and len(r2_envelope_errors) == 0 and len(checks_failed) == 0
         audit_enriched = dict(audit)
@@ -423,9 +472,19 @@ class IndependentAuditAdapter:
         audit_enriched["r2_c04_independent_budget_wiring"] = {
             "require_independent_budget_observation": req_indep,
             "independent_budget_observations_present": independent_budget_observations is not None,
+            "budget_observation_session_present": budget_observation_session is not None,
+            "expected_controller_present": expected_controller is not None,
+            "expected_context_manager_present": expected_context_manager is not None,
+            "consume_observation_session": bool(consume_observation_session),
+            "verification_tier": a05_tier,
+            "official_real_runtime_budget_verified": official_verified,
+            "a05_budget_verification_status": a05_budget_status,
             "independent_budget_observation_status": indep_status,
             "real_budget_evidence_verified": real_verified,
             "independent_no_retrieval_confirmed": independent_no_retrieval_confirmed,
+            "observation_blocked": a05_obs_blocked,
+            "blocked_reason": a05_blocked_reason,
+            "session_verification": a05_session_ver,
             "envelope_meta": r2_envelope_meta,
             "envelope_errors": r2_envelope_errors,
         }
@@ -438,6 +497,12 @@ class IndependentAuditAdapter:
             independent_budget_observation_status=indep_status,
             real_budget_evidence_verified=real_verified,
             independent_no_retrieval_confirmed=independent_no_retrieval_confirmed,
+            verification_tier=a05_tier,
+            official_real_runtime_budget_verified=official_verified,
+            a05_budget_verification_status=a05_budget_status,
+            observation_blocked=a05_obs_blocked,
+            blocked_reason=a05_blocked_reason,
+            session_verification=a05_session_ver,
         )
 
     def recompute_batch(
