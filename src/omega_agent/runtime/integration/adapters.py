@@ -117,7 +117,11 @@ class BudgetControllerFactoryAdapter:
         ):
             self._initial_consumed = True
             if state_kwargs.get("started_epoch_sec") is not None:
-                self._initial_controller.started_epoch_sec = float(state_kwargs["started_epoch_sec"])
+                # IF02-A01-GPT-02: NEVER shift initial controller's wall-clock origin forward past its real
+                # construction timestamp (which would lag wall_total behind _start_mono on crash-resume under load).
+                req_epoch = float(state_kwargs["started_epoch_sec"])
+                if req_epoch < self._initial_controller.started_epoch_sec:
+                    self._initial_controller.started_epoch_sec = req_epoch
             if state_kwargs.get("batch_breaker") is not None:
                 self._initial_controller.batch_breaker = state_kwargs["batch_breaker"]
             self.last_controller = self._initial_controller

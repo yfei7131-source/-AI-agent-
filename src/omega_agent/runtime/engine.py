@@ -33,6 +33,7 @@ import hashlib
 import inspect
 import json
 import re
+import threading
 import time
 import weakref
 from dataclasses import asdict
@@ -438,6 +439,29 @@ def _flat_budget_observation_event_fields(obs: BudgetStepObservation) -> dict[st
 
 
 _OBSERVER_UNSET: Any = object()
+_DISPATCH_GRANT_ISSUER_SENTINEL: Any = object()
+
+
+@dataclasses.dataclass(frozen=True)
+class DispatchAuthorization:
+    """Unforgeable, single-use per-work dispatch authorization minted by AgentRuntime (NC-21 / IF02-A01-GPT-01).
+
+    Binds tool dispatch strictly to an active runtime execution lifecycle, current task,
+    active segment/epoch, active controller identity, metered step index, and exact
+    canonical tool call payload so matching numeric epochs alone can NEVER authorize dispatch.
+    """
+
+    _issuer_sentinel: Any = dataclasses.field(repr=False)
+    grant_id: str
+    task_id: str
+    controller_object_id: int
+    authority_epoch: int
+    segment_index: int
+    step_index: int
+    call_id: str
+    tool_name: str
+    canonical_args_sha256: str
+    is_post_approval: bool = False
 
 
 class StaleControllerAuthorityError(RuntimeContractError):
@@ -550,7 +574,10 @@ class AgentRuntime:
         self.last_recovery_result: PreservedRecoveryState | None = None
         self.last_budget_observations: list[dict[str, Any]] = []
         self.last_independent_budget_envelope: dict[str, Any] | None = None
-        # Bounded active-controller authority & retired-controller execution isolation state (IF02-A01 / NC-20)
+        # Bounded active-controller authority & retired-controller execution isolation state (IF02-A01 / NC-20 / NC-21)
+        self._authority_lock = threading.RLock()
+        self._execution_active: bool = False
+        self._authority_suspension_reason: str | None = None
         self._active_authority_epoch: int = 0
         self._active_task_id: str | None = None
         self._active_controller: BudgetControllerProtocol | None = None
@@ -558,6 +585,9 @@ class AgentRuntime:
         self._authority_closed_for_finalize: bool = False
         self._retired_controller_weakrefs: collections.deque[weakref.ref[Any]] = collections.deque(maxlen=64)
         self._retired_authority_epochs: collections.deque[int] = collections.deque(maxlen=64)
+        self._active_dispatch_grants: dict[str, DispatchAuthorization] = {}
+        self._consumed_dispatch_grant_ids: collections.deque[str] = collections.deque(maxlen=256)
+        self._next_grant_seq: int = 0
         self._pending_work_tokens: set[int] = set()
         self._next_work_token: int = 0
         self._certified_session_ids: collections.deque[str] = collections.deque(maxlen=256)
@@ -566,15 +596,23 @@ class AgentRuntime:
 
     @property
     def current_authority_epoch(self) -> int:
-        return self._active_authority_epoch
+        with self._authority_lock:
+            return self._active_authority_epoch
 
     @property
     def active_controller(self) -> BudgetControllerProtocol | None:
-        return self._active_controller
+        with self._authority_lock:
+            return self._active_controller
 
     @property
     def authority_closed_for_finalize(self) -> bool:
-        return self._authority_closed_for_finalize
+        with self._authority_lock:
+            return self._authority_closed_for_finalize
+
+    @property
+    def execution_active(self) -> bool:
+        with self._authority_lock:
+            return self._execution_active
 
     def _record_authority_event(self, event: str, **details: Any) -> None:
         self.last_authority_events.append({"event": event, **details})
@@ -611,6 +649,39 @@ class AgentRuntime:
             reason=reason,
         )
 
+    def _suspend_execution_authority(
+        self,
+        *,
+        task_id: str,
+        reason: str,
+        mark_closed: bool = True,
+    ) -> None:
+        """Immediately revoke/suspend A01 execution authority and invalidate all unconsumed dispatch grants.
+
+        Decoupled strictly from A05 observation session ownership (NC-21 / IF02-A01-GPT-01):
+        even when a caller-owned spanning observer remains open for lawful resume, A01 execution
+        authority MUST NOT remain active across crash, exception, cancel, or suspension boundaries.
+        """
+        with self._authority_lock:
+            self._execution_active = False
+            self._authority_closed_for_finalize = bool(mark_closed)
+            self._authority_suspension_reason = reason
+            self._active_dispatch_grants.clear()
+            outgoing = self._active_controller
+            if outgoing is not None:
+                self._retire_controller_ref(
+                    outgoing,
+                    epoch=self._active_authority_epoch,
+                    reason=reason,
+                )
+            self._active_controller = None
+            self._record_authority_event(
+                "execution_authority_suspended",
+                task_id=task_id,
+                epoch=self._active_authority_epoch,
+                reason=reason,
+            )
+
     def _activate_controller_authority(
         self,
         *,
@@ -619,50 +690,96 @@ class AgentRuntime:
         resumed: bool,
     ) -> int:
         """Establish unique active A01 controller authority and retire prior A01 execution references."""
-        if resumed:
-            if self._active_controller is controller:
-                raise StaleControllerAuthorityError(
-                    "DUPLICATE_ACTIVE_CONTROLLER_HANDOFF",
-                    "Cannot hand off active controller authority to the same controller instance",
-                )
-            if self._is_controller_retired(controller):
-                raise StaleControllerAuthorityError(
-                    "RETIRED_CONTROLLER_REACTIVATION_FORBIDDEN",
-                    "Retired controller cannot regain A01 active execution authority",
-                )
-            if self._active_controller is not None:
-                self._retire_controller_ref(
-                    self._active_controller,
-                    epoch=self._active_authority_epoch,
-                    reason="resumed_controller_handoff",
-                )
-            self._active_segment_index = (self._active_segment_index + 1) if self._active_segment_index >= 0 else 0
-        else:
-            if self._active_controller is not None and not self._authority_closed_for_finalize:
-                self._retire_controller_ref(
-                    self._active_controller,
-                    epoch=self._active_authority_epoch,
-                    reason="superseded_by_new_run",
-                )
-            self._retired_controller_weakrefs.clear()
-            self._retired_authority_epochs.clear()
-            self._active_segment_index = 0
-            self.last_authority_events = []
+        with self._authority_lock:
+            if resumed:
+                if self._active_controller is controller:
+                    raise StaleControllerAuthorityError(
+                        "DUPLICATE_ACTIVE_CONTROLLER_HANDOFF",
+                        "Cannot hand off active controller authority to the same controller instance",
+                    )
+                if self._is_controller_retired(controller):
+                    raise StaleControllerAuthorityError(
+                        "RETIRED_CONTROLLER_REACTIVATION_FORBIDDEN",
+                        "Retired controller cannot regain A01 active execution authority",
+                    )
+                if self._active_controller is not None:
+                    self._retire_controller_ref(
+                        self._active_controller,
+                        epoch=self._active_authority_epoch,
+                        reason="resumed_controller_handoff",
+                    )
+                self._active_segment_index = (self._active_segment_index + 1) if self._active_segment_index >= 0 else 0
+            else:
+                if self._active_controller is not None and not self._authority_closed_for_finalize:
+                    self._retire_controller_ref(
+                        self._active_controller,
+                        epoch=self._active_authority_epoch,
+                        reason="superseded_by_new_run",
+                    )
+                self._retired_controller_weakrefs.clear()
+                self._retired_authority_epochs.clear()
+                self._active_segment_index = 0
+                self.last_authority_events = []
 
-        self._active_authority_epoch += 1
-        self._active_task_id = task_id
-        self._active_controller = controller
-        self._authority_closed_for_finalize = False
-        self.gateway.budget_controller = controller
-        self._record_authority_event(
-            "controller_activated",
-            task_id=task_id,
-            epoch=self._active_authority_epoch,
-            segment_index=self._active_segment_index,
-            controller_object_id=id(controller),
-            resumed=bool(resumed),
-        )
-        return self._active_authority_epoch
+            self._active_dispatch_grants.clear()
+            self._active_authority_epoch += 1
+            self._active_task_id = task_id
+            self._active_controller = controller
+            self._authority_closed_for_finalize = False
+            self._authority_suspension_reason = None
+            self._execution_active = True
+            self.gateway.budget_controller = controller
+            self._record_authority_event(
+                "controller_activated",
+                task_id=task_id,
+                epoch=self._active_authority_epoch,
+                segment_index=self._active_segment_index,
+                controller_object_id=id(controller),
+                resumed=bool(resumed),
+            )
+            return self._active_authority_epoch
+
+    def _issue_dispatch_authorization(
+        self,
+        *,
+        task_id: str,
+        controller: BudgetControllerProtocol,
+        authority_epoch: int,
+        step_index: int,
+        call: ToolCall,
+        canonical_args_sha256: str,
+        is_post_approval: bool = False,
+    ) -> DispatchAuthorization:
+        """Mint a single-use unforgeable per-work dispatch authorization tied to live run & metered step."""
+        with self._authority_lock:
+            self._assert_active_authority(
+                task_id=task_id,
+                controller=controller,
+                authority_epoch=authority_epoch,
+                operation="issue_dispatch_authorization",
+            )
+            if type(step_index) is not int or step_index < 1:
+                raise StaleControllerAuthorityError(
+                    "UNMETERED_DISPATCH_AUTHORIZATION_FORBIDDEN",
+                    f"Dispatch authorization requires a positive metered step_index, got {step_index!r}",
+                )
+            self._next_grant_seq += 1
+            gid = f"a01-grant:{task_id}:ep{authority_epoch}:seg{self._active_segment_index}:seq{self._next_grant_seq}"
+            grant = DispatchAuthorization(
+                _issuer_sentinel=_DISPATCH_GRANT_ISSUER_SENTINEL,
+                grant_id=gid,
+                task_id=task_id,
+                controller_object_id=id(controller),
+                authority_epoch=authority_epoch,
+                segment_index=self._active_segment_index,
+                step_index=step_index,
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                canonical_args_sha256=canonical_args_sha256,
+                is_post_approval=bool(is_post_approval),
+            )
+            self._active_dispatch_grants[gid] = grant
+            return grant
 
     def _assert_active_authority(
         self,
@@ -672,38 +789,53 @@ class AgentRuntime:
         authority_epoch: int | None = None,
         operation: str = "dispatch",
     ) -> None:
-        """Fail closed if execution authority is closed, cross-task, stale-epoch, or retired."""
-        if self._authority_closed_for_finalize:
-            raise StaleControllerAuthorityError(
-                "POST_FINALIZE_AUTHORITY_CLOSED",
-                f"Operation '{operation}' rejected: A01 execution authority is closed for finalize/certification",
-            )
-        if self._active_controller is None or self._active_task_id != task_id:
-            raise StaleControllerAuthorityError(
-                "INACTIVE_OR_CROSS_TASK_AUTHORITY",
-                f"Operation '{operation}' rejected: active task={self._active_task_id!r}, requested task={task_id!r}",
-            )
-        if self._is_controller_retired(controller):
-            raise StaleControllerAuthorityError(
-                "RETIRED_CONTROLLER_DISPATCH_FORBIDDEN",
-                f"Operation '{operation}' rejected: controller {id(controller)} is retired",
-            )
-        if controller is not self._active_controller:
-            raise StaleControllerAuthorityError(
-                "STALE_CONTROLLER_AUTHORITY_REJECTED",
-                f"Operation '{operation}' rejected: controller {id(controller)} != active {id(self._active_controller)}",
-            )
-        if authority_epoch is not None and authority_epoch != self._active_authority_epoch:
-            raise StaleControllerAuthorityError(
-                "STALE_AUTHORITY_EPOCH_REJECTED",
-                f"Operation '{operation}' rejected: epoch {authority_epoch} != active {self._active_authority_epoch}",
-            )
-        gw_ctrl = getattr(self.gateway, "budget_controller", None)
-        if gw_ctrl is not None and gw_ctrl is not self._active_controller:
-            raise StaleControllerAuthorityError(
-                "GATEWAY_CONTROLLER_AUTHORITY_DRIFT",
-                f"Operation '{operation}' rejected: gateway.budget_controller drifted from active controller",
-            )
+        """Fail closed if execution authority is closed, suspended, cross-task, stale-epoch, or retired."""
+        with self._authority_lock:
+            if self._authority_closed_for_finalize:
+                code = (
+                    "POST_CRASH_AUTHORITY_SUSPENDED"
+                    if self._authority_suspension_reason == "simulated_crash_authority_suspended"
+                    else (
+                        "POST_EXCEPTION_AUTHORITY_SUSPENDED"
+                        if (self._authority_suspension_reason or "").startswith("unexpected_exception:")
+                        else "POST_FINALIZE_AUTHORITY_CLOSED"
+                    )
+                )
+                raise StaleControllerAuthorityError(
+                    code,
+                    f"Operation '{operation}' rejected: A01 execution authority is closed/suspended ({self._authority_suspension_reason or 'finalize'})",
+                )
+            if not self._execution_active:
+                raise StaleControllerAuthorityError(
+                    "INACTIVE_RUNTIME_EXECUTION_LIFECYCLE",
+                    f"Operation '{operation}' rejected: AgentRuntime is not inside an active execution lifecycle",
+                )
+            if self._active_controller is None or self._active_task_id != task_id:
+                raise StaleControllerAuthorityError(
+                    "INACTIVE_OR_CROSS_TASK_AUTHORITY",
+                    f"Operation '{operation}' rejected: active task={self._active_task_id!r}, requested task={task_id!r}",
+                )
+            if self._is_controller_retired(controller):
+                raise StaleControllerAuthorityError(
+                    "RETIRED_CONTROLLER_DISPATCH_FORBIDDEN",
+                    f"Operation '{operation}' rejected: controller {id(controller)} is retired",
+                )
+            if controller is not self._active_controller:
+                raise StaleControllerAuthorityError(
+                    "STALE_CONTROLLER_AUTHORITY_REJECTED",
+                    f"Operation '{operation}' rejected: controller {id(controller)} != active {id(self._active_controller)}",
+                )
+            if authority_epoch is not None and authority_epoch != self._active_authority_epoch:
+                raise StaleControllerAuthorityError(
+                    "STALE_AUTHORITY_EPOCH_REJECTED",
+                    f"Operation '{operation}' rejected: epoch {authority_epoch} != active {self._active_authority_epoch}",
+                )
+            gw_ctrl = getattr(self.gateway, "budget_controller", None)
+            if gw_ctrl is not None and gw_ctrl is not self._active_controller:
+                raise StaleControllerAuthorityError(
+                    "GATEWAY_CONTROLLER_AUTHORITY_DRIFT",
+                    f"Operation '{operation}' rejected: gateway.budget_controller drifted from active controller",
+                )
 
     def _close_execution_authority_for_finalize(
         self,
@@ -712,24 +844,28 @@ class AgentRuntime:
         controller: BudgetControllerProtocol,
     ) -> None:
         """Quiesce and permanently close A01 execution authority BEFORE observer finalize & official certification."""
-        if self._pending_work_tokens:
-            raise StaleControllerAuthorityError(
-                "PENDING_WORK_AT_FINALIZE_BOUNDARY",
-                f"Cannot close finalize boundary for task {task_id!r} while {len(self._pending_work_tokens)} A01 work items remain pending",
+        with self._authority_lock:
+            if self._pending_work_tokens:
+                raise StaleControllerAuthorityError(
+                    "PENDING_WORK_AT_FINALIZE_BOUNDARY",
+                    f"Cannot close finalize boundary for task {task_id!r} while {len(self._pending_work_tokens)} A01 work items remain pending",
+                )
+            self._execution_active = False
+            self._authority_closed_for_finalize = True
+            self._authority_suspension_reason = "finalize_boundary_closed"
+            self._active_dispatch_grants.clear()
+            self._retire_controller_ref(
+                controller,
+                epoch=self._active_authority_epoch,
+                reason="finalize_boundary_closed",
             )
-        self._authority_closed_for_finalize = True
-        self._retire_controller_ref(
-            controller,
-            epoch=self._active_authority_epoch,
-            reason="finalize_boundary_closed",
-        )
-        self._active_controller = None
-        self._record_authority_event(
-            "authority_closed_for_finalize",
-            task_id=task_id,
-            epoch=self._active_authority_epoch,
-            controller_object_id=id(controller),
-        )
+            self._active_controller = None
+            self._record_authority_event(
+                "authority_closed_for_finalize",
+                task_id=task_id,
+                epoch=self._active_authority_epoch,
+                controller_object_id=id(controller),
+            )
 
     def dispatch_bound_tool_call(
         self,
@@ -741,26 +877,94 @@ class AgentRuntime:
         authority_epoch: int,
         cancel_token: CancellationToken | None = None,
         precheck_grant_epoch: int | None = None,
+        dispatch_authorization: DispatchAuthorization | None = None,
     ) -> ToolOutcome:
-        """A01-managed guarded tool dispatch enforcing unique active authority and fresh segment precheck grant."""
-        if precheck_grant_epoch is not None and precheck_grant_epoch != self._active_authority_epoch:
-            raise StaleControllerAuthorityError(
-                "STALE_PRECHECK_GRANT_REJECTED",
-                f"Precheck grant from epoch {precheck_grant_epoch} cannot authorize dispatch in epoch {self._active_authority_epoch}",
+        """A01-managed guarded tool dispatch enforcing live run, unique active authority, and single-use work grant."""
+        with self._authority_lock:
+            if precheck_grant_epoch is not None and precheck_grant_epoch != self._active_authority_epoch:
+                raise StaleControllerAuthorityError(
+                    "STALE_PRECHECK_GRANT_REJECTED",
+                    f"Precheck grant from epoch {precheck_grant_epoch} cannot authorize dispatch in epoch {self._active_authority_epoch}",
+                )
+            self._assert_active_authority(
+                task_id=task_id,
+                controller=controller,
+                authority_epoch=authority_epoch,
+                operation="dispatch_bound_tool_call",
             )
-        self._assert_active_authority(
-            task_id=task_id,
-            controller=controller,
-            authority_epoch=authority_epoch,
-            operation="dispatch_bound_tool_call",
-        )
-        self._next_work_token += 1
-        tok = self._next_work_token
-        self._pending_work_tokens.add(tok)
+            if cancel_token is not None and cancel_token.is_cancelled():
+                raise StaleControllerAuthorityError(
+                    "CANCELLED_TASK_DISPATCH_FORBIDDEN",
+                    f"Tool dispatch rejected: cancel_token already cancelled ({cancel_token.reason() or 'TASK_CANCELLED'})",
+                )
+            # NC-21 (IF02-A01-GPT-01): Matching controller & numeric epoch alone NEVER authorizes dispatch.
+            # Require a genuine, unforgeable, unconsumed Runtime-minted per-work DispatchAuthorization.
+            if dispatch_authorization is None:
+                raise StaleControllerAuthorityError(
+                    "MISSING_DISPATCH_AUTHORIZATION",
+                    "Tool dispatch rejected: missing Runtime-minted single-use DispatchAuthorization",
+                )
+            if (
+                not isinstance(dispatch_authorization, DispatchAuthorization)
+                or dispatch_authorization._issuer_sentinel is not _DISPATCH_GRANT_ISSUER_SENTINEL
+            ):
+                raise StaleControllerAuthorityError(
+                    "FORGED_DISPATCH_AUTHORIZATION_REJECTED",
+                    "Tool dispatch rejected: forged or unauthorized DispatchAuthorization object",
+                )
+            if dispatch_authorization.grant_id in self._consumed_dispatch_grant_ids:
+                raise StaleControllerAuthorityError(
+                    "REPLAYED_DISPATCH_AUTHORIZATION_REJECTED",
+                    f"Tool dispatch rejected: DispatchAuthorization {dispatch_authorization.grant_id!r} already consumed",
+                )
+            stored_grant = self._active_dispatch_grants.get(dispatch_authorization.grant_id)
+            if stored_grant is None or stored_grant is not dispatch_authorization:
+                raise StaleControllerAuthorityError(
+                    "EXPIRED_OR_UNKNOWN_DISPATCH_AUTHORIZATION",
+                    f"Tool dispatch rejected: DispatchAuthorization {dispatch_authorization.grant_id!r} is expired or unknown",
+                )
+            try:
+                call_args_sha = (
+                    canonical_sha256(call.arguments)
+                    if isinstance(call.arguments, dict)
+                    else canonical_sha256({"raw": call.arguments})
+                )
+            except (TypeError, ValueError) as exc:
+                raise StaleControllerAuthorityError(
+                    "DISPATCH_AUTHORIZATION_BINDING_MISMATCH",
+                    f"Tool dispatch rejected: non-canonical arguments ({exc})",
+                ) from exc
+            if (
+                stored_grant.task_id != task_id
+                or stored_grant.controller_object_id != id(controller)
+                or stored_grant.authority_epoch != authority_epoch
+                or stored_grant.segment_index != self._active_segment_index
+                or stored_grant.call_id != call.call_id
+                or stored_grant.tool_name != call.tool_name
+                or stored_grant.canonical_args_sha256 != call_args_sha
+            ):
+                raise StaleControllerAuthorityError(
+                    "DISPATCH_AUTHORIZATION_BINDING_MISMATCH",
+                    "Tool dispatch rejected: DispatchAuthorization does not match active task/segment/controller/call payload",
+                )
+            ctrl_steps = getattr(controller, "steps_used", None)
+            if type(ctrl_steps) is not int or ctrl_steps < stored_grant.step_index:
+                raise StaleControllerAuthorityError(
+                    "DISPATCH_AUTHORIZATION_UNMETERED_STEP",
+                    f"Tool dispatch rejected: controller steps_used={ctrl_steps!r} < authorized step {stored_grant.step_index}",
+                )
+
+            # Atomically consume single-use grant and register in-flight work token BEFORE releasing lock
+            del self._active_dispatch_grants[dispatch_authorization.grant_id]
+            self._consumed_dispatch_grant_ids.append(dispatch_authorization.grant_id)
+            self._next_work_token += 1
+            tok = self._next_work_token
+            self._pending_work_tokens.add(tok)
         try:
             return self._dispatch_gateway(call, category, cancel_token)
         finally:
-            self._pending_work_tokens.discard(tok)
+            with self._authority_lock:
+                self._pending_work_tokens.discard(tok)
 
     def execute_bound_work(
         self,
@@ -772,19 +976,21 @@ class AgentRuntime:
         operation: str = "delayed_work",
     ) -> Any:
         """Execute an A01-managed delayed/callback unit strictly if its task/controller/epoch authority is active."""
-        self._assert_active_authority(
-            task_id=task_id,
-            controller=controller,
-            authority_epoch=authority_epoch,
-            operation=operation,
-        )
-        self._next_work_token += 1
-        tok = self._next_work_token
-        self._pending_work_tokens.add(tok)
+        with self._authority_lock:
+            self._assert_active_authority(
+                task_id=task_id,
+                controller=controller,
+                authority_epoch=authority_epoch,
+                operation=operation,
+            )
+            self._next_work_token += 1
+            tok = self._next_work_token
+            self._pending_work_tokens.add(tok)
         try:
             return work_fn()
         finally:
-            self._pending_work_tokens.discard(tok)
+            with self._authority_lock:
+                self._pending_work_tokens.discard(tok)
 
     def _bind_observer_lifecycle(
         self,
@@ -954,16 +1160,24 @@ class AgentRuntime:
             return self._run_impl(task, resume=resume, cancel_token=cancel_token)
         except BaseException as exc:
             if _is_simulated_crash(exc):
+                # NC-21 (IF02-A01-GPT-01): ALWAYS revoke/suspend A01 execution authority on simulated crash
+                # regardless of observer ownership; observer session continuity is decoupled from execution authority.
+                self._suspend_execution_authority(
+                    task_id=task.task_id,
+                    reason="simulated_crash_authority_suspended",
+                    mark_closed=True,
+                )
                 if self._owns_budget_observer:
-                    self._authority_closed_for_finalize = True
-                    self._active_controller = None
                     self._abort_observer_safely(
                         task_id=task.task_id,
                         reason="SIMULATED_CRASH_OWNED_OBSERVER_ABORT",
                     )
                 raise
-            self._authority_closed_for_finalize = True
-            self._active_controller = None
+            self._suspend_execution_authority(
+                task_id=task.task_id,
+                reason=f"unexpected_exception:{type(exc).__name__}",
+                mark_closed=True,
+            )
             self._abort_observer_safely(
                 task_id=task.task_id,
                 reason=f"RUNTIME_UNEXPECTED_EXCEPTION:{type(exc).__name__}",
@@ -1411,7 +1625,13 @@ class AgentRuntime:
                     fsm.transition(RuntimeState.EXECUTING, {"resumed": True})
                     _persist(RuntimeState.EXECUTING, budget, fsm.history)
         else:
-            self._write_initial_metadata(task, started_epoch or self._clock())
+            # IF02-A01-GPT-02: Anchor run_metadata.task_started_epoch_sec to controller's true earliest birth origin
+            # so checkpoint/trace wall-clock origin never lags behind controller._start_mono on crash-resume under load.
+            ctrl_birth = getattr(budget, "started_epoch_sec", None)
+            meta_origin = started_epoch or self._clock()
+            if isinstance(ctrl_birth, (int, float)) and not isinstance(ctrl_birth, bool) and ctrl_birth > 0.0:
+                meta_origin = min(meta_origin, float(ctrl_birth))
+            self._write_initial_metadata(task, meta_origin)
             fsm.transition(RuntimeState.RECEIVED, {"task_id": task.task_id})
             fsm.transition(RuntimeState.PLANNING, {"goal": task.goal})
             _persist(RuntimeState.PLANNING, budget, fsm.history)
@@ -1957,11 +2177,14 @@ class AgentRuntime:
 
                 # Step 7: ToolGateway dispatch (A04 ToolGateway is sole authoritative producer of
                 # tool_call_intent, tool_audit, and tool_outcome per IC-C01/02)
-                self._assert_active_authority(
+                dispatch_auth = self._issue_dispatch_authorization(
                     task_id=task.task_id,
                     controller=budget,
                     authority_epoch=authority_epoch,
-                    operation="tool_dispatch",
+                    step_index=budget.steps_used,
+                    call=call,
+                    canonical_args_sha256=call_args_sha,
+                    is_post_approval=False,
                 )
                 try:
                     outcome = self.dispatch_bound_tool_call(
@@ -1971,6 +2194,8 @@ class AgentRuntime:
                         controller=budget,
                         authority_epoch=authority_epoch,
                         cancel_token=cancel_token,
+                        precheck_grant_epoch=authority_epoch,
+                        dispatch_authorization=dispatch_auth,
                     )
                 except Exception as exc:
                     if _is_simulated_crash(exc):
@@ -2128,6 +2353,15 @@ class AgentRuntime:
                             RuntimeState.EXECUTING,
                             {"approval_granted": True, "grant_id": getattr(grant_obj, "grant_id", "unknown")},
                         )
+                        approved_dispatch_auth = self._issue_dispatch_authorization(
+                            task_id=task.task_id,
+                            controller=budget,
+                            authority_epoch=approval_epoch,
+                            step_index=budget.steps_used,
+                            call=call,
+                            canonical_args_sha256=call_args_sha,
+                            is_post_approval=True,
+                        )
                         try:
                             outcome = self.dispatch_bound_tool_call(
                                 call,
@@ -2137,6 +2371,7 @@ class AgentRuntime:
                                 authority_epoch=approval_epoch,
                                 cancel_token=cancel_token,
                                 precheck_grant_epoch=approval_epoch,
+                                dispatch_authorization=approved_dispatch_auth,
                             )
                         except Exception as exc:
                             if _is_simulated_crash(exc):
@@ -2616,6 +2851,7 @@ class AgentRuntime:
 
 __all__ = [
     "AgentRuntime",
+    "DispatchAuthorization",
     "PreservedRecoveryState",
     "StaleControllerAuthorityError",
     "canonical_json_bytes",
