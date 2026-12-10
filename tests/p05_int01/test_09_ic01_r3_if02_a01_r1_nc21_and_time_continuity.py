@@ -241,6 +241,7 @@ class TestIF02A01R1NC21AndTimeContinuity(unittest.TestCase):
                 forged = DispatchAuthorization(
                     _issuer_sentinel=object(),
                     grant_id="forged-grant-1",
+                    slot_id="forged-slot-1",
                     task_id=t.task_id,
                     controller_object_id=id(b),
                     authority_epoch=ep,
@@ -319,56 +320,13 @@ class TestIF02A01R1NC21AndTimeContinuity(unittest.TestCase):
                     tool_call=ToolCall("legit-1", "write_file", {"path": "ok.txt", "content": "legit-ok\n"}),
                 )
 
-            def _step2_verify_consumed_grant_replay_rejected_then_finish(t, o, s, b, p):
-                rt = bundle.runtime
-                ep = rt.current_authority_epoch
-                # Mint a valid grant for step 1, verify payload mismatch fails, consume once on read_file, then replay fails!
-                read_call = ToolCall("grant-read", "read_file", {"path": "ok.txt"})
-                grant = rt._issue_dispatch_authorization(
-                    task_id=t.task_id,
-                    controller=b,
-                    authority_epoch=ep,
-                    step_index=b.steps_used,
-                    call=read_call,
-                    canonical_args_sha256=canonical_sha256(read_call.arguments),
+            def _step2_metered_read_for_tamper_and_replay_probe(*a):
+                return ModelDecision(
+                    action="TOOL_CALL",
+                    tool_call=ToolCall("grant-read", "read_file", {"path": "ok.txt"}),
                 )
-                tampered_call = ToolCall("grant-read", "write_file", {"path": "tampered.txt", "content": "evil\n"})
-                with self.assertRaises(StaleControllerAuthorityError) as c_tamp:
-                    rt.dispatch_bound_tool_call(
-                        tampered_call,
-                        t.category,
-                        task_id=t.task_id,
-                        controller=b,
-                        authority_epoch=ep,
-                        precheck_grant_epoch=ep,
-                        dispatch_authorization=grant,
-                    )
-                probes["tampered"] = c_tamp.exception.code
 
-                # First lawful consumption succeeds
-                out = rt.dispatch_bound_tool_call(
-                    read_call,
-                    t.category,
-                    task_id=t.task_id,
-                    controller=b,
-                    authority_epoch=ep,
-                    precheck_grant_epoch=ep,
-                    dispatch_authorization=grant,
-                )
-                self.assertEqual(out.status, "OK")
-
-                # Second consumption (replay) of the exact same grant MUST fail closed!
-                with self.assertRaises(StaleControllerAuthorityError) as c_rep:
-                    rt.dispatch_bound_tool_call(
-                        read_call,
-                        t.category,
-                        task_id=t.task_id,
-                        controller=b,
-                        authority_epoch=ep,
-                        precheck_grant_epoch=ep,
-                        dispatch_authorization=grant,
-                    )
-                probes["replayed"] = c_rep.exception.code
+            def _step3_finish(*a):
                 return ModelDecision(action="FINISH", claimed_success=True)
 
             bundle = bootstrap_runtime(
@@ -378,7 +336,8 @@ class TestIF02A01R1NC21AndTimeContinuity(unittest.TestCase):
                     adapter=_R1DeterministicDriver(
                         [
                             _step1_probe_grants_then_legit_write,
-                            _step2_verify_consumed_grant_replay_rejected_then_finish,
+                            _step2_metered_read_for_tamper_and_replay_probe,
+                            _step3_finish,
                         ]
                     ),
                     repo_root=REPO_ROOT,
@@ -391,6 +350,28 @@ class TestIF02A01R1NC21AndTimeContinuity(unittest.TestCase):
                     },
                 )
             )
+            orig_dispatch = bundle.runtime.dispatch_bound_tool_call
+
+            def _wrapped_dispatch_for_tamper_and_replay(call, category, **kwargs):
+                if call.call_id == "grant-read":
+                    grant = kwargs.get("dispatch_authorization")
+                    tampered_call = ToolCall("grant-read", "write_file", {"path": "tampered.txt", "content": "evil\n"})
+                    with self.assertRaises(StaleControllerAuthorityError) as c_tamp:
+                        orig_dispatch(tampered_call, category, **kwargs)
+                    probes["tampered"] = c_tamp.exception.code
+
+                    # First lawful consumption on the genuine metered step-2 grant succeeds
+                    out = orig_dispatch(call, category, **kwargs)
+                    self.assertEqual(out.status, "OK")
+
+                    # Second consumption (replay) of the exact same grant MUST fail closed!
+                    with self.assertRaises(StaleControllerAuthorityError) as c_rep:
+                        orig_dispatch(call, category, **kwargs)
+                    probes["replayed"] = c_rep.exception.code
+                    return out
+                return orig_dispatch(call, category, **kwargs)
+
+            bundle.runtime.dispatch_bound_tool_call = _wrapped_dispatch_for_tamper_and_replay  # type: ignore[method-assign]
             res = bundle.runtime.run(task)
             self.assertIsNone(sys.getprofile())
             self.assertEqual(res.terminal_state, "SUCCEEDED", res)
@@ -484,47 +465,17 @@ class TestIF02A01R1NC21AndTimeContinuity(unittest.TestCase):
             def _step1_read_seed(*a):
                 return ModelDecision(action="TOOL_CALL", tool_call=ToolCall("seed-r", "read_file", {"path": "shared.txt"}))
 
-            def _step2_run_concurrent_race(t, o, s, b, p):
-                rt = bundle.runtime
-                ep = rt.current_authority_epoch
-                target_call = ToolCall("race-call", "read_file", {"path": "shared.txt"})
-                grant = rt._issue_dispatch_authorization(
-                    task_id=t.task_id,
-                    controller=b,
-                    authority_epoch=ep,
-                    step_index=b.steps_used,
-                    call=target_call,
-                    canonical_args_sha256=canonical_sha256(target_call.arguments),
-                )
-                barrier = threading.Barrier(6)
+            def _step2_metered_race_read(*a):
+                return ModelDecision(action="TOOL_CALL", tool_call=ToolCall("race-call", "read_file", {"path": "shared.txt"}))
 
-                def _worker() -> tuple[str, str]:
-                    barrier.wait()
-                    try:
-                        out = rt.dispatch_bound_tool_call(
-                            target_call,
-                            t.category,
-                            task_id=t.task_id,
-                            controller=b,
-                            authority_epoch=ep,
-                            precheck_grant_epoch=ep,
-                            dispatch_authorization=grant,
-                        )
-                        return ("OK", out.status)
-                    except StaleControllerAuthorityError as exc:
-                        return ("REJECTED", exc.code)
-
-                with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-                    futs = [pool.submit(_worker) for _ in range(6)]
-                    for f in futs:
-                        race_results.append(f.result())
+            def _step3_finish(*a):
                 return ModelDecision(action="FINISH", claimed_success=True)
 
             bundle = bootstrap_runtime(
                 BootstrapConfig(
                     task=task,
                     artifact_dir=art,
-                    adapter=_R1DeterministicDriver([_step1_read_seed, _step2_run_concurrent_race]),
+                    adapter=_R1DeterministicDriver([_step1_read_seed, _step2_metered_race_read, _step3_finish]),
                     repo_root=REPO_ROOT,
                     enable_context_manager=True,
                     enable_independent_audit=True,
@@ -533,6 +484,31 @@ class TestIF02A01R1NC21AndTimeContinuity(unittest.TestCase):
                     },
                 )
             )
+            orig_dispatch = bundle.runtime.dispatch_bound_tool_call
+
+            def _wrapped_dispatch_concurrent_race(call, category, **kwargs):
+                if call.call_id == "race-call":
+                    barrier = threading.Barrier(6)
+                    winning_outcomes: list[Any] = []
+
+                    def _worker() -> tuple[str, str]:
+                        barrier.wait()
+                        try:
+                            out = orig_dispatch(call, category, **kwargs)
+                            winning_outcomes.append(out)
+                            return ("OK", out.status)
+                        except StaleControllerAuthorityError as exc:
+                            return ("REJECTED", exc.code)
+
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                        futs = [pool.submit(_worker) for _ in range(6)]
+                        for f in futs:
+                            race_results.append(f.result())
+                    self.assertEqual(len(winning_outcomes), 1)
+                    return winning_outcomes[0]
+                return orig_dispatch(call, category, **kwargs)
+
+            bundle.runtime.dispatch_bound_tool_call = _wrapped_dispatch_concurrent_race  # type: ignore[method-assign]
             res = bundle.runtime.run(task)
             self.assertIsNone(sys.getprofile())
             self.assertEqual(res.terminal_state, "SUCCEEDED", res)

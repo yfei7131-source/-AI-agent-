@@ -442,17 +442,51 @@ _OBSERVER_UNSET: Any = object()
 _DISPATCH_GRANT_ISSUER_SENTINEL: Any = object()
 
 
+@dataclasses.dataclass
+class _LogicalWorkSlot:
+    """Active metered logical tool-work slot binding budget step accounting to dispatch grants (NC-22 / IF02-A01-R2).
+
+    Enforces exact causal cardinality per logical work unit:
+      - Opened ONLY inside AgentRuntime._run_impl after actual budget step metering (`budget.steps_used += 1`),
+        L2 ceiling validation, retry budget admission, and strict argument canonicalization.
+      - Allows at most 1 initial dispatch grant (`is_post_approval=False`).
+      - Allows at most 1 post-approval continuation grant (`is_post_approval=True`) ONLY for the exact same
+        call after ToolGateway returned `APPROVAL_REQUIRED` and `submit_approval_grant()` succeeded.
+      - Permanently closed in Step 7 `try/finally` (and on crash/cancel/exception/finalize), recording
+        `(authority_epoch, step_index)` in `_closed_work_step_keys` so completed steps can NEVER be reused.
+    """
+
+    slot_id: str
+    task_id: str
+    controller_object_id: int
+    authority_epoch: int
+    segment_index: int
+    step_index: int
+    decision_id: str
+    call_id: str
+    tool_name: str
+    canonical_args_sha256: str
+    initial_grant_issued: bool = False
+    initial_dispatch_completed: bool = False
+    awaiting_approval_continuation: bool = False
+    approval_grant_submitted: bool = False
+    continuation_grant_issued: bool = False
+    continuation_dispatch_completed: bool = False
+    closed: bool = False
+
+
 @dataclasses.dataclass(frozen=True)
 class DispatchAuthorization:
-    """Unforgeable, single-use per-work dispatch authorization minted by AgentRuntime (NC-21 / IF02-A01-GPT-01).
+    """Unforgeable, single-use per-work dispatch authorization minted by AgentRuntime (NC-21 / NC-22).
 
-    Binds tool dispatch strictly to an active runtime execution lifecycle, current task,
-    active segment/epoch, active controller identity, metered step index, and exact
-    canonical tool call payload so matching numeric epochs alone can NEVER authorize dispatch.
+    Binds tool dispatch strictly to an active runtime execution lifecycle, an open metered
+    logical work slot, current task, active segment/epoch, active controller identity,
+    exact metered step index, and exact canonical tool call payload.
     """
 
     _issuer_sentinel: Any = dataclasses.field(repr=False)
     grant_id: str
+    slot_id: str
     task_id: str
     controller_object_id: int
     authority_epoch: int
@@ -588,6 +622,10 @@ class AgentRuntime:
         self._active_dispatch_grants: dict[str, DispatchAuthorization] = {}
         self._consumed_dispatch_grant_ids: collections.deque[str] = collections.deque(maxlen=256)
         self._next_grant_seq: int = 0
+        self._active_work_slot: _LogicalWorkSlot | None = None
+        self._closed_work_step_keys: collections.deque[tuple[int, int]] = collections.deque(maxlen=256)
+        self._highest_closed_step_in_epoch: int = 0
+        self._next_slot_seq: int = 0
         self._pending_work_tokens: set[int] = set()
         self._next_work_token: int = 0
         self._certified_session_ids: collections.deque[str] = collections.deque(maxlen=256)
@@ -666,6 +704,7 @@ class AgentRuntime:
             self._execution_active = False
             self._authority_closed_for_finalize = bool(mark_closed)
             self._authority_suspension_reason = reason
+            self._close_logical_work_slot_locked(reason=reason)
             self._active_dispatch_grants.clear()
             outgoing = self._active_controller
             if outgoing is not None:
@@ -721,10 +760,15 @@ class AgentRuntime:
                 self._active_segment_index = 0
                 self.last_authority_events = []
 
+            self._close_logical_work_slot_locked(reason="controller_authority_activated")
             self._active_dispatch_grants.clear()
             self._active_authority_epoch += 1
             self._active_task_id = task_id
             self._active_controller = controller
+            initial_steps = getattr(controller, "steps_used", 0)
+            self._highest_closed_step_in_epoch = (
+                initial_steps if type(initial_steps) is int and initial_steps >= 0 else 0
+            )
             self._authority_closed_for_finalize = False
             self._authority_suspension_reason = None
             self._execution_active = True
@@ -739,6 +783,115 @@ class AgentRuntime:
             )
             return self._active_authority_epoch
 
+    def _close_logical_work_slot_locked(self, *, reason: str) -> None:
+        """Close the active logical work slot (caller MUST hold self._authority_lock)."""
+        slot = self._active_work_slot
+        if slot is not None:
+            slot.closed = True
+            step_key = (slot.authority_epoch, slot.step_index)
+            if step_key not in self._closed_work_step_keys:
+                self._closed_work_step_keys.append(step_key)
+            if slot.authority_epoch == self._active_authority_epoch and slot.step_index > self._highest_closed_step_in_epoch:
+                self._highest_closed_step_in_epoch = slot.step_index
+            self._active_work_slot = None
+            self._active_dispatch_grants.clear()
+            self._record_authority_event(
+                "logical_work_slot_closed",
+                slot_id=slot.slot_id,
+                task_id=slot.task_id,
+                epoch=slot.authority_epoch,
+                step_index=slot.step_index,
+                call_id=slot.call_id,
+                reason=reason,
+            )
+
+    def _close_logical_work_slot(self, *, reason: str) -> None:
+        with self._authority_lock:
+            self._close_logical_work_slot_locked(reason=reason)
+
+    def _mark_non_tool_step_closed(self, *, authority_epoch: int, step_index: int) -> None:
+        """Record a completed non-TOOL_CALL metered step (e.g. RETRIEVE_EVIDENCE, PLAN) as closed for tool dispatch."""
+        if type(step_index) is not int or step_index < 1:
+            return
+        with self._authority_lock:
+            step_key = (authority_epoch, step_index)
+            if step_key not in self._closed_work_step_keys:
+                self._closed_work_step_keys.append(step_key)
+            if authority_epoch == self._active_authority_epoch and step_index > self._highest_closed_step_in_epoch:
+                self._highest_closed_step_in_epoch = step_index
+
+    def _open_logical_work_slot(
+        self,
+        *,
+        task_id: str,
+        controller: BudgetControllerProtocol,
+        authority_epoch: int,
+        step_index: int,
+        decision_id: str,
+        call: ToolCall,
+        canonical_args_sha256: str,
+    ) -> _LogicalWorkSlot:
+        """Open a single metered logical work slot for an admitted TOOL_CALL decision (NC-22)."""
+        with self._authority_lock:
+            self._assert_active_authority(
+                task_id=task_id,
+                controller=controller,
+                authority_epoch=authority_epoch,
+                operation="open_logical_work_slot",
+            )
+            if self._active_work_slot is not None and not self._active_work_slot.closed:
+                raise StaleControllerAuthorityError(
+                    "CONCURRENT_OPEN_WORK_SLOT_FORBIDDEN",
+                    f"Cannot open new work slot while slot {self._active_work_slot.slot_id!r} is still open",
+                )
+            ctrl_steps = getattr(controller, "steps_used", None)
+            if type(step_index) is not int or step_index < 1 or type(ctrl_steps) is not int or ctrl_steps != step_index:
+                raise StaleControllerAuthorityError(
+                    "UNMETERED_WORK_SLOT_FORBIDDEN",
+                    f"Logical work slot requires exact metered step_index==controller.steps_used>=1 (got step={step_index!r}, ctrl={ctrl_steps!r})",
+                )
+            if step_index <= self._highest_closed_step_in_epoch or (authority_epoch, step_index) in self._closed_work_step_keys:
+                raise StaleControllerAuthorityError(
+                    "STEP_WORK_SLOT_ALREADY_CLOSED",
+                    f"Budget step {step_index} in epoch {authority_epoch} already completed and cannot open another logical work slot",
+                )
+            self._next_slot_seq += 1
+            sid = f"a01-slot:{task_id}:ep{authority_epoch}:seg{self._active_segment_index}:st{step_index}:seq{self._next_slot_seq}"
+            slot = _LogicalWorkSlot(
+                slot_id=sid,
+                task_id=task_id,
+                controller_object_id=id(controller),
+                authority_epoch=authority_epoch,
+                segment_index=self._active_segment_index,
+                step_index=step_index,
+                decision_id=decision_id,
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                canonical_args_sha256=canonical_args_sha256,
+            )
+            self._active_work_slot = slot
+            return slot
+
+    def _mark_work_slot_awaiting_approval(self, *, slot_id: str) -> None:
+        with self._authority_lock:
+            slot = self._active_work_slot
+            if slot is None or slot.closed or slot.slot_id != slot_id:
+                raise StaleControllerAuthorityError(
+                    "WORK_SLOT_CLOSED_OR_MISMATCH",
+                    f"Cannot mark slot {slot_id!r} awaiting approval: active slot mismatch or closed",
+                )
+            slot.awaiting_approval_continuation = True
+
+    def _mark_work_slot_approval_submitted(self, *, slot_id: str) -> None:
+        with self._authority_lock:
+            slot = self._active_work_slot
+            if slot is None or slot.closed or slot.slot_id != slot_id or not slot.awaiting_approval_continuation:
+                raise StaleControllerAuthorityError(
+                    "APPROVAL_CONTINUATION_NOT_ADMITTED",
+                    f"Cannot mark approval submitted on slot {slot_id!r}: slot is not awaiting approval continuation",
+                )
+            slot.approval_grant_submitted = True
+
     def _issue_dispatch_authorization(
         self,
         *,
@@ -750,7 +903,7 @@ class AgentRuntime:
         canonical_args_sha256: str,
         is_post_approval: bool = False,
     ) -> DispatchAuthorization:
-        """Mint a single-use unforgeable per-work dispatch authorization tied to live run & metered step."""
+        """Mint a single-use unforgeable per-work dispatch authorization bound to the open metered logical work slot."""
         with self._authority_lock:
             self._assert_active_authority(
                 task_id=task_id,
@@ -763,11 +916,60 @@ class AgentRuntime:
                     "UNMETERED_DISPATCH_AUTHORIZATION_FORBIDDEN",
                     f"Dispatch authorization requires a positive metered step_index, got {step_index!r}",
                 )
+            if step_index <= self._highest_closed_step_in_epoch or (authority_epoch, step_index) in self._closed_work_step_keys:
+                raise StaleControllerAuthorityError(
+                    "STEP_WORK_SLOT_ALREADY_CLOSED",
+                    f"Dispatch authorization rejected: metered step {step_index} in epoch {authority_epoch} already completed its logical work",
+                )
+            slot = self._active_work_slot
+            if slot is None or slot.closed:
+                raise StaleControllerAuthorityError(
+                    "NO_OPEN_METERED_WORK_SLOT",
+                    f"Dispatch authorization rejected: no open Runtime-metered logical work slot exists for step {step_index}",
+                )
+            ctrl_steps = getattr(controller, "steps_used", None)
+            if (
+                slot.task_id != task_id
+                or slot.controller_object_id != id(controller)
+                or slot.authority_epoch != authority_epoch
+                or slot.segment_index != self._active_segment_index
+                or slot.step_index != step_index
+                or type(ctrl_steps) is not int
+                or ctrl_steps != step_index
+                or slot.call_id != call.call_id
+                or slot.tool_name != call.tool_name
+                or slot.canonical_args_sha256 != canonical_args_sha256
+            ):
+                raise StaleControllerAuthorityError(
+                    "WORK_SLOT_BINDING_MISMATCH",
+                    "Dispatch authorization rejected: requested call/step does not match open metered logical work slot",
+                )
+            if not is_post_approval:
+                if slot.initial_grant_issued:
+                    raise StaleControllerAuthorityError(
+                        "INITIAL_DISPATCH_GRANT_ALREADY_ISSUED",
+                        f"Dispatch authorization rejected: initial dispatch grant already issued for work slot {slot.slot_id!r}",
+                    )
+                slot.initial_grant_issued = True
+            else:
+                if not slot.awaiting_approval_continuation or not slot.approval_grant_submitted:
+                    raise StaleControllerAuthorityError(
+                        "APPROVAL_CONTINUATION_NOT_ADMITTED",
+                        f"Dispatch authorization rejected: work slot {slot.slot_id!r} has not completed APPROVAL_REQUIRED + submit_approval_grant",
+                    )
+                if slot.continuation_grant_issued:
+                    raise StaleControllerAuthorityError(
+                        "APPROVAL_CONTINUATION_GRANT_ALREADY_ISSUED",
+                        f"Dispatch authorization rejected: post-approval continuation grant already issued for work slot {slot.slot_id!r}",
+                    )
+                slot.continuation_grant_issued = True
+
             self._next_grant_seq += 1
             gid = f"a01-grant:{task_id}:ep{authority_epoch}:seg{self._active_segment_index}:seq{self._next_grant_seq}"
             grant = DispatchAuthorization(
                 _issuer_sentinel=_DISPATCH_GRANT_ISSUER_SENTINEL,
                 grant_id=gid,
+                slot_id=slot.slot_id,
                 task_id=task_id,
                 controller_object_id=id(controller),
                 authority_epoch=authority_epoch,
@@ -853,6 +1055,7 @@ class AgentRuntime:
             self._execution_active = False
             self._authority_closed_for_finalize = True
             self._authority_suspension_reason = "finalize_boundary_closed"
+            self._close_logical_work_slot_locked(reason="finalize_boundary_closed")
             self._active_dispatch_grants.clear()
             self._retire_controller_ref(
                 controller,
@@ -947,12 +1150,36 @@ class AgentRuntime:
                     "DISPATCH_AUTHORIZATION_BINDING_MISMATCH",
                     "Tool dispatch rejected: DispatchAuthorization does not match active task/segment/controller/call payload",
                 )
+            slot = self._active_work_slot
+            if slot is None or slot.closed or slot.slot_id != stored_grant.slot_id:
+                raise StaleControllerAuthorityError(
+                    "WORK_SLOT_CLOSED_OR_MISMATCH",
+                    f"Tool dispatch rejected: logical work slot {stored_grant.slot_id!r} is closed or does not match active slot",
+                )
             ctrl_steps = getattr(controller, "steps_used", None)
-            if type(ctrl_steps) is not int or ctrl_steps < stored_grant.step_index:
+            if type(ctrl_steps) is not int or ctrl_steps != stored_grant.step_index:
                 raise StaleControllerAuthorityError(
                     "DISPATCH_AUTHORIZATION_UNMETERED_STEP",
-                    f"Tool dispatch rejected: controller steps_used={ctrl_steps!r} < authorized step {stored_grant.step_index}",
+                    f"Tool dispatch rejected: controller steps_used={ctrl_steps!r} != authorized metered step {stored_grant.step_index}",
                 )
+            if stored_grant.is_post_approval:
+                if (
+                    not slot.awaiting_approval_continuation
+                    or not slot.approval_grant_submitted
+                    or slot.continuation_dispatch_completed
+                ):
+                    raise StaleControllerAuthorityError(
+                        "APPROVAL_CONTINUATION_NOT_ADMITTED",
+                        f"Tool dispatch rejected: post-approval continuation not admitted or already dispatched on slot {slot.slot_id!r}",
+                    )
+                slot.continuation_dispatch_completed = True
+            else:
+                if slot.initial_dispatch_completed:
+                    raise StaleControllerAuthorityError(
+                        "INITIAL_DISPATCH_ALREADY_COMPLETED",
+                        f"Tool dispatch rejected: initial dispatch already completed on slot {slot.slot_id!r}",
+                    )
+                slot.initial_dispatch_completed = True
 
             # Atomically consume single-use grant and register in-flight work token BEFORE releasing lock
             del self._active_dispatch_grants[dispatch_authorization.grant_id]
@@ -2030,6 +2257,7 @@ class AgentRuntime:
                     )
                 assert fsm.current_state is not None
                 _persist(fsm.current_state, budget, fsm.history)
+                self._mark_non_tool_step_closed(authority_epoch=authority_epoch, step_index=budget.steps_used)
                 continue
 
             # Normal model decision: Runtime meters 1 step
@@ -2093,6 +2321,7 @@ class AgentRuntime:
                         "plan_revision_id": decision.plan_revision_id,
                     },
                 )
+                self._mark_non_tool_step_closed(authority_epoch=authority_epoch, step_index=budget.steps_used)
                 continue
 
             if decision.action == "FINISH":
@@ -2176,160 +2405,101 @@ class AgentRuntime:
                     break
 
                 # Step 7: ToolGateway dispatch (A04 ToolGateway is sole authoritative producer of
-                # tool_call_intent, tool_audit, and tool_outcome per IC-C01/02)
-                dispatch_auth = self._issue_dispatch_authorization(
+                # tool_call_intent, tool_audit, and tool_outcome per IC-C01/02).
+                # NC-22 (IF02-A01-R1-GPT-01): Open a single metered logical work slot for this step
+                # and unconditionally close it on every exit path (normal, denied, timeout, cancel, crash).
+                work_slot = self._open_logical_work_slot(
                     task_id=task.task_id,
                     controller=budget,
                     authority_epoch=authority_epoch,
                     step_index=budget.steps_used,
+                    decision_id=turn_decision_id,
                     call=call,
                     canonical_args_sha256=call_args_sha,
-                    is_post_approval=False,
                 )
                 try:
-                    outcome = self.dispatch_bound_tool_call(
-                        call,
-                        task.category,
+                    dispatch_auth = self._issue_dispatch_authorization(
                         task_id=task.task_id,
                         controller=budget,
                         authority_epoch=authority_epoch,
-                        cancel_token=cancel_token,
-                        precheck_grant_epoch=authority_epoch,
-                        dispatch_authorization=dispatch_auth,
+                        step_index=budget.steps_used,
+                        call=call,
+                        canonical_args_sha256=call_args_sha,
+                        is_post_approval=False,
                     )
-                except Exception as exc:
-                    if _is_simulated_crash(exc):
-                        _persist(RuntimeState.EXECUTING, budget, fsm.history)
-                        raise
-                    bcode = _extract_budget_error_code(exc)
-                    diagnostic_code = bcode or "GATEWAY_RUNTIME_ERROR"
-                    claimed_success = False
-                    provisional_terminal = fsm.transition(
-                        RuntimeState.FAILED,
-                        {"diagnostic_code": diagnostic_code, "error": str(exc)},
-                    )
-                    _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
-                    break
-
-                if outcome.status == "APPROVAL_REQUIRED":
-                    approval_epoch = authority_epoch
-                    req = outcome.approval_request or {}
-                    fsm.transition(
-                        RuntimeState.WAITING_APPROVAL,
-                        {
-                            "call_id": req.get("call_id", call.call_id),
-                            "canonical_args_sha256": req.get("canonical_args_sha256", call_args_sha),
-                            "affected_files": req.get("affected_files"),
-                        },
-                    )
-                    _persist(RuntimeState.WAITING_APPROVAL, budget, fsm.history)
-                    pre_approval_checked = True
-
-                    if cancel_token is not None and cancel_token.is_cancelled():
-                        diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
-                        _, pending_peer = self._finalize_denied_approval(
-                            call=call,
-                            category=task.category,
-                            diagnostic_code=diagnostic_code,
-                            duration_ms=outcome.duration_ms,
-                        )
-                        detail: dict[str, Any] = {
-                            "reason": diagnostic_code,
-                            "cancellation_reason": diagnostic_code,
-                            "phase": "WAITING_APPROVAL",
-                            "step": budget.steps_used,
-                            "call_id": call.call_id,
-                            "canonical_args_sha256": call_args_sha,
-                        }
-                        if pending_peer:
-                            detail["gateway_finalize_denied_approval_pending_peer"] = True
-                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
-                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
-                        break
-
                     try:
-                        resp = (
-                            self.approval_handler(req, getattr(self.gateway, "approval_authority", None))
-                            if self.approval_handler is not None
-                            else {"decision": "DENY", "reason": "NO_APPROVAL_HANDLER"}
+                        outcome = self.dispatch_bound_tool_call(
+                            call,
+                            task.category,
+                            task_id=task.task_id,
+                            controller=budget,
+                            authority_epoch=authority_epoch,
+                            cancel_token=cancel_token,
+                            precheck_grant_epoch=authority_epoch,
+                            dispatch_authorization=dispatch_auth,
                         )
                     except Exception as exc:
                         if _is_simulated_crash(exc):
-                            _persist(RuntimeState.WAITING_APPROVAL, budget, fsm.history)
+                            _persist(RuntimeState.EXECUTING, budget, fsm.history)
                             raise
-                        diagnostic_code = "APPROVAL_HANDLER_ERROR"
+                        bcode = _extract_budget_error_code(exc)
+                        diagnostic_code = bcode or "GATEWAY_RUNTIME_ERROR"
                         claimed_success = False
-                        _, pending_peer = self._finalize_denied_approval(
-                            call=call,
-                            category=task.category,
-                            diagnostic_code=diagnostic_code,
-                            duration_ms=outcome.duration_ms,
+                        provisional_terminal = fsm.transition(
+                            RuntimeState.FAILED,
+                            {"diagnostic_code": diagnostic_code, "error": str(exc)},
                         )
-                        detail = {
-                            "diagnostic_code": diagnostic_code,
-                            "call_id": call.call_id,
-                            "canonical_args_sha256": call_args_sha,
-                            "error": _redact_value(str(exc), self.state_store.explicit_secrets),
-                        }
-                        if pending_peer:
-                            detail["gateway_finalize_denied_approval_pending_peer"] = True
-                        provisional_terminal = fsm.transition(RuntimeState.FAILED, detail)
                         _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                         break
 
-                    if not isinstance(resp, dict):
-                        resp = {"decision": "DENY", "reason": "INVALID_APPROVAL_RESPONSE"}
-                    decision_str = str(resp.get("decision", "DENY"))
-                    grant_obj = resp.get("grant")
-
-                    public_resp: dict[str, Any] = {
-                        "decision": decision_str,
-                        "call_id": call.call_id,
-                        "canonical_args_sha256": call_args_sha,
-                        "reason": _redact_value(resp.get("reason"), self.state_store.explicit_secrets),
-                    }
-                    if grant_obj is not None and callable(getattr(grant_obj, "public_audit_view", None)):
-                        public_resp.update(
-                            _redact_value(grant_obj.public_audit_view(), self.state_store.explicit_secrets)
+                    if outcome.status == "APPROVAL_REQUIRED":
+                        self._mark_work_slot_awaiting_approval(slot_id=work_slot.slot_id)
+                        approval_epoch = authority_epoch
+                        req = outcome.approval_request or {}
+                        fsm.transition(
+                            RuntimeState.WAITING_APPROVAL,
+                            {
+                                "call_id": req.get("call_id", call.call_id),
+                                "canonical_args_sha256": req.get("canonical_args_sha256", call_args_sha),
+                                "affected_files": req.get("affected_files"),
+                            },
                         )
-                    self.state_store.append_trace("approval_response", public_resp)
+                        _persist(RuntimeState.WAITING_APPROVAL, budget, fsm.history)
+                        pre_approval_checked = True
 
-                    if cancel_token is not None and cancel_token.is_cancelled():
-                        diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
-                        _, pending_peer = self._finalize_denied_approval(
-                            call=call,
-                            category=task.category,
-                            diagnostic_code=diagnostic_code,
-                            duration_ms=outcome.duration_ms,
-                        )
-                        detail = {
-                            "reason": diagnostic_code,
-                            "cancellation_reason": diagnostic_code,
-                            "phase": "WAITING_APPROVAL",
-                            "step": budget.steps_used,
-                            "call_id": call.call_id,
-                            "canonical_args_sha256": call_args_sha,
-                        }
-                        if pending_peer:
-                            detail["gateway_finalize_denied_approval_pending_peer"] = True
-                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
-                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
-                        break
+                        if cancel_token is not None and cancel_token.is_cancelled():
+                            diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
+                            _, pending_peer = self._finalize_denied_approval(
+                                call=call,
+                                category=task.category,
+                                diagnostic_code=diagnostic_code,
+                                duration_ms=outcome.duration_ms,
+                            )
+                            detail: dict[str, Any] = {
+                                "reason": diagnostic_code,
+                                "cancellation_reason": diagnostic_code,
+                                "phase": "WAITING_APPROVAL",
+                                "step": budget.steps_used,
+                                "call_id": call.call_id,
+                                "canonical_args_sha256": call_args_sha,
+                            }
+                            if pending_peer:
+                                detail["gateway_finalize_denied_approval_pending_peer"] = True
+                            provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
+                            _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                            break
 
-                    if decision_str == "APPROVE" and grant_obj is not None:
-                        self._assert_active_authority(
-                            task_id=task.task_id,
-                            controller=budget,
-                            authority_epoch=approval_epoch,
-                            operation="submit_approval_grant",
-                        )
                         try:
-                            self.gateway.submit_approval_grant(grant_obj)
+                            resp = (
+                                self.approval_handler(req, getattr(self.gateway, "approval_authority", None))
+                                if self.approval_handler is not None
+                                else {"decision": "DENY", "reason": "NO_APPROVAL_HANDLER"}
+                            )
                         except Exception as exc:
                             if _is_simulated_crash(exc):
                                 _persist(RuntimeState.WAITING_APPROVAL, budget, fsm.history)
                                 raise
-                            diagnostic_code = "APPROVAL_GRANT_REJECTED"
+                            diagnostic_code = "APPROVAL_HANDLER_ERROR"
                             claimed_success = False
                             _, pending_peer = self._finalize_denied_approval(
                                 call=call,
@@ -2349,86 +2519,161 @@ class AgentRuntime:
                             _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                             break
 
-                        fsm.transition(
-                            RuntimeState.EXECUTING,
-                            {"approval_granted": True, "grant_id": getattr(grant_obj, "grant_id", "unknown")},
-                        )
-                        approved_dispatch_auth = self._issue_dispatch_authorization(
-                            task_id=task.task_id,
-                            controller=budget,
-                            authority_epoch=approval_epoch,
-                            step_index=budget.steps_used,
-                            call=call,
-                            canonical_args_sha256=call_args_sha,
-                            is_post_approval=True,
-                        )
-                        try:
-                            outcome = self.dispatch_bound_tool_call(
-                                call,
-                                task.category,
+                        if not isinstance(resp, dict):
+                            resp = {"decision": "DENY", "reason": "INVALID_APPROVAL_RESPONSE"}
+                        decision_str = str(resp.get("decision", "DENY"))
+                        grant_obj = resp.get("grant")
+
+                        public_resp: dict[str, Any] = {
+                            "decision": decision_str,
+                            "call_id": call.call_id,
+                            "canonical_args_sha256": call_args_sha,
+                            "reason": _redact_value(resp.get("reason"), self.state_store.explicit_secrets),
+                        }
+                        if grant_obj is not None and callable(getattr(grant_obj, "public_audit_view", None)):
+                            public_resp.update(
+                                _redact_value(grant_obj.public_audit_view(), self.state_store.explicit_secrets)
+                            )
+                        self.state_store.append_trace("approval_response", public_resp)
+
+                        if cancel_token is not None and cancel_token.is_cancelled():
+                            diagnostic_code = cancel_token.reason() or "USER_CANCELLED"
+                            _, pending_peer = self._finalize_denied_approval(
+                                call=call,
+                                category=task.category,
+                                diagnostic_code=diagnostic_code,
+                                duration_ms=outcome.duration_ms,
+                            )
+                            detail = {
+                                "reason": diagnostic_code,
+                                "cancellation_reason": diagnostic_code,
+                                "phase": "WAITING_APPROVAL",
+                                "step": budget.steps_used,
+                                "call_id": call.call_id,
+                                "canonical_args_sha256": call_args_sha,
+                            }
+                            if pending_peer:
+                                detail["gateway_finalize_denied_approval_pending_peer"] = True
+                            provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
+                            _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                            break
+
+                        if decision_str == "APPROVE" and grant_obj is not None:
+                            self._assert_active_authority(
                                 task_id=task.task_id,
                                 controller=budget,
                                 authority_epoch=approval_epoch,
-                                cancel_token=cancel_token,
-                                precheck_grant_epoch=approval_epoch,
-                                dispatch_authorization=approved_dispatch_auth,
+                                operation="submit_approval_grant",
                             )
-                        except Exception as exc:
-                            if _is_simulated_crash(exc):
-                                _persist(RuntimeState.EXECUTING, budget, fsm.history)
-                                raise
-                            diagnostic_code = _extract_budget_error_code(exc) or "GATEWAY_RUNTIME_ERROR"
+                            try:
+                                self.gateway.submit_approval_grant(grant_obj)
+                            except Exception as exc:
+                                if _is_simulated_crash(exc):
+                                    _persist(RuntimeState.WAITING_APPROVAL, budget, fsm.history)
+                                    raise
+                                diagnostic_code = "APPROVAL_GRANT_REJECTED"
+                                claimed_success = False
+                                _, pending_peer = self._finalize_denied_approval(
+                                    call=call,
+                                    category=task.category,
+                                    diagnostic_code=diagnostic_code,
+                                    duration_ms=outcome.duration_ms,
+                                )
+                                detail = {
+                                    "diagnostic_code": diagnostic_code,
+                                    "call_id": call.call_id,
+                                    "canonical_args_sha256": call_args_sha,
+                                    "error": _redact_value(str(exc), self.state_store.explicit_secrets),
+                                }
+                                if pending_peer:
+                                    detail["gateway_finalize_denied_approval_pending_peer"] = True
+                                provisional_terminal = fsm.transition(RuntimeState.FAILED, detail)
+                                _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                                break
+
+                            self._mark_work_slot_approval_submitted(slot_id=work_slot.slot_id)
+                            fsm.transition(
+                                RuntimeState.EXECUTING,
+                                {"approval_granted": True, "grant_id": getattr(grant_obj, "grant_id", "unknown")},
+                            )
+                            approved_dispatch_auth = self._issue_dispatch_authorization(
+                                task_id=task.task_id,
+                                controller=budget,
+                                authority_epoch=approval_epoch,
+                                step_index=budget.steps_used,
+                                call=call,
+                                canonical_args_sha256=call_args_sha,
+                                is_post_approval=True,
+                            )
+                            try:
+                                outcome = self.dispatch_bound_tool_call(
+                                    call,
+                                    task.category,
+                                    task_id=task.task_id,
+                                    controller=budget,
+                                    authority_epoch=approval_epoch,
+                                    cancel_token=cancel_token,
+                                    precheck_grant_epoch=approval_epoch,
+                                    dispatch_authorization=approved_dispatch_auth,
+                                )
+                            except Exception as exc:
+                                if _is_simulated_crash(exc):
+                                    _persist(RuntimeState.EXECUTING, budget, fsm.history)
+                                    raise
+                                diagnostic_code = _extract_budget_error_code(exc) or "GATEWAY_RUNTIME_ERROR"
+                                claimed_success = False
+                                provisional_terminal = fsm.transition(
+                                    RuntimeState.FAILED,
+                                    {"diagnostic_code": diagnostic_code, "error": str(exc)},
+                                )
+                                _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                                break
+                        elif decision_str == "TIMEOUT":
+                            diagnostic_code = str(resp.get("reason") or "APPROVAL_TIMEOUT")
                             claimed_success = False
-                            provisional_terminal = fsm.transition(
-                                RuntimeState.FAILED,
-                                {"diagnostic_code": diagnostic_code, "error": str(exc)},
+                            _, pending_peer = self._finalize_denied_approval(
+                                call=call,
+                                category=task.category,
+                                diagnostic_code=diagnostic_code,
+                                duration_ms=outcome.duration_ms,
                             )
+                            detail = {
+                                "reason": diagnostic_code,
+                                "diagnostic_code": diagnostic_code,
+                                "call_id": call.call_id,
+                                "canonical_args_sha256": call_args_sha,
+                            }
+                            if pending_peer:
+                                detail["gateway_finalize_denied_approval_pending_peer"] = True
+                            provisional_terminal = fsm.transition(RuntimeState.FAILED, detail)
                             _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
                             break
-                    elif decision_str == "TIMEOUT":
-                        diagnostic_code = str(resp.get("reason") or "APPROVAL_TIMEOUT")
-                        claimed_success = False
-                        _, pending_peer = self._finalize_denied_approval(
-                            call=call,
-                            category=task.category,
-                            diagnostic_code=diagnostic_code,
-                            duration_ms=outcome.duration_ms,
-                        )
-                        detail = {
-                            "reason": diagnostic_code,
-                            "diagnostic_code": diagnostic_code,
-                            "call_id": call.call_id,
-                            "canonical_args_sha256": call_args_sha,
-                        }
-                        if pending_peer:
-                            detail["gateway_finalize_denied_approval_pending_peer"] = True
-                        provisional_terminal = fsm.transition(RuntimeState.FAILED, detail)
-                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
-                        break
-                    else:
-                        diagnostic_code = (
-                            "MISSING_APPROVAL_GRANT"
-                            if decision_str == "APPROVE" and grant_obj is None
-                            else str(resp.get("reason") or "APPROVAL_DENIED")
-                        )
-                        claimed_success = False
-                        _, pending_peer = self._finalize_denied_approval(
-                            call=call,
-                            category=task.category,
-                            diagnostic_code=diagnostic_code,
-                            duration_ms=outcome.duration_ms,
-                        )
-                        detail = {
-                            "reason": diagnostic_code,
-                            "diagnostic_code": diagnostic_code,
-                            "call_id": call.call_id,
-                            "canonical_args_sha256": call_args_sha,
-                        }
-                        if pending_peer:
-                            detail["gateway_finalize_denied_approval_pending_peer"] = True
-                        provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
-                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
-                        break
+                        else:
+                            diagnostic_code = (
+                                "MISSING_APPROVAL_GRANT"
+                                if decision_str == "APPROVE" and grant_obj is None
+                                else str(resp.get("reason") or "APPROVAL_DENIED")
+                            )
+                            claimed_success = False
+                            _, pending_peer = self._finalize_denied_approval(
+                                call=call,
+                                category=task.category,
+                                diagnostic_code=diagnostic_code,
+                                duration_ms=outcome.duration_ms,
+                            )
+                            detail = {
+                                "reason": diagnostic_code,
+                                "diagnostic_code": diagnostic_code,
+                                "call_id": call.call_id,
+                                "canonical_args_sha256": call_args_sha,
+                            }
+                            if pending_peer:
+                                detail["gateway_finalize_denied_approval_pending_peer"] = True
+                            provisional_terminal = fsm.transition(RuntimeState.CANCELLED, detail)
+                            _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                            break
+                finally:
+                    self._close_logical_work_slot(reason="tool_step_finished")
 
                 # Step 8: Observations, direct real ContextManager ingest & checkpoint
                 # (ToolGateway already persisted the single authoritative tool_outcome trace)
