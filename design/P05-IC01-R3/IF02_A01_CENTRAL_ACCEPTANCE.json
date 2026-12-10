@@ -1,0 +1,161 @@
+{
+  "work_package": "P05-IC01-R3-IF02-A01",
+  "decision_state": "APPROVED_DEC_76_83",
+  "central_verdict": "REWORK_SCOPED / VALID_RESULTS_RETAINED",
+  "formal_progress_percent": 18,
+  "formal_stages": "3/10",
+  "p05_management": "1/10; step 08",
+  "parent": "e5071277982b474182495989919ee68941244b2d",
+  "candidate": "ec9163175506e7fb58dadae83dc9bcc1d51101ab",
+  "candidate_tree": "8374fc28f1064ecef4a762e76ba1276f9b135b62",
+  "delivery": {
+    "zip": "OMEGA_AGENT_P05_IC01_R3_IF02_A01.zip",
+    "central_calculated_sha256": "fd715aea59054d6a668f5c3fa5f240b6c808e6588ccd65c708207992e056beb5",
+    "expected_external_sha256": "NOT_PROVIDED",
+    "members": 57,
+    "crc": "PASS",
+    "file_index": "55/55",
+    "sha256sums": "56/56",
+    "offline_parent_blobs": 875,
+    "offline_candidate_blobs": 876,
+    "changed_payload_byte_equal": "9/9",
+    "patch_tree": "PASS",
+    "bundle_restore": "PASS_SCOPED",
+    "bundle_test_dependency": "FAIL"
+  },
+  "central_evidence": {
+    "zip": "OMEGA_AGENT_IF02_A01_CENTRAL_EVIDENCE.zip",
+    "sha256": "c9ce59e59a241e41db1212b94d77212a2a3eb734fd083c218c1ecc33f3e358b6",
+    "members": 45,
+    "original_central_result_sha256": "0b6cb1faa1a34b5f45826adfd48ecce335be43259967cd229eb06a68bc06f815",
+    "original_decision_state": "PROPOSED_NOT_APPROVED",
+    "full_zip_remote_archived": false,
+    "probe_primary": {
+      "source_member": "central_crash_gap.py",
+      "path": "design/P05-IC01-R3/IF02_A01_CENTRAL_REPRO_CRASH_GAP.py",
+      "blob": "fe830e7b1e682dedaafd724c4e57a94118f1d42c",
+      "bytes": 3044,
+      "sha256": "a8066e6c82337b41e095721734678b7cc03f96fb4f3b27d606befdad564e6f6c"
+    },
+    "probe_trace": {
+      "source_member": "central_crash_gap_trace.py",
+      "path": "design/P05-IC01-R3/IF02_A01_CENTRAL_REPRO_CRASH_GAP_TRACE.py",
+      "blob": "62b4584eb23b2348d82d6ea46d005ac2515066cd",
+      "bytes": 3322,
+      "sha256": "3fe0585725a3fb87726fd8acf4f34e0cb60aec85b020bdea2de7f21a90c79ce4"
+    },
+    "raw_log_sha256": {
+      "logs/central_crash_gap.log": "1c721a05e29e0b4705b3ed6f496e6c7596afcfc6ebd9cfeca0b904c7c350f07e",
+      "logs/central_crash_gap_2.log": "224ea13ab1dfb508c256a11ab5db9feceac80155cf097d604005deb705d94ae8",
+      "logs/central_crash_gap_3.log": "58326b8a6e1b21b099ca5491f6a2ea810a82432c6d321851fd149744f16582b1",
+      "logs/central_crash_gap_trace.log": "8248dd37cd9f5d4d29272162b249d837d2ecae3eec0b05852bdcd668b8984811"
+    }
+  },
+  "increment": {
+    "files": 9,
+    "production_modified": 4,
+    "tests_modified": 4,
+    "tests_added": 1,
+    "additions": 1732,
+    "deletions": 89,
+    "net": 1643,
+    "deleted_files": 0
+  },
+  "central_tests": {
+    "environment": "Linux CPython 3.13.5",
+    "first_run": {
+      "pass": 242,
+      "total": 249,
+      "failures": 6,
+      "errors": 1,
+      "skips": 0,
+      "a01": "29/29",
+      "a04": "48/48",
+      "a05": "123/128",
+      "int01": "42/44"
+    },
+    "retests": {
+      "parent_cf07": "3/6",
+      "candidate_cf07": "6/6",
+      "new_suite_isolated": "6/6",
+      "int01_serial_1": "43/44",
+      "int01_serial_2": "43/44",
+      "parent_a05": "125/128",
+      "parent_sandbox": "FAIL_ENVIRONMENT"
+    },
+    "failure_partition": {
+      "missing_historical_git_object": 3,
+      "a05_legacy_contract": 2,
+      "sandbox_environment": 1,
+      "migration_time_intermittent": 1
+    }
+  },
+  "historical_probes": {
+    "NC01_19": "CLOSED_SCOPED; candidate correct rejection",
+    "NC20": "P1/PENDING_PEER; standalone late_precheck official=true",
+    "exit0": 7,
+    "expected_guard_exit1": 3,
+    "NC21": "P0 OPEN",
+    "closed": 19,
+    "total": 21,
+    "close_rate_percent": 90.48
+  },
+  "findings": {
+    "IF02-A01-GPT-01": {
+      "severity": "P0",
+      "status": "OPEN",
+      "nc": "NC-21",
+      "evidence": "Four independent actual controls and four actual negative reproductions including trace probe; same-process SimulatedCrashInterrupt; A01 bound dispatch actual 13-byte file write post-crash/pre-resume with steps 1 -> 1; final steps 2; SUCCEEDED, trace_complete=true, OFFICIAL_LIVE, zero audit errors. Trace records intent/audit/outcome. Not proof of actual OS crash or naturally triggered live LLM.",
+      "owner": "A01"
+    },
+    "IF02-A01-GPT-02": {
+      "severity": "P1_CANDIDATE",
+      "status": "OPEN",
+      "evidence": "First concurrent suite migration failure new_elapsed=0.042 < floor=0.047, 2ms tolerance; isolated and two serial retests pass; root cause unproven; do not widen tolerance."
+    },
+    "IF02-A01-GPT-03": {
+      "severity": "P2",
+      "status": "OPEN",
+      "evidence": "Missing f21b2e0358ae8d8525faf9911c32bcca46913cd2 in bundle caused three parent/candidate historical A05 errors/failures; restore necessary test dependency refs and objects."
+    },
+    "IF02-A01-GPT-04": {
+      "severity": "P2",
+      "status": "PENDING_PEER",
+      "evidence": "C17 legacy internal trace_complete=false expectation and T14 second session consumption conflict with actual internal official certification; no A05 edit authorized."
+    },
+    "IF02-A01-GPT-05": {
+      "severity": "P2",
+      "status": "OPEN",
+      "evidence": "Report says all ten probes exit zero; actual 7 zero/3 expected guard exits. README Windows Python 3.13 vs environment 3.14.6."
+    }
+  },
+  "decisions": {
+    "DEC-76": "Accept nine scoped engineering increments at fixed ec916317; REWORK_SCOPED / VALID_RESULTS_RETAINED; progress 18%; no main merge.",
+    "DEC-77": "Accept six of six historical CF-07 specialist tests; scoped closure of original three failures and verified IF01-GPT-01—03 subscenarios only. Overall CF-07 OPEN; complete authenticity, exception lifecycle and IF01-GPT-04 retained.",
+    "DEC-78": "Register NC-21/IF02-A01-GPT-01 P0 and IF02-A01-GPT-02 P1 candidate; NC-20 remains P1/PENDING_PEER; 19/21 scoped closure (90.48%).",
+    "DEC-79": "Register IF02-A01-GPT-03—05; independent external expected SHA256 remains OPEN; A05 fixed.",
+    "DEC-80": "Authorize one A01-R1 window for minimal execution authority, recovery, dispatch accounting and cumulative time fixes, bundle and reporting.",
+    "DEC-81": "NC-20 object revocation, A05 legacy test alignment and complete CM reconstruction remain PENDING_PEER; separately approve any proven necessary peer expansion; no new A02/A04/A05 task.",
+    "DEC-82": "Formal joint integration, second joint candidate, A05-R10, PERF-R1 remain WAIT/NOT_AUTHORIZED; retain all gates and resource/quality constraints.",
+    "DEC-83": "Append-only governance on ec916317; preserve original evidence and history; frozen PROMPT-QA required before dispatch; no production change or main merge."
+  },
+  "schedule": {
+    "A01": "R1_AUTHORIZED_NOT_YET_DISPATCHED_AT_GOVERNANCE_CREATION",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED_FIXED",
+    "A05": "REWORK_SCOPED_FIXED",
+    "A05_R10": "NOT_AUTHORIZED",
+    "formal_joint": "WAIT",
+    "second_joint_candidate": "WAIT",
+    "PERF_R0": "CONDITIONAL",
+    "PERF_R1": "WAIT",
+    "next_decision": "DEC-84"
+  },
+  "limitations": [
+    "No independent expected external SHA256.",
+    "No live LLM, real OS crash, full cross-process CM recovery or formal joint proof.",
+    "No new tests run during governance sync.",
+    "Central raw evidence retained unchanged; approval metadata separate."
+  ]
+}
