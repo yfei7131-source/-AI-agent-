@@ -1,0 +1,113 @@
+{
+  "schema": "omega-agent.prompt-qa-record/v1.0",
+  "date": "2026-12-11",
+  "authority": "DEC-98—103; DEC-96/97",
+  "assessment": "static review of two initial planning tables versus final dispatch prompt v1.0; not runtime testing",
+  "contract_commit": "a70e1903b9e58b7150d9b51bf03143fc6f022723",
+  "contract_path": "design/P05-IC01-R3/DEC_98_103_REPRO_ROOTCAUSE_CONTRACT.md",
+  "candidate_commit": "6d4690775b3ce29ab99eed1f8c0f5310e3c286e0",
+  "candidate_tree": "26ecb9e33c0f90af5de0337b9a4ed67fc9f68821",
+  "verified_remote_blobs": 885,
+  "original_probe_paths_found": 13,
+  "prompt_qa": "9022974ca64fc44665825b83da9873fe45aa3fc3:docs/PROMPT-QA-001.md",
+  "reporting": "46b5bb8839ee0a92d938645c1e925d238c7aa97e:docs/PROMPT-QA-REPORTING-001.md",
+  "delivery": "7ce86b6a5f091762aa99d383a561726f22af6f28:docs/DELIVERY-SHA256-002.md",
+  "tasks": [
+    {
+      "window": "QA01",
+      "task": "P05-IC01-R3-IF02-A01-R2-REPRO01",
+      "version": "v1.0",
+      "initial_scores": [
+        23,
+        11,
+        16,
+        13,
+        16
+      ],
+      "initial_total": 79,
+      "final_scores": [
+        25,
+        15,
+        20,
+        20,
+        19
+      ],
+      "final_total": 99,
+      "initial_checks": [
+        "PASS",
+        "PASS",
+        "PASS",
+        "UNKNOWN",
+        "UNKNOWN",
+        "PASS",
+        "PASS",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+        "PASS",
+        "PASS",
+        "UNKNOWN",
+        "PASS",
+        "PASS",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN"
+      ],
+      "final_checks": "Q01–Q20 PASS (static)",
+      "deduction": "E: local execution resources not measured centrally; explicit QA priority and blocked handling; no fabricated limit",
+      "verdict": "APPROVED FOR DISPATCH"
+    },
+    {
+      "window": "RES01",
+      "task": "P05-ROOTCAUSE-ARCH-01",
+      "version": "v1.0",
+      "initial_scores": [
+        22,
+        10,
+        16,
+        13,
+        15
+      ],
+      "initial_total": 76,
+      "final_scores": [
+        25,
+        15,
+        20,
+        20,
+        19
+      ],
+      "final_total": 99,
+      "initial_checks": [
+        "PASS",
+        "PASS",
+        "PASS",
+        "UNKNOWN",
+        "UNKNOWN",
+        "PASS",
+        "PASS",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+        "PASS",
+        "PASS",
+        "UNKNOWN",
+        "UNKNOWN",
+        "PASS",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN"
+      ],
+      "final_checks": "Q01–Q20 PASS (static)",
+      "deduction": "E: local execution resources not measured centrally; resource priority and blocked handling",
+      "verdict": "APPROVED FOR DISPATCH"
+    }
+  ],
+  "veto_count_final": 0,
+  "conditions": "Read-only owned repository/local defensive tests only; exact pins verified; local preflight must pass or deliver BLOCKED; no production writes or stage advancement. User manual submission pending.",
+  "progress": 18,
+  "next_decision": "DEC-104"
+}
