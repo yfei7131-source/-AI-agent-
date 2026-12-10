@@ -1,0 +1,203 @@
+{
+  "schema": "omega-agent.central-acceptance/v1.0",
+  "work_package": "P05-IC01-R3-IF02-A01-R2",
+  "date": "2026-12-11",
+  "approval_state": "APPROVED_DEC_91_95",
+  "approval_basis": "User explicitly approved all DEC-91–95 and append-only central governance synchronization.",
+  "central_verdict": "CONDITIONAL",
+  "effective_results": "VALID_RESULTS_RETAINED",
+  "formal_progress_percent": 18,
+  "formal_stages_passed": 3,
+  "formal_stages_total": 10,
+  "p05_step": "08",
+  "p05_management": "1/10",
+  "p04": "NOT_FROZEN",
+  "product": "NOT_RELEASED",
+  "execution_parent": {
+    "commit": "52e56a9dd987bb0a8e74c784462e752baf4d5c9c",
+    "tree": "09c308cd045afcfedb31980af6b54988c1ed99ec",
+    "offline_blobs": 884
+  },
+  "candidate": {
+    "commit": "6d4690775b3ce29ab99eed1f8c0f5310e3c286e0",
+    "tree": "26ecb9e33c0f90af5de0337b9a4ed67fc9f68821",
+    "offline_blobs": 885,
+    "remote_blobs": 885,
+    "remote_tree_dirs": 104,
+    "remote_truncated": false
+  },
+  "delivery": {
+    "archive": "OMEGA_AGENT_P05_IC01_R3_IF02_A01_R2.zip",
+    "bytes": 2507483,
+    "central_sha256": "735890c1a1fbda2b32cfb393ceb35045f8dc86db6ac8507b17e559bcad34d1c9",
+    "external_expected_sha256": "NOT_PROVIDED",
+    "members": 63,
+    "crc": "PASS",
+    "duplicates": 0,
+    "index": "61/61",
+    "internal_hashes": "62/62",
+    "payload_git_byte_match": "3/3"
+  },
+  "central_evidence": {
+    "archive": "OMEGA_AGENT_IF02_A01_R2_CENTRAL_LIMITED_EVIDENCE.zip",
+    "sha256": "5b3123fe0fe9665887c5835caebd03178105ed713fc659f8415b3465f719f5b8",
+    "members": 4,
+    "crc": "PASS",
+    "original_result_sha256": "de0f07d4179ce6e35dd9a417600a2fb6a8234edb937b5809e75be6287c2122f1",
+    "original_log_sha256": "084ca32ce37ce6ef100b1855ddbb951188b3da4eca29568afb2a2dc35f039ff3",
+    "original_approval_state": "PRE_APPROVAL",
+    "archive_location": "Conversation attachment; archive not uploaded to repository by this governance sync.",
+    "preservation": "Original result and log remain unchanged; this record adds approval metadata."
+  },
+  "increment": {
+    "files": 3,
+    "modified": 2,
+    "added": 1,
+    "deleted": 0,
+    "unchanged_parent_blobs": 882,
+    "lines_added": 1191,
+    "lines_deleted": 287,
+    "changes": [
+      {
+        "path": "src/omega_agent/runtime/engine.py",
+        "blob": "ce58416e0687b91ab45fc93470ee36a2a3b84794"
+      },
+      {
+        "path": "tests/p05_int01/test_09_ic01_r3_if02_a01_r1_nc21_and_time_continuity.py",
+        "blob": "6dcb54408ca8cd73451d92c4a6d101b5bad76528"
+      },
+      {
+        "path": "tests/p05_int01/test_10_ic01_r3_if02_a01_r2_work_grant_accounting.py",
+        "blob": "1ef7cb9ea43c67e09c0db88f3dd9f4df8e0fa05a"
+      }
+    ],
+    "original_probe_identity": "13/13",
+    "historical_test_assertion_count": "No decrease in four methods; full semantic equivalence not independently established.",
+    "bundle_verify": "PASS",
+    "fresh_offline_clone": "PASS",
+    "fsck": "PASS",
+    "patch_apply_check": "PASS",
+    "patch_apply_index": "PASS",
+    "reconstructed_tree": "26ecb9e33c0f90af5de0337b9a4ed67fc9f68821",
+    "historical_dependency": "f21b2e0358ae8d8525faf9911c32bcca46913cd2 present"
+  },
+  "central_tests": {
+    "environment": "Linux CPython 3.13.5",
+    "scope": "tests/p05_a01",
+    "pass": 29,
+    "total": 29,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "exit_code": 0,
+    "duration_seconds": 0.725,
+    "remaining_methods_not_run": 229,
+    "original_probes": "13 identities verified; NOT_RUN for independent behavioral execution",
+    "prior_full_central_result": "250/253 on A01-R1; historical, not this round"
+  },
+  "executor_evidence": {
+    "not_central_independent": true,
+    "wsl2": {
+      "python": "3.12.3",
+      "pass": 256,
+      "total": 258,
+      "fail": 2,
+      "error": 0,
+      "skip": 0,
+      "cf07_subset": "6/6",
+      "nc22_new_subset": "5/5",
+      "original_probe_exits": {
+        "normal_0": 10,
+        "reported_expected_guard_1": 3,
+        "unexpected": 0
+      }
+    },
+    "windows": {
+      "python": "3.14.6",
+      "pass": 200,
+      "total": 258,
+      "fail": 0,
+      "error": 0,
+      "skip": 58
+    },
+    "nc22": "CLOSED_SCOPED_CANDIDATE reported by executor only; no central closure"
+  },
+  "findings": {
+    "nc_total": 22,
+    "nc_closed_scoped": 20,
+    "nc20": "P1/PENDING_PEER",
+    "nc21": "CLOSED_SCOPED",
+    "nc22": "P1/OPEN; candidate evidence retained; independent acceptance incomplete",
+    "reviews": [
+      {
+        "id": "IF02-A01-R2-REV-01",
+        "severity": "P2",
+        "status": "OPEN",
+        "finding": "Delivery DEFECTS_AND_PENDING_PEER.json mislabels IF02-A01-GPT-04 as delivery hash/manifest closure. Correct authority: IF02-A01-GPT-04 concerns C17/T14 and remains P2/PENDING_PEER."
+      },
+      {
+        "id": "IF02-A01-R2-REV-02",
+        "status": "INHERITED_OPEN",
+        "finding": "External expected archive SHA256 absent from received message; retain IF02-R5-GPT-03 P2/OPEN, no duplicate defect."
+      },
+      {
+        "id": "IF02-A01-R2-REV-03",
+        "status": "EVIDENCE_INCOMPLETE",
+        "finding": "Resource equivalence not independently proven."
+      },
+      {
+        "id": "IF02-A01-R2-REV-04",
+        "status": "EVIDENCE_INCOMPLETE",
+        "finding": "Historical test semantic equivalence and full NC22 independent behavioral acceptance incomplete."
+      }
+    ]
+  },
+  "decisions": {
+    "DEC-91": "Accept fixed 6d469077 candidate and three effective engineering increments; actual 884/885 offline files and 29/29 central baseline regression; CONDITIONAL; 18%; no main merge.",
+    "DEC-92": "Register delivery report review and correct defect identifiers in append-only governance; retain external expected SHA256 and resource evidence limits.",
+    "DEC-93": "Retain executor specialist evidence as candidate only; NC22 not closed; NC20, C17/T14 and complete CM/WAL remain pending peer.",
+    "DEC-94": "Keep current scheduling and all technical gates; no A01-R3, A05-R10, second joint candidate or PERF-R1; any new tasks based on further evidence and separate approval.",
+    "DEC-95": "Append approved verdict, actual limited acceptance results and evidence boundaries in independent governance; preserve all previous files, no production source changes or main merge."
+  },
+  "schedule": {
+    "A01": "R2_RECEIVED_CONDITIONAL; no new engineering dispatch",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED/FIXED",
+    "A05": "REWORK_SCOPED/FIXED",
+    "A01_R3": "NOT_AUTHORIZED",
+    "A05_R10": "NOT_AUTHORIZED",
+    "formal_runtime_joint": "WAIT",
+    "wave2": "WAIT",
+    "PERF_R0": "CONDITIONAL",
+    "PERF_R1": "WAIT",
+    "next_action": "Resolve evidence gaps through necessary independent review and obtain separate approval for any new engineering work.",
+    "next_decision": "DEC-96"
+  },
+  "inherited_authority": {
+    "decisions": "DEC-01—90 retained; no historical closure expanded",
+    "residual_gates": "9022974ca64fc44665825b83da9873fe45aa3fc3:design/P04-IC02-CLOSE/RESIDUAL_GATES.json",
+    "trusted_contract": "52e56a9dd987bb0a8e74c784462e752baf4d5c9c:design/P05-IC01-R3/IF02_TRUSTED_EVIDENCE_CONTRACT.md",
+    "prompt_qa": "PROMPT-QA-001 V1.0 FROZEN",
+    "CF07": "OPEN",
+    "P03": "BLOCKED",
+    "P08": "BLOCKED",
+    "real_LLM": "BLOCKED",
+    "official_18_tasks": "NOT_RUN",
+    "resource_limits": "unchanged",
+    "main": "9022974ca64fc44665825b83da9873fe45aa3fc3"
+  },
+  "governance_policy": {
+    "append_only": true,
+    "base_candidate": "6d4690775b3ce29ab99eed1f8c0f5310e3c286e0",
+    "authorized_added_paths": [
+      "design/P05-IC01-R3/IF02_A01_R2_CENTRAL_ACCEPTANCE.json"
+    ],
+    "branch": "agy/p05-ic01-r3-if02-a01-r2-acceptance-governance",
+    "production_write": false,
+    "main_write": false,
+    "force_push": false,
+    "merge": false,
+    "remote_verification": "Actual new commit/tree and full recursive enumeration require post-write readback; not claimed by this payload."
+  }
+}
