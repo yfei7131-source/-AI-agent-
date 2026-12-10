@@ -1,0 +1,39 @@
+{
+  "schema": "omega-agent.delivery-envelope-receipt/v2.0",
+  "delivery_rule": "docs/DELIVERY-SHA256-002.md@7ce86b6a5f091762aa99d383a561726f22af6f28",
+  "task_id": "P05-IC01-R3-IF02-A01-R2-REPRO01",
+  "role": "QA01",
+  "qa_reported_status": "CONDITIONAL",
+  "generated_at": "2026-12-11T05:02:47+08:00",
+  "hash_algorithm": "SHA-256",
+  "outer_archive_filename": "OMEGA_AGENT_P05_IC01_R3_IF02_A01_R2_REPRO01_DELIVERY.zip",
+  "outer_archive_bytes": 178362,
+  "outer_archive_sha256": "a9c75ea20d86e3bc46e01eeebd132b8b355f0720431221f2926fb0f761cd1e2f",
+  "inner_archive_filename": "OMEGA_AGENT_P05_IC01_R3_IF02_A01_R2_REPRO01.zip",
+  "inner_archive_bytes": 177207,
+  "inner_archive_sha256": "3574f2fd6ba3bdbb1b4bc4ac57dbe894512bc7c7f351bc10eab06f4afa1ae875",
+  "candidate_commit": "6d4690775b3ce29ab99eed1f8c0f5310e3c286e0",
+  "candidate_tree": "26ecb9e33c0f90af5de0337b9a4ed67fc9f68821",
+  "governance_parent_commit": "a70e1903b9e58b7150d9b51bf03143fc6f022723",
+  "authorized_receipt_branch": "agy/p05-repro01-delivery-record",
+  "outer_archive_verification": {
+    "members": [
+      "DELIVERY_RECEIPT.json",
+      "OMEGA_AGENT_P05_IC01_R3_IF02_A01_R2_REPRO01.zip",
+      "OMEGA_AGENT_P05_IC01_R3_IF02_A01_R2_REPRO01.zip.sha256"
+    ],
+    "duplicates": 0,
+    "crc": "PASS",
+    "inner_archive_bytes_and_sha256_match_embedded_receipt": true,
+    "no_outer_self_hash": true
+  },
+  "inner_archive_verification": {
+    "members": 42,
+    "duplicates": 0,
+    "crc": "PASS",
+    "file_index_verified": "40/40",
+    "sha256sums_verified": "41/41",
+    "no_self_hash": true
+  },
+  "trust_boundary_note": "Delivery metadata published by QA01 executor; NOT central acceptance, NOT a digital signature, and NOT closure of NC22 or any technical gate."
+}
