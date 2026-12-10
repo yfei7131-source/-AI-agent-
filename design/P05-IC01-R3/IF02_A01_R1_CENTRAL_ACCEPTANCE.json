@@ -1,0 +1,143 @@
+{
+  "work_package": "P05-IC01-R3-IF02-A01-R1",
+  "decision_state": "APPROVED_DEC_84_90",
+  "central_verdict": "REWORK_SCOPED / VALID_RESULTS_RETAINED",
+  "formal_progress_percent": 18,
+  "formal_stages": "3/10",
+  "p05_step": "08",
+  "p05_management": "1/10",
+  "parent": "270578f30ffb50f09692c044c1ba2cac4063ea54",
+  "candidate": "15ff7cd697b8b2acaf3252bbc94d6ceb071bbc91",
+  "candidate_tree": "034c596d5b5ae7a352aafa1899e859ea67a379b9",
+  "delivery": {
+    "zip": "OMEGA_AGENT_P05_IC01_R3_IF02_A01_R1.zip",
+    "central_calculated_sha256": "a8d403b573ae1213affdfe5e9f5447a375fcea9cebcc61a96418896cfbddbd82",
+    "expected_external_sha256": "NOT_PROVIDED",
+    "members": 56,
+    "crc": "PASS",
+    "file_index": "54/54",
+    "sha256sums": "55/55",
+    "offline_parent_blobs": 880,
+    "offline_candidate_blobs": 881,
+    "bundle": "PASS_SCOPED",
+    "patch_tree": "PASS",
+    "changed_payload_byte_equal": "3/3",
+    "historical_dependency_restored": "f21b2e0358ae8d8525faf9911c32bcca46913cd2"
+  },
+  "central_evidence": {
+    "zip": "OMEGA_AGENT_IF02_A01_R1_CENTRAL_EVIDENCE.zip",
+    "sha256": "fab5df14126b70b4abafd8842d7ff67c5db81df050102e2241de257988089998",
+    "members": 38,
+    "original_result_sha256": "e8a6f1ac48e7f484b002087740158c8a74e222d679edd29364469a6995cbbaea",
+    "original_decision_state": "PROPOSED_NOT_APPROVED",
+    "full_zip_remote_archived": false,
+    "NC22_original": {
+      "source_member": "central_grant_accounting.py",
+      "path": "design/P05-IC01-R3/IF02_A01_R1_CENTRAL_REPRO_GRANT_ACCOUNTING.py",
+      "bytes": 2972,
+      "sha256": "e1a650367dcd192847ca9c47192e44639b7d55617757749206028adc959bba2b",
+      "blob": "77de850efa46f150117a4fb62e8a04882a8cd923"
+    },
+    "raw_log_sha256": {
+      "central_grant_accounting.log": "d44acb13f618c66620fc5b1b33a371715304fca241425aecbab7307b5c4f7301",
+      "central_grant_accounting_2.log": "9c3ce83b775240aa642612551d685198fbe7aa1718938538dc7ffff29e2cd6af",
+      "central_grant_accounting_3.log": "e225549976b303800a52b100bfde332512a24c695bf0c57a7df3230b4d52e69a"
+    },
+    "time_origin_source_sha256": "1833ecf5b19a978c14d73289a9e121bb485b84df631b3a37b854abc9990487f3"
+  },
+  "increment": {
+    "files": 3,
+    "production_modified": 2,
+    "tests_added": 1,
+    "historical_tests_modified": 0,
+    "additions": 1035,
+    "deletions": 128,
+    "net": 907,
+    "protected_parent_blobs": 878,
+    "paths": {
+      "src/omega_agent/runtime/engine.py": "b2a5a5c02f4f5c9246a0c91b56f8a62f7ea52df8",
+      "src/omega_agent/runtime/integration/adapters.py": "6272920d37c5fbb74a244b1f7f7d0948d9fd242a",
+      "tests/p05_int01/test_09_ic01_r3_if02_a01_r1_nc21_and_time_continuity.py": "a6c39d1a69ae4e6a4491bcb3f5f090bb2783c896"
+    }
+  },
+  "central_tests": {
+    "environment": {
+      "python": "3.13.5",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "cpu_count": 5
+    },
+    "pass": 250,
+    "total": 253,
+    "fail": 3,
+    "error": 0,
+    "skip": 0,
+    "A01": "29/29",
+    "A04": "48/48",
+    "A05": "126/128",
+    "INT01": "47/48",
+    "CF07_parent": "6/6",
+    "CF07_candidate": "6/6",
+    "new_R1": "4/4",
+    "known_failures": [
+      "A05 C17 PENDING_PEER",
+      "A05 T14 PENDING_PEER",
+      "Linux mount(proc) permission ENVIRONMENT_BLOCKED"
+    ]
+  },
+  "historical_probes": {
+    "original_files_before_new": 12,
+    "exit0": 9,
+    "expected_guard_exit1": 3,
+    "NC01_19": "CLOSED_SCOPED retained",
+    "NC20": "P1/PENDING_PEER",
+    "NC21": "CLOSED_SCOPED original same-process crash suspension path",
+    "NC22": "P1/OPEN",
+    "new_original_files": 13,
+    "closed": 20,
+    "total": 22,
+    "close_rate_percent": 90.91
+  },
+  "findings": {
+    "IF02-A01-GPT-01": "NC21 CLOSED_SCOPED. Original two probes show no late file/dispatch side effect during same-process crash suspension; legal resume and OFFICIAL_LIVE retained. No OS crash, cross-process or entire authority proof.",
+    "IF02-A01-GPT-02": "CLOSED_SCOPED for demonstrated time-origin defect only: parent forward shift 16.027ms, candidate serial and four-worker controlled concurrent test PASS. Historical exact observer exception was not reproduced by central origin test; existing 2ms tolerance unchanged.",
+    "IF02-A01-GPT-03": "CLOSED_SCOPED historical dependency restored; affected three historical A05 tests no longer fail.",
+    "IF02-A01-GPT-04": "P2/PENDING_PEER; C17/T14 unchanged.",
+    "IF02-A01-GPT-05": "CLOSED_SCOPED for verified report/environment/exit-code consistency only.",
+    "IF02-R5-GPT-03": "P2/OPEN independent expected external SHA256 not provided.",
+    "IF02-A01-R1-GPT-01": {
+      "nc": "NC-22",
+      "severity": "P1",
+      "state": "OPEN",
+      "evidence": "Controlled deterministic in-process internal-interface regression: 3/3 legal controls and 3/3 negative runs; two additional real local marker writes per negative run without additional accounted steps, final OFFICIAL_LIVE. Preserve original fixture and raw logs. This is an internal correctness contract gap, not evidence of live model reachability, public interface exploitation or arbitrary malicious in-process isolation. Reassess P0 only on demonstrated normal production reachable unauthorized execution.",
+      "owner": "A01"
+    }
+  },
+  "decisions": {
+    "DEC-84": "Accept fixed 15ff7cd6 and 3 effective increments; REWORK_SCOPED / VALID_RESULTS_RETAINED; 18%; no main merge.",
+    "DEC-85": "Scoped closure of NC21 original failure, demonstrated GPT02 time-origin defect, GPT03 dependency, verified GPT05 reporting; retain CF07 6/6 and remaining gates.",
+    "DEC-86": "Register NC22 P1 OPEN; retain raw controlled evidence and severity boundary; 20/22 scoped closure.",
+    "DEC-87": "Authorize one A01-R2 window for minimal work-authorization and actual accounting consistency, legal approval continuation and necessary recovery/regression.",
+    "DEC-88": "NC20, C17/T14, complete cross-process CM/WAL remain PENDING_PEER; any necessary peer expansion separately approved; no new A02/A04/A05 work.",
+    "DEC-89": "Formal integration, second joint candidate, A05-R10, PERF-R1 WAIT/NOT_AUTHORIZED; all resource and quality constraints unchanged.",
+    "DEC-90": "Append-only governance on 15ff7cd6; preserve original evidence, decisions and fixed R2 contract; frozen PROMPT-QA before dispatch; no production modifications or main merge."
+  },
+  "schedule": {
+    "A01": "R2_AUTHORIZED_NOT_YET_DISPATCHED_AT_GOVERNANCE_CREATION",
+    "A02": "FIXED",
+    "A03": "FIXED",
+    "A04": "PASS_SCOPED_FIXED",
+    "A05": "REWORK_SCOPED_FIXED",
+    "A05_R10": "NOT_AUTHORIZED",
+    "formal_joint": "WAIT",
+    "second_joint_candidate": "WAIT",
+    "PERF_R0": "CONDITIONAL",
+    "PERF_R1": "WAIT",
+    "next_decision": "DEC-91"
+  },
+  "limitations": [
+    "No independent expected external hash.",
+    "No live LLM, full cross-process WAL/CM, OS crash, resource equivalence or formal integration proof.",
+    "Central evidence ZIP retained unchanged, approval metadata separate.",
+    "No new test execution during governance sync."
+  ]
+}
