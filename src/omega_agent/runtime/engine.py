@@ -2260,8 +2260,65 @@ class AgentRuntime:
                 self._mark_non_tool_step_closed(authority_epoch=authority_epoch, step_index=budget.steps_used)
                 continue
 
-            # Normal model decision: Runtime meters 1 step
-            budget.steps_used += 1
+            # Normal model decision: delegate ordinary step metering to A02 consume_ordinary_step()
+            # when available (MR03-A01-BOOKKEEP01), preserving legacy test-only controller compatibility.
+            consume_ordinary = getattr(budget, "consume_ordinary_step", None)
+            if callable(consume_ordinary):
+                try:
+                    sig = inspect.signature(consume_ordinary)
+                    if "cancel_token" in sig.parameters or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                    ):
+                        consume_ordinary(cancel_token=cancel_token)
+                    else:
+                        consume_ordinary()
+                except Exception as exc:
+                    bcode = _extract_budget_error_code(exc)
+                    if bcode is None:
+                        raise
+                    claimed_success = False
+                    if bcode == "TASK_CANCELLED":
+                        diagnostic_code = (
+                            cancel_token.reason() if cancel_token is not None and cancel_token.reason() else "TASK_CANCELLED"
+                        )
+                        provisional_terminal = fsm.transition(
+                            RuntimeState.CANCELLED,
+                            {
+                                "reason": diagnostic_code,
+                                "cancellation_reason": diagnostic_code,
+                                "phase": fsm.current_state.value if fsm.current_state is not None else "ORDINARY_STEP",
+                                "step": budget.steps_used,
+                            },
+                        )
+                        _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                        break
+                    if bcode == "L2_BUDGET_EXCEEDED":
+                        if budget.tokens_used > L2_HARD_MAX_TOKENS or budget.tokens_used > task.budget.max_tokens:
+                            diagnostic_code = "MAX_TOKENS_EXCEEDED"
+                            fail_meta: dict[str, Any] = {
+                                "diagnostic_code": diagnostic_code,
+                                "tokens_used": budget.tokens_used,
+                            }
+                        elif (
+                            budget.cost_usd_used > L2_HARD_MAX_COST_USD + 1e-9
+                            or budget.cost_usd_used > task.budget.max_cost_usd + 1e-9
+                        ):
+                            diagnostic_code = "MAX_COST_EXCEEDED"
+                            fail_meta = {
+                                "diagnostic_code": diagnostic_code,
+                                "cost_usd_used": budget.cost_usd_used,
+                            }
+                        else:
+                            diagnostic_code = bcode
+                            fail_meta = {"diagnostic_code": diagnostic_code, "error": str(exc)}
+                    else:
+                        diagnostic_code = bcode
+                        fail_meta = {"diagnostic_code": diagnostic_code, "error": str(exc)}
+                    provisional_terminal = fsm.transition(RuntimeState.FAILED, fail_meta)
+                    _persist(provisional_terminal, budget, fsm.history, {"diagnostic_code": diagnostic_code})
+                    break
+            else:
+                budget.steps_used += 1
             _emit_model_decision()
 
             # Enforce L2 token/cost ceilings immediately after accounting
