@@ -123,8 +123,12 @@ class ResourceGuard:
                 effective_hard_cap_bytes=eff_cap,
             )
 
-        # Check remaining USD cost if exposed on budget view (clamped to L2 USD 0.50 cap)
-        remaining_cost_fn = getattr(budget, "remaining_cost_usd", None)
+        # Check remaining USD cost if exposed on budget view (clamped to L2 USD 0.50 cap).
+        # Prefer authoritative A02 TaskBudgetController.remaining_usd(); fall back to
+        # legacy remaining_cost_usd() for backward compatibility with existing read-only views.
+        remaining_cost_fn = getattr(budget, "remaining_usd", None)
+        if not callable(remaining_cost_fn):
+            remaining_cost_fn = getattr(budget, "remaining_cost_usd", None)
         if callable(remaining_cost_fn):
             remaining_cost = min(float(remaining_cost_fn()), float(L2_HARD_MAX_COST_USD))
             if remaining_cost < self.min_cost_margin_usd or remaining_cost < 0.0:
