@@ -1,0 +1,152 @@
+{
+  "schema": "omega-agent.central-joint-acceptance/v1.0",
+  "date": "2026-12-11",
+  "authority": "User explicitly approved DEC-105—110",
+  "parent": "f2afeaeed1999cd7fd117a0c32e8e5835dc1d093",
+  "candidate": {
+    "commit": "6d4690775b3ce29ab99eed1f8c0f5310e3c286e0",
+    "tree": "26ecb9e33c0f90af5de0337b9a4ed67fc9f68821",
+    "unchanged": true
+  },
+  "decisions": {
+    "DEC-105": "Accept delivery integrity and preserve effective QA01 verification, RES01 research, UI01 prototype.",
+    "DEC-106": "Retain QA01-REPRO01-FIND-01 for lifecycle review; NC22 OPEN. ARCH-DRIFT-01 through 05 remain research candidates, not confirmed new defects.",
+    "DEC-107": "Central review of shared lifecycle, accounting, persistence and interfaces; clarify owners and acceptance boundaries without circular prerequisites.",
+    "DEC-108": "Accept MR-01–07 route in principle only; no specific production remediation dispatch until separate approval after contract review.",
+    "DEC-109": "Accept offline UI prototype scoped to design; visual design NOT_FROZEN, user experience review pending, P07 NOT_STARTED.",
+    "DEC-110": "Append central governance record; preserve 18% formal progress and all historical gates."
+  },
+  "delivery_integrity": {
+    "verdict": "PASS",
+    "scope": "Three uploaded outer archives checked against separately transported remote executor receipts; no digital signature or independent behavior proof.",
+    "items": [
+      {
+        "window": "QA01",
+        "outer": "OMEGA_AGENT_P05_IC01_R3_IF02_A01_R2_REPRO01_DELIVERY.zip",
+        "bytes": 178362,
+        "sha256": "a9c75ea20d86e3bc46e01eeebd132b8b355f0720431221f2926fb0f761cd1e2f",
+        "inner_sha256": "3574f2fd6ba3bdbb1b4bc4ac57dbe894512bc7c7f351bc10eab06f4afa1ae875",
+        "receipt_commit": "9aba744795057e574d48a25a9a42dd56ef4f5c49",
+        "receipt_path": "delivery_records/P05-IC01-R3-IF02-A01-R2-REPRO01/20261210T210317Z_a9c75ea2_DELIVERY_ENVELOPE_RECEIPT.json",
+        "members": 42,
+        "index": "40/40",
+        "internal_hashes": "41/41"
+      },
+      {
+        "window": "RES01",
+        "outer": "OMEGA_AGENT_P05_ROOTCAUSE_ARCH_01_DELIVERY.zip",
+        "bytes": 69599,
+        "sha256": "416beee63586a21c0609da117f70770fccd03f177ea597e25bb6d4fa3e2b26d2",
+        "inner_sha256": "778a15395734e2eda649bbe0c9d8aedef0f06fd0bec0ecdd508059f9e6df0c8d",
+        "receipt_commit": "c39c2389e57b7fca959079fb22bc641fcfdc3055",
+        "receipt_path": "design/P05-IC01-R3/delivery_records/P05_ROOTCAUSE_ARCH_01_DELIVERY_ENVELOPE_RECEIPT_20261210T205125Z.json",
+        "members": 14,
+        "index": "12/12",
+        "internal_hashes": "13/13"
+      },
+      {
+        "window": "UI01",
+        "outer": "OMEGA_AGENT_UI_PREVIEW_01_DELIVERY.zip",
+        "bytes": 2166856,
+        "sha256": "c7aadecc725aac6286957c8b1dee473ffb815ecab0cf5a61401d9766165f45a8",
+        "inner_sha256": "0ca37504f283b0fde36e120fb05ae149bf9de55ee32a5f535bce16b2fce5f465",
+        "receipt_commit": "6e41bb5bd3e985e3913dc8d0e1389847fc83e31d",
+        "receipt_path": "design/P05-IC01-R3/delivery_records/UI_PREVIEW_01_DELIVERY_ENVELOPE_RECEIPT_20261210T211223Z.json",
+        "members": 31,
+        "index": "29/29",
+        "internal_hashes": "30/30"
+      }
+    ],
+    "aggregate": {
+      "index": "81/81",
+      "internal_hashes": "84/84",
+      "outer_hash_match": "3/3",
+      "crc": "PASS",
+      "duplicates": 0
+    },
+    "historical_missing_expected_sha256": "OPEN; no retroactive closure"
+  },
+  "qa01": {
+    "central_verdict": "CONDITIONAL",
+    "executor_actual_wsl2": {
+      "pass": 256,
+      "total": 258,
+      "fail": 2,
+      "suites": {
+        "A01": "29/29",
+        "A04": "48/48",
+        "A05": "126/128",
+        "INT01": "53/53"
+      },
+      "cf07_subset": "6/6",
+      "nc22_subset": "5/5",
+      "metering_scenarios": "9/9"
+    },
+    "probes": {
+      "executor_identity": "13/13",
+      "normal_exit": 10,
+      "expected_named_guard": 3,
+      "unexpected": 0
+    },
+    "historical_central": "29/29 on A01-R2; 229 remaining tests and 13 probe behaviors not independently reexecuted by GPT central",
+    "finding": "QA01-REPRO01-FIND-01; terminal lifecycle consistency; pending central review, no severity upgrade or closure",
+    "peer_failures": "C17/T14 reported pre-existing by QA01; P2/PENDING_PEER",
+    "resource_scope": "Logical accounting only; physical resource and real-model equivalence not proven",
+    "test_semantics": "69->70 assertions reported, two adaptation caveats; no full central equivalence ruling"
+  },
+  "res01": {
+    "central_verdict": "PASS_SCOPED",
+    "scope": "Static source and contract research; not engineering pass",
+    "tasks": "7/7",
+    "historical_nc": 22,
+    "rootcause_clusters": 6,
+    "latent_candidates": [
+      "ARCH-DRIFT-01",
+      "ARCH-DRIFT-02",
+      "ARCH-DRIFT-03",
+      "ARCH-DRIFT-04",
+      "ARCH-DRIFT-05"
+    ],
+    "accounting_invariants": 10,
+    "recovery_invariants": 8,
+    "public_interfaces": 18,
+    "initialization_edges": 25,
+    "route": "MR-01(A02), MR-02(A04) proposed wave1A; MR-03(A01), MR-04(A03) wave1B; MR-05(A05) wave1C; MR-06 formal joint; MR-07 separately authorized performance. Subject to central review, not dispatch."
+  },
+  "ui01": {
+    "central_verdict": "PASS_SCOPED",
+    "scope": "Offline DEMO design candidate only",
+    "screens": 8,
+    "screenshots": 12,
+    "executor_interactions": "5/5",
+    "executor_keyboard": "4/4",
+    "central_browser_reexecution": "BLOCKED in prior review environment",
+    "visual_freeze": false,
+    "real_runtime": false,
+    "p07": "NOT_STARTED",
+    "brand": "PENDING_USER_APPROVAL"
+  },
+  "state": {
+    "formal_progress": 18,
+    "formal_stages": "3/10",
+    "p05_step": "08",
+    "p05_management": "1/10",
+    "p04": "NOT_FROZEN",
+    "product": "NOT_RELEASED",
+    "nc22": "P1/OPEN",
+    "nc20": "P1/PENDING_PEER",
+    "cf07": "OPEN",
+    "p03_p08": "BLOCKED",
+    "real_llm": "BLOCKED",
+    "official_18": "NOT_RUN",
+    "formal_joint": "WAIT",
+    "perf_r1": "WAIT",
+    "a01_r3": "NOT_AUTHORIZED",
+    "a05_r10": "NOT_AUTHORIZED",
+    "new_engineering_dispatch": false,
+    "main_write": false,
+    "production_write": false,
+    "next_decision": "DEC-111"
+  },
+  "evidence_boundary": "Prior central archive integrity and log/screenshot review recorded; local archive bytes and acceptance JSON reopened this turn. Original archives remain conversation attachments, not uploaded by this governance action. No fresh runtime tests or browser test claimed. Preserve prior decisions and records verbatim."
+}
