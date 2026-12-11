@@ -20,6 +20,7 @@ Inherited from R4 `experiments/P02-01/runner/budget.py` and hardened for P05:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 import json
 import math
 import time
@@ -88,6 +89,21 @@ class AnomalousBillingError(BudgetExceededError):
 
 class BatchCircuitBreakerError(BudgetExceededError):
     """Raised when Layer 2 batch task count (<=6) or total USD (<=0.50) cap would be exceeded."""
+
+
+class BudgetLifecycleError(BudgetExceededError):
+    """Raised on invalid controller lifecycle transition or work dispatched after termination."""
+
+
+class BudgetLifecycleState(str, Enum):
+    """Bounded object-level lifecycle state for TaskBudgetController (MR-01 Wave 1A).
+
+    Irreversible two-state terminal lifecycle (`ACTIVE -> TERMINATED`).
+    Suspend/resume and cross-process checkpoint lifecycle migration are intentionally deferred.
+    """
+
+    ACTIVE = "ACTIVE"
+    TERMINATED = "TERMINATED"
 
 
 @dataclass(frozen=True)
@@ -455,8 +471,15 @@ class TaskBudgetController:
             else round(max(0.0, self.cost_usd_used - self.anomalous_fallback_usd), 6)
         )
         self.retrieve_evidence_steps_used = int(retrieve_evidence_steps_used)
+        self.ordinary_steps_used = 0
         self.batch_breaker = batch_breaker
         self._start_mono = time.perf_counter()
+        self._outstanding_reservations = 0
+        self._lifecycle_state = BudgetLifecycleState.ACTIVE
+        self._terminal_reason: str | None = None
+        self._terminated_at_epoch_sec: float | None = None
+        self._terminal_elapsed_sec: float | None = None
+        self._termination_event_count = 0
 
     @classmethod
     def from_budget(cls, budget: Any, **kwargs: Any) -> "TaskBudgetController":
@@ -507,6 +530,122 @@ class TaskBudgetController:
     def remaining_retries(self) -> int:
         return max(0, self.max_retries - self.retries_used)
 
+    @property
+    def lifecycle_state(self) -> BudgetLifecycleState:
+        return self._lifecycle_state
+
+    @property
+    def is_active(self) -> bool:
+        return self._lifecycle_state is BudgetLifecycleState.ACTIVE
+
+    @property
+    def is_terminated(self) -> bool:
+        return self._lifecycle_state is BudgetLifecycleState.TERMINATED
+
+    @property
+    def terminal_reason(self) -> str | None:
+        return self._terminal_reason
+
+    @property
+    def terminated_at_epoch_sec(self) -> float | None:
+        return self._terminated_at_epoch_sec
+
+    @property
+    def has_outstanding_reservations(self) -> bool:
+        return (
+            self._outstanding_reservations > 0
+            or self.reserved_tokens > 0
+            or self.reserved_usd > 0.0
+        )
+
+    def lifecycle_status(self) -> dict[str, Any]:
+        """Read-only lifecycle and settlement audit snapshot (always permitted after termination)."""
+        return {
+            "lifecycle_state": self._lifecycle_state.value,
+            "is_active": self.is_active,
+            "is_terminated": self.is_terminated,
+            "terminal_reason": self._terminal_reason,
+            "terminated_at_epoch_sec": self._terminated_at_epoch_sec,
+            "terminal_elapsed_sec": self._terminal_elapsed_sec,
+            "outstanding_reservations": self._outstanding_reservations,
+            "reserved_tokens": self.reserved_tokens,
+            "reserved_usd": self.reserved_usd,
+            "termination_event_count": self._termination_event_count,
+        }
+
+    def _require_active(self, operation: str) -> None:
+        if self._lifecycle_state is not BudgetLifecycleState.ACTIVE:
+            raise BudgetLifecycleError(
+                "BUDGET_CONTROLLER_TERMINATED",
+                f"Refusing {operation}: TaskBudgetController is already {self._lifecycle_state.value} "
+                f"(reason={self._terminal_reason!r})",
+            )
+
+    def terminate(self, *, reason: str = "COMPLETED") -> dict[str, Any]:
+        """Irreversibly terminate this TaskBudgetController once all reservations are resolved.
+
+        - Blocks transition with `BudgetLifecycleError` if any reservation is still outstanding
+          or if reservation accounting is inconsistent (preserving all counters and state).
+        - Repeat calls on an already-TERMINATED controller are idempotent and NEVER reset
+          historical metering counters, original `terminal_reason`, or `terminated_at_epoch_sec`.
+        """
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"termination reason must be a non-empty string, got {reason!r}")
+        if self._lifecycle_state is BudgetLifecycleState.TERMINATED:
+            self._termination_event_count += 1
+            return self.lifecycle_status()
+        if self._outstanding_reservations < 0 or self.reserved_tokens < 0 or self.reserved_usd < 0.0:
+            raise BudgetLifecycleError(
+                "BUDGET_LIFECYCLE_ACCOUNTING_CONFLICT",
+                f"Cannot terminate controller with inconsistent negative reservation state "
+                f"(outstanding={self._outstanding_reservations}, reserved_tokens={self.reserved_tokens}, "
+                f"reserved_usd={self.reserved_usd})",
+            )
+        if self.has_outstanding_reservations:
+            raise BudgetLifecycleError(
+                "BUDGET_TERMINATION_BLOCKED_OUTSTANDING_RESERVATION",
+                f"Cannot terminate controller while reservations remain unresolved "
+                f"(outstanding={self._outstanding_reservations}, reserved_tokens={self.reserved_tokens}, "
+                f"reserved_usd={self.reserved_usd})",
+            )
+        self._lifecycle_state = BudgetLifecycleState.TERMINATED
+        self._terminal_reason = reason.strip()
+        self._terminated_at_epoch_sec = round(time.time(), 6)
+        self._terminal_elapsed_sec = self.elapsed_sec()
+        self._termination_event_count = 1
+        return self.lifecycle_status()
+
+    def finalize(self, *, reason: str = "FINALIZED") -> dict[str, Any]:
+        """Alias for `terminate()` implementing irreversible object-level finalization."""
+        return self.terminate(reason=reason)
+
+    def retire(self, *, reason: str = "RETIRED") -> dict[str, Any]:
+        """Alias for `terminate()` implementing irreversible object-level retirement."""
+        return self.terminate(reason=reason)
+
+    def transition_lifecycle(self, target_state: BudgetLifecycleState | str, *, reason: str = "TERMINATED") -> dict[str, Any]:
+        """Validated lifecycle transition helper (explicitly forbids reactivation from TERMINATED)."""
+        if isinstance(target_state, BudgetLifecycleState):
+            target = target_state
+        elif isinstance(target_state, str) and target_state in (
+            BudgetLifecycleState.ACTIVE.value,
+            BudgetLifecycleState.TERMINATED.value,
+        ):
+            target = BudgetLifecycleState(target_state)
+        else:
+            raise BudgetLifecycleError(
+                "BUDGET_LIFECYCLE_INVALID_TRANSITION",
+                f"Unsupported target lifecycle state: {target_state!r}",
+            )
+        if target is BudgetLifecycleState.ACTIVE:
+            if self._lifecycle_state is BudgetLifecycleState.TERMINATED:
+                raise BudgetLifecycleError(
+                    "BUDGET_LIFECYCLE_REACTIVATION_FORBIDDEN",
+                    "Irreversible lifecycle violation: TERMINATED TaskBudgetController cannot be reactivated",
+                )
+            return self.lifecycle_status()
+        return self.terminate(reason=reason)
+
     def metering_summary(self) -> dict[str, Any]:
         """Return explicit separation between actual provider-settled usage, anomalous penalties, and reservations."""
         return {
@@ -518,7 +657,9 @@ class TaskBudgetController:
             "reserved_usd_estimate_only": self.reserved_usd,
             "total_budget_consumed_tokens": self.tokens_used,
             "total_budget_consumed_usd": self.cost_usd_used,
+            "ordinary_steps_used": self.ordinary_steps_used,
             "retrieve_evidence_steps_used": self.retrieve_evidence_steps_used,
+            "lifecycle_state": self._lifecycle_state.value,
             "estimates_never_counted_as_actual": True,
         }
 
@@ -551,14 +692,39 @@ class TaskBudgetController:
         *,
         cancel_token: CancellationTokenProtocol | None = None,
     ) -> None:
+        self._require_active("check_time_and_steps")
         self._check_cancel(cancel_token)
         if self.remaining_sec() <= 0.0:
             raise BudgetExceededError("TIMEOUT_EXCEEDED", f"Wall-clock timeout {self.timeout_sec}s exceeded")
         if self.steps_used >= self.max_steps:
             raise BudgetExceededError("MAX_STEPS_EXCEEDED", f"Step cap {self.max_steps} reached")
 
+    def consume_ordinary_step(
+        self,
+        *,
+        cancel_token: CancellationTokenProtocol | None = None,
+    ) -> int:
+        """Unified ordinary step accounting entry point (MR-01 Wave 1A / UC02-REQ-01 subset).
+
+        Enforces ACTIVE lifecycle, cancellation, wall-clock timeout, step cap, and L2 ceilings.
+        Increments `steps_used` and `ordinary_steps_used` by 1 on success; zero mutation on rejection.
+        """
+        self._require_active("consume_ordinary_step")
+        self.check_time_and_steps(cancel_token=cancel_token)
+        if (
+            self.tokens_used > self.max_tokens
+            or self.tokens_used > L2_HARD_MAX_TOKENS
+            or self.cost_usd_used > self.max_cost_usd
+            or self.cost_usd_used > L2_HARD_MAX_COST_USD
+        ):
+            raise BudgetExceededError("L2_BUDGET_EXCEEDED", "Refusing ordinary step after L2 budget exhaustion")
+        self.steps_used += 1
+        self.ordinary_steps_used += 1
+        return self.steps_used
+
     def consume_retry_if_pending(self) -> bool:
         """Enforce runtime max_retries hard cap BEFORE dispatching a retry tool call."""
+        self._require_active("consume_retry_if_pending")
         if not self.pending_error_retry:
             return False
         if self.retries_used >= self.max_retries:
@@ -572,11 +738,13 @@ class TaskBudgetController:
 
     def record_tool_error(self) -> None:
         """Record a failed tool attempt; marks next tool call as a retry requiring budget slot."""
+        self._require_active("record_tool_error")
         self.failed_attempts_used += 1
         self.pending_error_retry = True
 
     def record_tool_success(self) -> None:
         """Clear pending retry flag once a tool call succeeds or is idempotently reconciled."""
+        self._require_active("record_tool_success")
         self.pending_error_retry = False
 
     def precheck_tool_call(
@@ -585,6 +753,7 @@ class TaskBudgetController:
         *,
         cancel_token: CancellationTokenProtocol | None = None,
     ) -> float:
+        self._require_active("precheck_tool_call")
         self._check_cancel(cancel_token)
         rem = self.remaining_sec()
         if rem <= 0.0:
@@ -716,6 +885,7 @@ class TaskBudgetController:
         # Conservative reservations stay strictly in reserved_* (never mixed into actual_settled_*)
         self.reserved_tokens += total_est_tokens
         self.reserved_usd = round(self.reserved_usd + est_usd, 6)
+        self._outstanding_reservations += 1
         return BudgetReservation(
             reserved_prompt_tokens=est_prompt_tokens,
             reserved_completion_tokens=out_cap,
@@ -729,6 +899,7 @@ class TaskBudgetController:
             0, self.reserved_tokens - (reservation.reserved_prompt_tokens + reservation.reserved_completion_tokens)
         )
         self.reserved_usd = round(max(0.0, self.reserved_usd - reservation.reserved_usd), 6)
+        self._outstanding_reservations = max(0, self._outstanding_reservations - 1)
         if self.batch_breaker is not None and reservation.reserved_usd > 0.0:
             self.batch_breaker.release(reservation.reserved_usd)
 
@@ -745,6 +916,7 @@ class TaskBudgetController:
             0, self.reserved_tokens - (reservation.reserved_prompt_tokens + reservation.reserved_completion_tokens)
         )
         self.reserved_usd = round(max(0.0, self.reserved_usd - reservation.reserved_usd), 6)
+        self._outstanding_reservations = max(0, self._outstanding_reservations - 1)
 
         anomaly_reason: str | None = None
         is_fallback_estimate = False
@@ -818,6 +990,8 @@ __all__ = [
     "BatchCircuitBreakerError",
     "BudgetEstimationError",
     "BudgetExceededError",
+    "BudgetLifecycleError",
+    "BudgetLifecycleState",
     "BudgetReservation",
     "INTERFACE_ID",
     "INTERFACE_VERSION",

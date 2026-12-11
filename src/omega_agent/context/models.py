@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+import math
+from types import MappingProxyType
 from typing import Any
 
 from omega_agent.contracts import (
@@ -14,6 +17,182 @@ from omega_agent.contracts import (
     TaskSpec,
 )
 from omega_agent.storage.redaction import canonical_sha256
+
+
+class _FrozenJsonMapping(Mapping[str, Any]):
+    """Read-only, deeply frozen JSON-object mapping backed by a private MappingProxyType.
+
+    Supports standard read-only mapping access, equality with ordinary dicts, copy/deepcopy,
+    pickle, and hashing while rejecting item assignment/deletion, attribute mutation, and
+    mutating dict methods.
+    """
+
+    __slots__ = ("_proxy",)
+
+    def __init__(self, private_frozen_dict: dict[str, Any]) -> None:
+        object.__setattr__(self, "_proxy", MappingProxyType(private_frozen_dict))
+
+    def __getitem__(self, key: str) -> Any:
+        return self._proxy[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._proxy)
+
+    def __len__(self) -> int:
+        return len(self._proxy)
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._proxy
+
+    def __repr__(self) -> str:
+        return f"_FrozenJsonMapping({dict(self._proxy)!r})"
+
+    def __hash__(self) -> int:
+        return hash(tuple(sorted(self._proxy.items())))
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise TypeError("_FrozenJsonMapping is immutable")
+
+    def __delattr__(self, name: str) -> None:
+        raise TypeError("_FrozenJsonMapping is immutable")
+
+    def copy(self) -> dict[str, Any]:
+        return _thaw_json_value(self)
+
+    def __or__(self, other: Any) -> dict[str, Any]:
+        if isinstance(other, Mapping):
+            merged = _thaw_json_value(self)
+            merged.update(_thaw_json_value(other) if isinstance(other, _FrozenJsonMapping) else dict(other))
+            return merged
+        return NotImplemented
+
+    def __ror__(self, other: Any) -> dict[str, Any]:
+        if isinstance(other, Mapping):
+            merged = _thaw_json_value(other) if isinstance(other, _FrozenJsonMapping) else dict(other)
+            merged.update(_thaw_json_value(self))
+            return merged
+        return NotImplemented
+
+    def __copy__(self) -> "_FrozenJsonMapping":
+        return self
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "_FrozenJsonMapping":
+        return self
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (_unpickle_frozen_json_mapping, (_thaw_json_value(self),))
+
+
+def _unpickle_frozen_json_mapping(raw: dict[str, Any]) -> _FrozenJsonMapping:
+    return _freeze_json_mapping(raw)
+
+
+def _freeze_json_value(value: Any, *, seen: set[int], path: str) -> Any:
+    """Recursively validate and freeze supported JSON values without silent coercion."""
+    if value is None:
+        return None
+    vtype = type(value)
+    if vtype is bool or vtype is int or vtype is str:
+        return value
+    if vtype is float:
+        if not math.isfinite(value):
+            raise ValueError(
+                f"Non-finite float is not allowed in TaskContract.budget_limits at {path}: {value!r}"
+            )
+        return value
+    if isinstance(value, _FrozenJsonMapping):
+        return value
+    if isinstance(value, Mapping):
+        obj_id = id(value)
+        if obj_id in seen:
+            raise ValueError(f"Cyclic reference detected in TaskContract.budget_limits at {path}")
+        seen.add(obj_id)
+        try:
+            frozen_dict: dict[str, Any] = {}
+            for k, v in value.items():
+                if type(k) is not str:
+                    raise TypeError(
+                        f"TaskContract.budget_limits keys must be str at {path}, got {type(k).__name__!r}"
+                    )
+                frozen_dict[k] = _freeze_json_value(v, seen=seen, path=f"{path}.{k}")
+            return _FrozenJsonMapping(frozen_dict)
+        finally:
+            seen.remove(obj_id)
+    if vtype is list or vtype is tuple:
+        obj_id = id(value)
+        if obj_id in seen:
+            raise ValueError(f"Cyclic reference detected in TaskContract.budget_limits at {path}")
+        seen.add(obj_id)
+        try:
+            return tuple(
+                _freeze_json_value(item, seen=seen, path=f"{path}[{idx}]")
+                for idx, item in enumerate(value)
+            )
+        finally:
+            seen.remove(obj_id)
+    raise TypeError(
+        f"Unsupported value type {vtype.__name__!r} in TaskContract.budget_limits at {path}; "
+        "only finite JSON scalars, mappings with str keys, and lists/tuples are allowed"
+    )
+
+
+def _freeze_json_mapping(mapping: Any, *, path: str = "budget_limits") -> _FrozenJsonMapping:
+    if isinstance(mapping, _FrozenJsonMapping):
+        return mapping
+    if not isinstance(mapping, Mapping):
+        raise TypeError(
+            f"TaskContract.{path} must be a mapping, got {type(mapping).__name__!r}"
+        )
+    frozen = _freeze_json_value(mapping, seen=set(), path=path)
+    assert isinstance(frozen, _FrozenJsonMapping)
+    return frozen
+
+
+def _thaw_json_value(value: Any) -> Any:
+    """Return a fresh, detached, JSON-serializable ordinary dict/list copy of frozen JSON data."""
+    if isinstance(value, Mapping):
+        return {k: _thaw_json_value(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_thaw_json_value(item) for item in value]
+    return value
+
+
+def _validate_strict_str(value: Any, field_name: str) -> str:
+    if type(value) is str:
+        return value
+    if isinstance(value, Enum) and type(value.value) is str:
+        return value.value
+    raise TypeError(
+        f"TaskContract.{field_name} must be str, got {type(value).__name__!r}"
+    )
+
+
+def _validate_str_tuple(value: Any, field_name: str) -> tuple[str, ...]:
+    if type(value) not in (tuple, list):
+        raise TypeError(
+            f"TaskContract.{field_name} must be a tuple or list of str, got {type(value).__name__!r}"
+        )
+    items: list[str] = []
+    for idx, item in enumerate(value):
+        if type(item) is not str:
+            raise TypeError(
+                f"TaskContract.{field_name}[{idx}] must be str, got {type(item).__name__!r}"
+            )
+        items.append(item)
+    return tuple(items)
+
+
+def _default_budget_limits() -> Mapping[str, Any]:
+    return _freeze_json_mapping(
+        {
+            "max_steps": 12,
+            "timeout_sec": 120,
+            "max_retries": 3,
+            "l2_max_tokens": L2_HARD_MAX_TOKENS,
+            "l2_max_cost_usd": L2_HARD_MAX_COST_USD,
+            "l2_max_timeout_sec": L2_HARD_MAX_TIMEOUT_SEC,
+        }
+    )
 
 
 class TrustLevel(str, Enum):
@@ -41,7 +220,7 @@ class ContentFormat(str, Enum):
 
 @dataclass(frozen=True)
 class TaskContract:
-    """Immutable control-plane projection of A01 TaskSpec pinned across all compactions."""
+    """Deeply immutable control-plane projection of A01 TaskSpec pinned across all compactions."""
 
     task_id: str
     title: str
@@ -50,28 +229,33 @@ class TaskContract:
     sandbox_mount_mode: str
     constraints: tuple[str, ...]
     allowed_tools: tuple[str, ...]
-    budget_limits: dict[str, Any] = field(
-        default_factory=lambda: {
-            "max_steps": 12,
-            "timeout_sec": 120,
-            "max_retries": 3,
-            "l2_max_tokens": L2_HARD_MAX_TOKENS,
-            "l2_max_cost_usd": L2_HARD_MAX_COST_USD,
-            "l2_max_timeout_sec": L2_HARD_MAX_TIMEOUT_SEC,
-        }
-    )
+    budget_limits: Mapping[str, Any] = field(default_factory=_default_budget_limits)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "task_id", _validate_strict_str(self.task_id, "task_id"))
+        object.__setattr__(self, "title", _validate_strict_str(self.title, "title"))
+        object.__setattr__(self, "goal", _validate_strict_str(self.goal, "goal"))
+        object.__setattr__(self, "risk_tier", _validate_strict_str(self.risk_tier, "risk_tier"))
+        object.__setattr__(
+            self,
+            "sandbox_mount_mode",
+            _validate_strict_str(self.sandbox_mount_mode, "sandbox_mount_mode"),
+        )
+        object.__setattr__(self, "constraints", _validate_str_tuple(self.constraints, "constraints"))
+        object.__setattr__(self, "allowed_tools", _validate_str_tuple(self.allowed_tools, "allowed_tools"))
+        object.__setattr__(self, "budget_limits", _freeze_json_mapping(self.budget_limits))
 
     @classmethod
     def from_task_spec(cls, task: TaskSpec) -> "TaskContract":
-        risk_val = task.risk_tier.value if hasattr(task.risk_tier, "value") else str(task.risk_tier)
+        risk_val = task.risk_tier.value if hasattr(task.risk_tier, "value") else task.risk_tier
         return cls(
             task_id=task.task_id,
             title=task.title,
             goal=task.goal,
             risk_tier=risk_val,
             sandbox_mount_mode=task.sandbox_mount_mode,
-            constraints=tuple(str(c) for c in task.constraints),
-            allowed_tools=tuple(str(t) for t in task.allowed_tools),
+            constraints=_validate_str_tuple(task.constraints, "constraints"),
+            allowed_tools=_validate_str_tuple(task.allowed_tools, "allowed_tools"),
             budget_limits={
                 "max_steps": task.budget.max_steps,
                 "timeout_sec": task.budget.timeout_sec,
@@ -93,23 +277,26 @@ class TaskContract:
             "sandbox_mount_mode": self.sandbox_mount_mode,
             "constraints": list(self.constraints),
             "allowed_tools": list(self.allowed_tools),
-            "budget_limits": dict(self.budget_limits),
+            "budget_limits": _thaw_json_value(self.budget_limits),
         }
 
     def contract_sha256(self) -> str:
         return canonical_sha256(self.to_dict())
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "TaskContract":
+    def from_dict(cls, data: Mapping[str, Any]) -> "TaskContract":
+        if not isinstance(data, Mapping):
+            raise TypeError(f"TaskContract.from_dict expects a mapping, got {type(data).__name__!r}")
+        raw_budget = data["budget_limits"] if "budget_limits" in data else {}
         return cls(
-            task_id=str(data["task_id"]),
-            title=str(data["title"]),
-            goal=str(data["goal"]),
-            risk_tier=str(data["risk_tier"]),
-            sandbox_mount_mode=str(data["sandbox_mount_mode"]),
-            constraints=tuple(str(c) for c in data["constraints"]),
-            allowed_tools=tuple(str(t) for t in data["allowed_tools"]),
-            budget_limits=dict(data.get("budget_limits", {})),
+            task_id=data["task_id"],
+            title=data["title"],
+            goal=data["goal"],
+            risk_tier=data["risk_tier"],
+            sandbox_mount_mode=data["sandbox_mount_mode"],
+            constraints=data["constraints"],
+            allowed_tools=data["allowed_tools"],
+            budget_limits=raw_budget,
         )
 
 
