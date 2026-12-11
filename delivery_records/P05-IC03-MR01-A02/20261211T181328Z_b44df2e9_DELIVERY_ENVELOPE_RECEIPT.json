@@ -1,0 +1,23 @@
+{
+  "schema_version": "delivery-sha256-002-envelope-receipt/v2.0",
+  "delivery_standard": "7ce86b6a5f091762aa99d383a561726f22af6f28:docs/DELIVERY-SHA256-002.md",
+  "authority_contract": "c09654378d0782b864d36579e827bc8667ff2658:design/P05-IC01-R3/DEC_136_142_ACCEPTANCE_WAVE1A.md",
+  "task_id": "P05-IC03-MR01-A02",
+  "window_id": "A02",
+  "algorithm": "sha256",
+  "outer_filename": "OMEGA_AGENT_P05_IC03_MR01_A02_DELIVERY.zip",
+  "outer_bytes": 38575,
+  "outer_sha256": "b44df2e9ad0c8a206aafc4352fb2b7ddc0bd9045ef964ad17d8c676e02fc1a54",
+  "inner_filename": "OMEGA_AGENT_P05_IC03_MR01_A02.zip",
+  "inner_bytes": 37819,
+  "inner_sha256": "c2f2f0e0f761e2fa7b837770e755de99a5825a49d657b84077b54305355fecb3",
+  "inner_member_count": 13,
+  "local_candidate_commit": "46f9a6e7f75bba4198306660239767e40104a7d5",
+  "local_candidate_tree": "3040aad939260604334d4c80d2ebb05d714e04b2",
+  "engineering_parent_commit": "6d4690775b3ce29ab99eed1f8c0f5310e3c286e0",
+  "engineering_parent_tree": "26ecb9e33c0f90af5de0337b9a4ed67fc9f68821",
+  "authorized_receipt_branch": "agy/p05-ic03-mr01-a02-delivery-record",
+  "authorized_receipt_parent": "765ef6a08f3bb1f6baa6d47b79b40ffa67fe0b0d",
+  "intended_receipt_path": "delivery_records/P05-IC03-MR01-A02/20261211T181328Z_b44df2e9_DELIVERY_ENVELOPE_RECEIPT.json",
+  "generated_at_utc": "2026-12-11T18:13:28Z"
+}
