@@ -24,3 +24,7 @@ P02-CLOSE 后开展 P04 候选架构设计；最终冻结须取得 P03 相关门
 
 ## 更新规则
 每个工作包结束更新状态、实际证据路径、测试结果、缺陷、阻塞、决策与下一步。未知值写 UNKNOWN；未运行写 NOT RUN。不得将模型自评视为通过。
+
+
+## 中央治理当前状态补充（DEC-260｜2026-12-14）
+以上P02/main内容为历史正式验收基线记录，不代表当前工程候选及中央研发状态。当前正式验收仍为18%（3/10），研发阶段 P05 STEP08 / IC03 / WP-A，CONSOL01已由用户提交 / WAIT_DELIVERY，授权唯一Codex按DEC-259固定合同执行；实际T0及结果未独立验证，不重复下发。原始工程固定Commit 055cff85f4f1ac7c65642920faa607aa9a56459a / Tree 329c43496e816c5c4fe0091c82dd9b8b078935cb，原始Git归档 CLOSED_SCOPED。新永久规则 [AGENT-OUTPUT-SYNC V1.0](governance/AGENT_OUTPUT_SYNC_V1.0.md)（DEC-260）用于后续获批任务，现有工程合同LOCAL_ONLY不追溯改变。仓库公开，私有证据原件归档 WAIT；五核心根因OPEN、formal Runtime WAIT、B2 HOLD、real LLM BLOCKED、official 18 NOT_RUN、PERF-R1 WAIT、Antigravity HOLD。继承所有其余历史门禁。最新提交回执固定于 a0fe05f4a473447c82bf844da003d0cf6a17547b，下一研发决策 DEC-261（CONSOL01交付后中央验收）。此补充只更新中央治理状态，不晋升正式阶段或修改main。
