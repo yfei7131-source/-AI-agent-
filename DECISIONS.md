@@ -109,3 +109,9 @@ ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED�
 - 用户批准；GOVERNANCE_ONLY / REWORK_SCOPED。限定接收实际七文件工程增量、候选Tree重建及交付证据，登记平台偏差和外层原始摘要缺口。
 - 六项P1中央审查事项保持OPEN，集中处理终态认证、持久化、恢复及12项失败归因。R1合同待独立正式授权；继承AGENT-OUTPUT-SYNC V1.0，禁止公开上传敏感原件或扩大权限。
 - 正式18%不变；下一DEC-262。完整固定治理依据：[DEC-261](governance/DEC-261_CONSOL01_ACCEPTANCE_R1_CONTRACT.md)。
+
+
+### DEC-262-01—03｜核心工程优先及PROMPT-QA V3.0治理升级
+- 用户批准，FROZEN / GOVERNANCE_ONLY；[CORE-ENGINEERING-FIRST V1.0](governance/CORE_ENGINEERING_FIRST_V1.0.md)；[PROMPT-QA V3.0](governance/PROMPT_ENGINEERING_STANDARD_V3.0.md)。
+- 保留原V1/V2所有检查及门禁，新增10项工程深度检查、完整映射、真实效能和量化验收，继承AGENT-OUTPUT-SYNC V1.0。
+- [CONSOL01-R1补充合同](governance/DEC-262_CONSOL01_R1_CORE_ENGINEERING_ADDENDUM.md)仅升级尚未下发的候选要求，不授权工程执行、原件远端发布或修改历史合同。原计划R1工程授权顺延DEC-263，正式18%不变。

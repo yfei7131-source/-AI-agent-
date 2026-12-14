@@ -34,3 +34,7 @@ GPT 编制提示词（或用户直接授权工作包） → Antigravity 在独�
 
 ## DEC-260｜后续Agent自动增量交付强制继承（2026-12-14）
 后续新获批研发任务必须执行 [AGENT-OUTPUT-SYNC V1.0](governance/AGENT_OUTPUT_SYNC_V1.0.md)。执行者以当前获批合同为准（不限于历史Antigravity角色），固定获准GitHub输入，最小依赖、唯一执行者及授权分支/路径；检查点及完成/部分/阻塞时自动保存并同步实际合法增量原件，双层ZIP及独立内外SHA256，真实远端回读并逐项标记 REMOTE_VERIFIED / PARTIAL / LOCAL_ONLY / BLOCKED。未获许可的公开上传、远端推送或扩大权限禁止；原件保护、失败处理与中央独立验收强制。现有已提交CONSOL01继续DEC-259本地冻结合同，不追溯改变。本条为追加生效条款，历史正文和正式main保持不变。
+
+
+## DEC-262｜核心技术优先及PROMPT-QA V3.0（2026-12-14）
+后续尚未下发或依法修订的研发合同强制继承 [CORE-ENGINEERING-FIRST V1.0](governance/CORE_ENGINEERING_FIRST_V1.0.md)、[PROMPT-QA V3.0](governance/PROMPT_ENGINEERING_STANDARD_V3.0.md) 及AGENT-OUTPUT-SYNC V1.0。以实际技术突破及可编辑制品为目标，任务P0/P1/P2/P3资源建议70/20/7/3而非硬门禁；重要任务八项工程要求、量化验收矩阵、有限自主攻关、真实效能及独立验收强制。保留V1全部20项检查和V2原30项、V3增加Q31—40，五维权重及95阈值不变。已下发任务不重发、不追溯扩大权限。R1尚未下发，按DEC-262补充合同升级，正式授权待DEC-263。

@@ -32,3 +32,7 @@ P02-CLOSE 后开展 P04 候选架构设计；最终冻结须取得 P03 相关门
 
 ## 中央治理状态追加｜DEC-261（2026-12-14）
 CONSOL01实际工程交付限定接收，REWORK_SCOPED。四份生产源码、三份专项测试、22/22清单、21/21索引、892文件候选Tree cdff7caec7918d778c8cdf199aa3dc14d3e28a80 已有中央独立重建证据；报告本地Commit 411003a5aa323ac56e340a1308a40be49f9e827d 原始对象待核，工程原件LOCAL_ONLY，外层原始独立SHA256缺失。六项中央P1审查事项OPEN，历史12项失败记录及4跳过保留。正式18%不变，P05 STEP08 / WP-A。R1仅合同候选，NOT_AUTHORIZED，下一DEC-262。继承[DEC-261合同](governance/DEC-261_CONSOL01_ACCEPTANCE_R1_CONTRACT.md)及[AGENT-OUTPUT-SYNC V1.0](governance/AGENT_OUTPUT_SYNC_V1.0.md)。当前CONSOL01不重复下发；B2 HOLD、正式Runtime WAIT、real LLM BLOCKED、official 18 NOT_RUN、PERF-R1 WAIT、私有原件归档WAIT。历史门禁及main保持不变。
+
+
+## 中央治理状态追加｜DEC-262（2026-12-14）
+CORE-ENGINEERING-FIRST V1.0与PROMPT-QA V3.0正式规则冻结，后续任务强制继承，同时保留AGENT-OUTPUT-SYNC V1.0。CONSOL01 REWORK_SCOPED，五根因及六P1 OPEN，R1尚未下发/NOT_AUTHORIZED；新增[核心工程补充合同](governance/DEC-262_CONSOL01_R1_CORE_ENGINEERING_ADDENDUM.md)，最终完整执行提示词须V3复评及正式授权。下一决策DEC-263（R1授权），不新增工程窗口。正式进度18%、3/10、P05 STEP08 / WP-A不变。原始工程归档 CLOSED_SCOPED，当前892文件候选LOCAL_ONLY，原始外层独立SHA256缺失，私有原件归档WAIT，正式Runtime WAIT、B2 HOLD、real LLM BLOCKED、official 18 NOT_RUN、PERF-R1 WAIT、Antigravity HOLD，所有其他历史门禁保持。规则：[CORE](governance/CORE_ENGINEERING_FIRST_V1.0.md)；[QA V3](governance/PROMPT_ENGINEERING_STANDARD_V3.0.md)。
