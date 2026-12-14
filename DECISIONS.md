@@ -103,3 +103,9 @@ ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED�
 - 权威规则：[AGENT-OUTPUT-SYNC V1.0](governance/AGENT_OUTPUT_SYNC_V1.0.md)。固定父治理 a0fe05f4a473447c82bf844da003d0cf6a17547b。
 - 决策：后续获批研发合同自动同步合法增量工程原件及真实远端验证，统一双层ZIP、独立SHA256、增量中央验收和提示词/交接强制继承，不扩大现有权限。
 - DEC-01—259及历史D001—D015全部保留。已提交CONSOL01按DEC-259 LOCAL_ONLY合同等待交付，正式18%不变。原计划DEC-260验收顺延编号为DEC-261。本索引是治理追加，不代表main合入或新生产授权。
+
+
+### DEC-261-01—03｜CONSOL01限定接收及R1最小定向整改合同
+- 用户批准；GOVERNANCE_ONLY / REWORK_SCOPED。限定接收实际七文件工程增量、候选Tree重建及交付证据，登记平台偏差和外层原始摘要缺口。
+- 六项P1中央审查事项保持OPEN，集中处理终态认证、持久化、恢复及12项失败归因。R1合同待独立正式授权；继承AGENT-OUTPUT-SYNC V1.0，禁止公开上传敏感原件或扩大权限。
+- 正式18%不变；下一DEC-262。完整固定治理依据：[DEC-261](governance/DEC-261_CONSOL01_ACCEPTANCE_R1_CONTRACT.md)。

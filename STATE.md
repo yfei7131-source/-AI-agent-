@@ -28,3 +28,7 @@ P02-CLOSE 后开展 P04 候选架构设计；最终冻结须取得 P03 相关门
 
 ## 中央治理当前状态补充（DEC-260｜2026-12-14）
 以上P02/main内容为历史正式验收基线记录，不代表当前工程候选及中央研发状态。当前正式验收仍为18%（3/10），研发阶段 P05 STEP08 / IC03 / WP-A，CONSOL01已由用户提交 / WAIT_DELIVERY，授权唯一Codex按DEC-259固定合同执行；实际T0及结果未独立验证，不重复下发。原始工程固定Commit 055cff85f4f1ac7c65642920faa607aa9a56459a / Tree 329c43496e816c5c4fe0091c82dd9b8b078935cb，原始Git归档 CLOSED_SCOPED。新永久规则 [AGENT-OUTPUT-SYNC V1.0](governance/AGENT_OUTPUT_SYNC_V1.0.md)（DEC-260）用于后续获批任务，现有工程合同LOCAL_ONLY不追溯改变。仓库公开，私有证据原件归档 WAIT；五核心根因OPEN、formal Runtime WAIT、B2 HOLD、real LLM BLOCKED、official 18 NOT_RUN、PERF-R1 WAIT、Antigravity HOLD。继承所有其余历史门禁。最新提交回执固定于 a0fe05f4a473447c82bf844da003d0cf6a17547b，下一研发决策 DEC-261（CONSOL01交付后中央验收）。此补充只更新中央治理状态，不晋升正式阶段或修改main。
+
+
+## 中央治理状态追加｜DEC-261（2026-12-14）
+CONSOL01实际工程交付限定接收，REWORK_SCOPED。四份生产源码、三份专项测试、22/22清单、21/21索引、892文件候选Tree cdff7caec7918d778c8cdf199aa3dc14d3e28a80 已有中央独立重建证据；报告本地Commit 411003a5aa323ac56e340a1308a40be49f9e827d 原始对象待核，工程原件LOCAL_ONLY，外层原始独立SHA256缺失。六项中央P1审查事项OPEN，历史12项失败记录及4跳过保留。正式18%不变，P05 STEP08 / WP-A。R1仅合同候选，NOT_AUTHORIZED，下一DEC-262。继承[DEC-261合同](governance/DEC-261_CONSOL01_ACCEPTANCE_R1_CONTRACT.md)及[AGENT-OUTPUT-SYNC V1.0](governance/AGENT_OUTPUT_SYNC_V1.0.md)。当前CONSOL01不重复下发；B2 HOLD、正式Runtime WAIT、real LLM BLOCKED、official 18 NOT_RUN、PERF-R1 WAIT、私有原件归档WAIT。历史门禁及main保持不变。
