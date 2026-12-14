@@ -115,3 +115,8 @@ ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED�
 - 用户批准，FROZEN / GOVERNANCE_ONLY；[CORE-ENGINEERING-FIRST V1.0](governance/CORE_ENGINEERING_FIRST_V1.0.md)；[PROMPT-QA V3.0](governance/PROMPT_ENGINEERING_STANDARD_V3.0.md)。
 - 保留原V1/V2所有检查及门禁，新增10项工程深度检查、完整映射、真实效能和量化验收，继承AGENT-OUTPUT-SYNC V1.0。
 - [CONSOL01-R1补充合同](governance/DEC-262_CONSOL01_R1_CORE_ENGINEERING_ADDENDUM.md)仅升级尚未下发的候选要求，不授权工程执行、原件远端发布或修改历史合同。原计划R1工程授权顺延DEC-263，正式18%不变。
+
+
+### DEC-263-01—03｜CONSOL01-R1集中工程授权
+- 用户正式批准：唯一合法本地Codex，固定四源码及新增专项测试；必要时准确Tree等价恢复并独立记录新Commit；有限自主整改、测试、回归、冻结及双层ZIP独立内外摘要交付。
+- [固定授权合同及PROMPT-QA V3.0最终设计审核](governance/DEC-263_CONSOL01_R1_AUTHORIZATION_PROMPT_QA.md)。设计95/100，实际T0未验证、未提交；不授权工程远端上传或正式晋升。继承全部历史决策、技术门禁及正式18%。下一DEC-264。

@@ -36,3 +36,7 @@ CONSOL01实际工程交付限定接收，REWORK_SCOPED。四份生产源码、�
 
 ## 中央治理状态追加｜DEC-262（2026-12-14）
 CORE-ENGINEERING-FIRST V1.0与PROMPT-QA V3.0正式规则冻结，后续任务强制继承，同时保留AGENT-OUTPUT-SYNC V1.0。CONSOL01 REWORK_SCOPED，五根因及六P1 OPEN，R1尚未下发/NOT_AUTHORIZED；新增[核心工程补充合同](governance/DEC-262_CONSOL01_R1_CORE_ENGINEERING_ADDENDUM.md)，最终完整执行提示词须V3复评及正式授权。下一决策DEC-263（R1授权），不新增工程窗口。正式进度18%、3/10、P05 STEP08 / WP-A不变。原始工程归档 CLOSED_SCOPED，当前892文件候选LOCAL_ONLY，原始外层独立SHA256缺失，私有原件归档WAIT，正式Runtime WAIT、B2 HOLD、real LLM BLOCKED、official 18 NOT_RUN、PERF-R1 WAIT、Antigravity HOLD，所有其他历史门禁保持。规则：[CORE](governance/CORE_ENGINEERING_FIRST_V1.0.md)；[QA V3](governance/PROMPT_ENGINEERING_STANDARD_V3.0.md)。
+
+
+## 中央治理状态追加｜DEC-263（2026-12-14）
+用户批准唯一合法本地Codex执行CONSOL01-R1、必要时独立Tree等价恢复以及限定自主工程与本地增量交付。详见[DEC-263授权及V3审核](governance/DEC-263_CONSOL01_R1_AUTHORIZATION_PROMPT_QA.md)。DESIGN_QUALIFIED / CONDITIONAL_T0 / NOT_SUBMITTED；实际关键候选输入及本地环境待核实，不得提前开工；未授权远端工程上传。正式18%、3/10、P05 STEP08 / WP-A；CONSOL01 REWORK_SCOPED，5根因及6 P1 OPEN；全部历史门禁保留。下一DEC-264。
