@@ -120,3 +120,7 @@ ID / 日期 / 提出人 / 状态（PROPOSED、CONFIRMED、SUPERSEDED、REJECTED�
 ### DEC-263-01—03｜CONSOL01-R1集中工程授权
 - 用户正式批准：唯一合法本地Codex，固定四源码及新增专项测试；必要时准确Tree等价恢复并独立记录新Commit；有限自主整改、测试、回归、冻结及双层ZIP独立内外摘要交付。
 - [固定授权合同及PROMPT-QA V3.0最终设计审核](governance/DEC-263_CONSOL01_R1_AUTHORIZATION_PROMPT_QA.md)。设计95/100，实际T0未验证、未提交；不授权工程远端上传或正式晋升。继承全部历史决策、技术门禁及正式18%。下一DEC-264。
+
+
+## DEC-264 · 2026-12-16
+[DEC-264-01—04 批准及续研合同](governance/DEC-264_CONSOL01_R1_RESUME.md)。首次 R1 已执行，诊断限定接收，生产 BLOCKED。中央找回原 CONSOL01 包，批准原唯一窗口条件续研，续研提交未确认，T0 待核。18%，3/10，P05 STEP08 / IC03 / WP-A，5 根因与 6 P1 OPEN，工程 LOCAL_ONLY，继承全部门禁。下一 DEC-265。

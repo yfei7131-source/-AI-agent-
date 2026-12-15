@@ -40,3 +40,7 @@ CORE-ENGINEERING-FIRST V1.0与PROMPT-QA V3.0正式规则冻结，后续任务强
 
 ## 中央治理状态追加｜DEC-263（2026-12-14）
 用户批准唯一合法本地Codex执行CONSOL01-R1、必要时独立Tree等价恢复以及限定自主工程与本地增量交付。详见[DEC-263授权及V3审核](governance/DEC-263_CONSOL01_R1_AUTHORIZATION_PROMPT_QA.md)。DESIGN_QUALIFIED / CONDITIONAL_T0 / NOT_SUBMITTED；实际关键候选输入及本地环境待核实，不得提前开工；未授权远端工程上传。正式18%、3/10、P05 STEP08 / WP-A；CONSOL01 REWORK_SCOPED，5根因及6 P1 OPEN；全部历史门禁保留。下一DEC-264。
+
+
+## DEC-264 · 2026-12-16
+[DEC-264-01—04 批准及续研合同](governance/DEC-264_CONSOL01_R1_RESUME.md)。首次 R1 已执行，诊断限定接收，生产 BLOCKED。中央找回原 CONSOL01 包，批准原唯一窗口条件续研，续研提交未确认，T0 待核。18%，3/10，P05 STEP08 / IC03 / WP-A，5 根因与 6 P1 OPEN，工程 LOCAL_ONLY，继承全部门禁。下一 DEC-265。
