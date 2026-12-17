@@ -44,3 +44,7 @@ CORE-ENGINEERING-FIRST V1.0与PROMPT-QA V3.0正式规则冻结，后续任务强
 
 ## DEC-264 · 2026-12-16
 [DEC-264-01—04 批准及续研合同](governance/DEC-264_CONSOL01_R1_RESUME.md)。首次 R1 已执行，诊断限定接收，生产 BLOCKED。中央找回原 CONSOL01 包，批准原唯一窗口条件续研，续研提交未确认，T0 待核。18%，3/10，P05 STEP08 / IC03 / WP-A，5 根因与 6 P1 OPEN，工程 LOCAL_ONLY，继承全部门禁。下一 DEC-265。
+
+
+## DEC-265｜2026-12-17
+用户批准01—05，暂缓R1恢复，保留BLOCKED及全部历史门禁；独立本地MVP及前端原型条件准入，禁止生产源码修改及远端原件上传。详见[阶段合同](governance/DEC-265_MVP_PROTOTYPE_CONTRACT.md)。正式18%，3/10，P05 STEP08 IC03；续研未提交，下一DEC-266。
