@@ -38,3 +38,6 @@ GPT 编制提示词（或用户直接授权工作包） → Antigravity 在独�
 
 ## DEC-262｜核心技术优先及PROMPT-QA V3.0（2026-12-14）
 后续尚未下发或依法修订的研发合同强制继承 [CORE-ENGINEERING-FIRST V1.0](governance/CORE_ENGINEERING_FIRST_V1.0.md)、[PROMPT-QA V3.0](governance/PROMPT_ENGINEERING_STANDARD_V3.0.md) 及AGENT-OUTPUT-SYNC V1.0。以实际技术突破及可编辑制品为目标，任务P0/P1/P2/P3资源建议70/20/7/3而非硬门禁；重要任务八项工程要求、量化验收矩阵、有限自主攻关、真实效能及独立验收强制。保留V1全部20项检查和V2原30项、V3增加Q31—40，五维权重及95阈值不变。已下发任务不重发、不追溯扩大权限。R1尚未下发，按DEC-262补充合同升级，正式授权待DEC-263。
+
+## 后续任务交付冻结 2026-12-18
+新任务优先执行 [AGENT-OUTPUT-SYNC V1.1](governance/AGENT_OUTPUT_SYNC_V1.1.md)。每轮仅一个单层 DELIVERY.zip，所有需上传的材料和校验清单放入包内，整包摘要记入 GitHub 归档。PQ28～30 按新版审核。既有合同不追溯。
