@@ -49,3 +49,7 @@ GPT 编制提示词（或用户直接授权工作包） → Antigravity 在独�
 每轮提出任何研发提示词前，必须对本轮实际可复制全文及其引用合同一起执行 PROMPT-QA V3.0 全部40项自审。新发、补充、整改、续作、交接、精简入口及换执行器均适用。每份单独评审，任何内容变更后重新核对全部40项，不沿用旧分数，不得仅审合同、仅审PQ28～30或先发后补。
 逐项记录依据、原文、影响、严重度、扣分、整改与初终判定。核对五维初终评分和40项统计，未知明确标 UNVERIFIED，不适用写明理由。文本≥95、P0为零、无影响执行的未闭P1且全部硬门禁满足才可正式下发。未达标先整改复评，未解决则仅报阻塞。模型、许可、资源现场准入与文本评分分列，未核实不得执行依赖工作。
 交付时主动展示本轮版本、初终分、40项分布、关键整改、剩余风险及可核查的完整评审记录或固定链接。用户仅要可复制提示词时，将简明评审回执和记录引用放在提示词内。记录绑定实际正文版本，冻结后回读核对，禁止虚报。既有已提交任务不得因此重发或中断。
+
+## Ω-Agent | 研发证据与可行性规范接入登记
+2026-12-21 杨飞批准冻结 [RD-EVIDENCE-AND-FEASIBILITY V1.0](governance/RD_EVIDENCE_AND_FEASIBILITY_V1.0.md) · [原件](governance/RD_EVIDENCE_AND_FEASIBILITY_V1.0.zip)，ZIP SHA256 653c4bfc1c7d85572ed155ac0719e03c8b8bedfd75bfb389f0f86ff19d37db10，正文 SHA256 03f10ac763055f8fda8c56e54e31fe7c014279651d5d020d89a55a05c0ea13bf。适用于本项目后续立项、研发、提示词、归档、独立验收和进度判断，落实四问、R01～R10及逐轮记录。
+绑定 PROMPT-QA V3.0 [40项共用核查依据](https://github.com/yfei7131-source/aiar-/blob/8ccc544d1750083b3f42c785001d08e18f5bc045/research/PROMPT-QA/PROMPT_ENGINEERING_STANDARD_V3.0.md)及[五维评分细则和V01～V08](https://github.com/yfei7131-source/aiar-/blob/8ccc544d1750083b3f42c785001d08e18f5bc045/research/PROMPT-QA/PROMPT_QA_V1.0.md)，仅引用评审方法，不引入其他项目权限和工程条件。本项目专属评审、已批准WBS、技术门禁、历史反例及 AGENT-OUTPUT-SYNC V2.0 归档权限继续有效。无正式WBS映射不推算涨幅，检查依据缺失不得宣称通过。冲突保留更严约束并登记待裁定，不扩大权限，不改历史合同或重发已提交任务。
