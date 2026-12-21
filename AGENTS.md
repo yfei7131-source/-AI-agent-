@@ -53,3 +53,8 @@ GPT 编制提示词（或用户直接授权工作包） → Antigravity 在独�
 ## Ω-Agent | 研发证据与可行性规范接入登记
 2026-12-21 杨飞批准冻结 [RD-EVIDENCE-AND-FEASIBILITY V1.0](governance/RD_EVIDENCE_AND_FEASIBILITY_V1.0.md) · [原件](governance/RD_EVIDENCE_AND_FEASIBILITY_V1.0.zip)，ZIP SHA256 653c4bfc1c7d85572ed155ac0719e03c8b8bedfd75bfb389f0f86ff19d37db10，正文 SHA256 03f10ac763055f8fda8c56e54e31fe7c014279651d5d020d89a55a05c0ea13bf。适用于本项目后续立项、研发、提示词、归档、独立验收和进度判断，落实四问、R01～R10及逐轮记录。
 绑定 PROMPT-QA V3.0 [40项共用核查依据](https://github.com/yfei7131-source/aiar-/blob/8ccc544d1750083b3f42c785001d08e18f5bc045/research/PROMPT-QA/PROMPT_ENGINEERING_STANDARD_V3.0.md)及[五维评分细则和V01～V08](https://github.com/yfei7131-source/aiar-/blob/8ccc544d1750083b3f42c785001d08e18f5bc045/research/PROMPT-QA/PROMPT_QA_V1.0.md)，仅引用评审方法，不引入其他项目权限和工程条件。本项目专属评审、已批准WBS、技术门禁、历史反例及 AGENT-OUTPUT-SYNC V2.0 归档权限继续有效。无正式WBS映射不推算涨幅，检查依据缺失不得宣称通过。冲突保留更严约束并登记待裁定，不扩大权限，不改历史合同或重发已提交任务。
+
+## 每轮强制执行与逐项回读核验 | 2026-12-21 杨飞批准
+后续每轮立项、研发、整改、交付及独立验收均强制执行 RD-EVIDENCE-AND-FEASIBILITY V1.0 全文。逐条记录立项四问、R01～R10、适用专项审计、PROMPT-QA V3.0 全文40项及否决检查、WBS与门禁证据。新合同和可复制入口须明确完成后逐项回读，跨分支携带固定规范与本条款。不得只声明遵守。
+每轮完成或部分交付后，按 AGENT-OUTPUT-SYNC V2.0 从固定远端提交逐仓、逐文件、逐分片回读本轮全部授权交付物。对照冻结输入、任务清单和预期摘要，核工程增量、可读证据、完整ZIP重组、CRC、双清单及包外回执。对每项任务、指标、反例和门禁逐个定位原始记录并复核结论；不适用须说明理由。单项目核该项目，跨项目分别核所有涉及仓库。禁止抽样代替全量核验。
+包外逐项记录仓库、路径、Commit/Tree、预期值、实读值、证据位置、结果、差异及恢复条件。回读核验记录本身，最终回执列已核/应核数和未决项。失败保留断点，修复后补验差异及受影响项；缺证、未读或不一致不得计通过或宣称全量核验完成。归档验证、工程结论和中央独立验收分列，不自动晋升。既有在途任务不改、不重发。
