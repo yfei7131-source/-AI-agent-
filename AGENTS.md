@@ -62,3 +62,6 @@ GPT 编制提示词（或用户直接授权工作包） → Antigravity 在独�
 
 ## ZYD-AUTONOMOUS-RD V1.0 · 2026-12-22 · FROZEN / ACTIVE
 后续新任务强制执行[永久自主研发规范](ZYD_AUTONOMOUS_RD_V1.0.md)，固定提交 ead7c05c3bd83a666e5c7c96b352f3534220c281。单窗口、单层单ZIP、PROMPT-QA V3.0全部40项与八项否决、自动归档全量回读、中央独立验收。预算仅为上限，不强制耗尽。既有在途合同不变，保留项目更严门禁。
+
+## ADA MODE V1.0 | 2026-12-22 杨飞批准 | 永久强制
+后续每轮执行 [ADA MODE V1.0 统一执行补充条款及40项评审](https://github.com/yfei7131-source/-AI-agent-/blob/4a706776a98f2ae559c648a3e421e72253e94cfd/governance/ADA_MODE_V1.0_CONTROLS.md)。跨分支新合同和入口必须显式绑定该固定提交，核五项约束及逐项证据。原 Codex 单窗口串行，原技术与资源硬停不变，禁止耗尽预算式重复，强制适用领域联合验证，保留中央独立验收及杨飞最终裁决。缺项退回整改。既有在途任务不修改、不重发。
